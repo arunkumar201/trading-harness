@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Any, Literal
 
-from harness.market import MarketDataProvider
+from harness.market import MarketDataProvider, listings
 from harness.tools import Health, Tool, ToolError, ToolInput, ToolResult
 from pydantic import Field
 
@@ -72,7 +72,7 @@ class ProposalConnector:
         return Health.OK, "Alerts and watchlist changes wait on a card until you confirm them."
 
     async def _known(self, symbols: list[str]) -> list[str]:
-        names = {i.symbol for i in await asyncio.to_thread(self._provider.instruments)}
+        names = {i.symbol for i in await asyncio.to_thread(listings, self._provider)}
         asked = list(dict.fromkeys(s.strip().upper().removeprefix("NSE:") for s in symbols))
         if missing := [s for s in asked if s not in names]:
             raise ToolError(f"There are no prices here for {', '.join(missing)}.")

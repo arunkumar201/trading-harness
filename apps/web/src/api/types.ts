@@ -36,8 +36,19 @@ export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synth
 export type Session = From<"SessionView", "required" | "authenticated"> &
   /** Backends from before the roles send neither. */
   Partial<From<"SessionView", "role" | "name">> &
-  /** Backends from before two-step sign-in send none of these. */
-  Partial<From<"SessionView", "next" | "setup" | "seconds_left" | "idle_seconds_left">>;
+  /** Backends from before two-step sign-in or the organisations send none of these. */
+  Partial<
+    From<
+      "SessionView",
+      | "next"
+      | "setup"
+      | "seconds_left"
+      | "idle_seconds_left"
+      | "organisation"
+      | "operator"
+      | "company"
+    >
+  >;
 
 /** Each role may also do what the ones before it may. */
 export const ROLES = ["viewer", "trader", "admin"] as const satisfies readonly Role[];
@@ -47,15 +58,22 @@ export type User = From<"UserView", "name" | "role" | "created_at"> &
   Partial<
     From<
       "UserView",
-      "disabled" | "must_change_password" | "two_step" | "last_login_at" | "sessions"
+      "disabled" | "must_change_password" | "two_step" | "last_login_at" | "sessions" | "email"
     >
   >;
 /** The password is sent and never comes back. Never keep one in state, a cache or storage. */
 export type NewUser = From<"NewUserRequest", "name" | "role" | "password"> & {
   /** Left out, it is: they choose their own at the first sign-in. */
   temporary?: boolean;
+  email?: string | null;
 };
-export type UserChange = Partial<{ role: Role; password: string; disabled: boolean }>;
+export type UserChange = Partial<{
+  role: Role;
+  password: string;
+  disabled: boolean;
+  /** Null takes it away. */
+  email: string | null;
+}>;
 
 /** Your own login. */
 export type OwnAccount = Required<Api["AccountView"]>;
@@ -64,6 +82,75 @@ export type OwnSession = Required<Api["OwnSession"]>;
 /** For the authenticator app. Never keep it in a cache or storage. */
 export type TwoStepSetup = Required<Api["TwoStepSetup"]>;
 export type Permission = Required<Api["PermissionView"]>;
+
+/** One part of the app on the status page. "off" is what nobody switched on, which is no fault. */
+export type StatusPart = Required<Api["StatusPart"]>;
+export type DataFreshness = Required<Api["DataFreshness"]>;
+export type StatusData = From<
+  "StatusView",
+  "overall" | "checked_at",
+  { parts: StatusPart[]; data: DataFreshness[] }
+>;
+/** A step is done when the backend's own data says so. */
+export type GuideStep = Required<Api["GuideStep"]>;
+export type GuideData = From<"GuideView", "hidden", { workspace: GuideStep[]; you: GuideStep[] }>;
+/** A file from the backend, for `saveFile`. */
+export interface DownloadedFile {
+  name: string;
+  blob: Blob;
+}
+
+/** A link that was just made. Its secret is shown this once. */
+export type NewLink = From<"NewLink", "id" | "secret" | "expires_at"> &
+  Partial<From<"NewLink", "sent_to" | "mail_failed">>;
+export type Invitation = From<"InvitationView", "id" | "role" | "user" | "expires_at"> &
+  Partial<From<"InvitationView", "email">>;
+/** What a sign-in address offers besides a name and a password. */
+export type SignInWays = Required<Api["SignInWays"]>;
+/** The company's own sign-in, as an admin sees it. Its secret never comes back. */
+export type CompanyLogin = Required<Api["CompanyLoginView"]>;
+export type CompanyLoginSettings = Required<Api["CompanyLoginSettings"]>;
+export type CompanyLoginChange = Api["CompanyLoginRequest"];
+/** What the provider added to the address of the page that the browser came back to. */
+export interface CompanyAnswer {
+  organisation: string;
+  code: string;
+  state: string;
+  iss?: string;
+}
+/** What a link is for: to join, or a new password for `user`. */
+export type Offer = From<"OfferView", "organisation" | "role" | "user">;
+/** An organisation, as an operator of the server sees it. */
+export type Customer = From<
+  "CustomerView",
+  "slug" | "name" | "created_at" | "suspended" | "closed_at" | "people"
+>;
+
+/** What a plan limits. */
+export type Meter = Api["Meter"];
+export type Plan = From<
+  "PlanView",
+  "key" | "name" | "about" | "limits" | "price" | "trial_days",
+  { limits: Record<Meter, number | null> }
+>;
+/** The customer's plan and what is used of it. */
+export type Billing = From<
+  "BillingView",
+  "plan" | "status" | "trial_ends_at" | "resets_on" | "usage" | "plans" | "provider",
+  { plan: Plan; plans: Plan[] }
+>;
+
+/** What an operator sets for a customer. `limits` replaces all that were set before. */
+export interface CustomerPlan {
+  plan?: Plan["key"];
+  limits?: Partial<Record<Meter, number | null>>;
+}
+
+/** Where the alerts of the organisation go besides the inbox. */
+export type AlertTarget = From<
+  "AlertTargetView",
+  "channel" | "available" | "set" | "enabled" | "confirmed" | "shown"
+>;
 
 // Market -----------------------------------------------------------------------------------------
 
@@ -689,7 +776,7 @@ export type BacktestJob = From<
 
 export type BacktestRunSummary = From<
   "BacktestRunSummary",
-  "id" | "created_at" | "synthetic",
+  "id" | "created_at" | "synthetic" | "engine",
   { strategy: Strategy; metrics: BacktestMetrics }
 >;
 
@@ -845,12 +932,16 @@ export type AuditEntry = From<
   /** Whose account or sign-in it is about, and for an admin what was done to that user. */
   Partial<From<"AuditEntry", "user", { user_change: AuditUserChange | null }>>;
 
+export type AuditKind = "orders" | "safety" | "people" | "system";
+
 /** `since` and `until` are days in India, as 2026-12-22, both included. */
 export interface AuditFilter {
   /** The start of a name. "owner" is whoever signs in without one. */
   person?: string;
   since?: string;
   until?: string;
+  /** Every kind when it is left out. */
+  kind?: AuditKind;
 }
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */

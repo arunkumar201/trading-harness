@@ -186,6 +186,7 @@ class LocalStack(Stack):
             "MONITORING_DB": str(keep / "monitoring.db"),
             "FORECAST_DIR": str(keep / "forecasts"),
             "RESEARCH_IN_API": "false",
+            "AUTO_MIGRATE": "false",
             "DRILL_FEED_STOPPED": str(keep / "feed-stopped"),
             "DRILL_API_ADDRESS": f"127.0.0.1:{self.api_port}",
             **{variable: str(self._ports[name]) for name, variable in _PORTS.items()},
@@ -276,9 +277,21 @@ class LocalStack(Stack):
         if not self._client("psql", "-d", "postgres", "-tAc", there).strip():
             self._client("createdb", "harness")
         owner = {"POSTGRES_USER": "harness", "POSTGRES_DB": "harness", **self._as_owner()}
-        roles = {name: self._settings[name] for name in ("APP_DB_PASSWORD", "MONITOR_DB_PASSWORD")}
+        names = ("APP_DB_PASSWORD", "MIGRATION_DB_PASSWORD", "MONITOR_DB_PASSWORD")
+        roles = {name: self._settings[name] for name in names}
         command = ["/bin/sh", str(ROOT / "infra/postgres/roles.sh")]
         subprocess.run(command, env=owner | roles, **_READ)  # noqa: S603
+        address = f"harness_migrate:{roles['MIGRATION_DB_PASSWORD']}@127.0.0.1"
+        migrate = {
+            "PATH": os.environ["PATH"],
+            "DATABASE_URL": f"postgresql://{address}:{self._ports['postgres']}/harness",
+        }
+        subprocess.run(  # noqa: S603
+            [sys.executable, "-m", "harness_api.migrations"],
+            env=migrate,
+            cwd=self._folder,
+            **(_READ | {"timeout": 120}),
+        )
         return True
 
     def _ready(self, service: str) -> bool:

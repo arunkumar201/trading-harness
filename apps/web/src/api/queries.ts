@@ -31,6 +31,8 @@ const MINUTE = 60 * SECOND;
 export const keys = {
   session: ["session"],
   services: ["services"],
+  status: ["status"],
+  guide: ["guide"],
   instruments: ["market", "instruments"],
   overview: ["market", "overview"],
   regime: ["market", "regime"],
@@ -55,6 +57,13 @@ export const keys = {
   limits: ["paper", "limits"],
   users: ["users"],
   permissions: ["permissions"],
+  invitations: ["invitations"],
+  organisations: ["organisations"],
+  companyLogin: ["company-login"],
+  signInWays: ["sign-in-ways"],
+  billing: ["billing"],
+  customerPlan: (slug: string) => ["organisations", slug, "plan"] as const,
+  alertTargets: ["alert-targets"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -118,6 +127,74 @@ export const usePermissions = () => {
   });
 };
 
+/** The links of the caller's organisation that still work. Only an admin may ask. */
+export const useInvitations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.invitations,
+    queryFn: ({ signal }) => api.listInvitations({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
+};
+
+/** The company's own sign-in. Only an admin may ask. */
+export const useCompanyLogin = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.companyLogin,
+    queryFn: ({ signal }) => api.getCompanyLogin({ signal }),
+    // A form is filled in from this, and must not change under somebody's hands.
+    refetchOnWindowFocus: false,
+  });
+};
+
+/** Before anyone is signed in. Without an answer the page offers a name and a password alone. */
+export const useSignInWays = (organisation: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.signInWays, organisation],
+    queryFn: ({ signal }) => api.getSignInWays(organisation, { signal }),
+    staleTime: 60 * SECOND,
+  });
+};
+
+/** The customers on this server. Only an operator may ask. */
+export const useOrganisations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.organisations,
+    queryFn: ({ signal }) => api.listOrganisations({ signal }),
+  });
+};
+
+/** One customer's plan, for an operator. */
+export const useCustomerPlan = (slug: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.customerPlan(slug),
+    queryFn: ({ signal }) => api.getCustomerPlan(slug, { signal }),
+  });
+};
+
+/** Where the organisation's alerts go. Only an admin may ask. */
+export const useAlertTargets = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.alertTargets,
+    queryFn: ({ signal }) => api.listAlertTargets({ signal }),
+  });
+};
+
+/** The customer's plan and what is used of it. */
+export const useBilling = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.billing,
+    queryFn: ({ signal }) => api.getBilling({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
+};
+
 /** Your own login. */
 export const useOwnAccount = () => {
   const api = useApi();
@@ -150,6 +227,38 @@ export const useServices = () => {
     queryKey: keys.services,
     queryFn: ({ signal }) => api.getServices({ signal }),
     refetchInterval: MINUTE,
+  });
+};
+
+export const useStatus = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.status,
+    queryFn: ({ signal }) => api.getStatus({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
+};
+
+/** Steps are done elsewhere in the app, so it is asked again each time it comes into view. */
+export const useGuide = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.guide,
+    queryFn: ({ signal }) => api.getGuide({ signal }),
+    refetchInterval: ({ state: { data } }) => (data?.hidden ? false : 30 * SECOND),
+    retry: false,
+  });
+};
+
+export const useHideGuide = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (hidden: boolean) => api.hideGuide(hidden),
+    onSuccess: async (guide) => {
+      await client.cancelQueries({ queryKey: keys.guide });
+      client.setQueryData(keys.guide, guide);
+    },
   });
 };
 
@@ -272,13 +381,17 @@ export const useOrderHistory = () => {
   });
 };
 
-/** Grows by one point for each session, so there is no need to ask often. */
-export const usePerformance = () => {
+/**
+ * Grows by one point for each session, so there is no need to ask often. Only when the account is
+ * already in another session than this answer, `session`, is it asked again right away.
+ */
+export const usePerformance = (session?: string) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.performance,
     queryFn: ({ signal }) => api.getPerformance({ signal }),
-    refetchInterval: MINUTE,
+    refetchInterval: ({ state: { data } }) =>
+      data && session && data.as_of !== session ? 2 * SECOND : MINUTE,
   });
 };
 

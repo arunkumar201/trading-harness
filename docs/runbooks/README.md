@@ -3,8 +3,9 @@
 One page for each alert in [`infra/observability/alerts.yml`](../../infra/observability/alerts.yml):
 what it means, what to look at first, how to make it safe, and how to end it.
 
-Alerts need `scripts/start.sh --metrics` and show at http://localhost:9090/alerts. Run the commands
-from your clone. To see what fires now:
+Alerts need `scripts/start.sh --metrics`. They show at http://localhost:9090/alerts, are logged by the
+`notifier` container, and go to the channels of `HARNESS_NOTIFY_*` in `.env`. The daily and the emergency work is in
+[operations](operations.md). Run the commands from your clone. To see what fires now:
 
 ```bash
 docker compose exec -T prometheus promtool query instant http://localhost:9090 'ALERTS{alertstate="firing"}'
@@ -22,6 +23,13 @@ docker compose exec -T prometheus promtool query instant http://localhost:9090 '
 | [PostgresDown](postgres-down.md) | No database |
 | [RedisDown](redis-down.md) | No Redis |
 | [RedisNearlyFull](redis-nearly-full.md) | Redis is over 85% full |
+| [JobsFailing](jobs-failing.md) | A background job failed for good |
+| [BackupLate](backup-late.md) | The newest backup is older than 26 hours, or there is none |
+| [BackupArchiveFailing](backup-late.md) | PostgreSQL can't archive its changes |
+| [BackupCopyLate](backup-late.md) | No copy to the other place for 6 hours |
+| [BooksDiffer](books-differ.md) | The paper account doesn't match its trades |
+| [AccountsNotReady](books-differ.md#accountsnotready) | Accounts of later organisations take no orders |
+| [OutboxLate](outbox-late.md) | Order events wait over 30 seconds |
 
 ## Not watched yet
 
@@ -29,7 +37,6 @@ These have no metric, so there is no alert. Until then, look yourself:
 
 | What | Where to look |
 |---|---|
-| The books don't add up | `reconciliation_differences` in `docker compose logs api` |
-| Events wait more than 30 seconds to go out | `outbox_late` and `outbox_paused` in `docker compose logs api` |
 | 80% of the daily loss limit is used | Nowhere yet. The app acts only at the full limit |
-| The last backup is older than 26 hours | The date of the newest backup file |
+| The disk is nearly full | `df -h`, and `docker system df` |
+| The whole server is down | Only something outside it can tell. See [operations](operations.md) |

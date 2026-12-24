@@ -206,14 +206,19 @@ describe("keyboard use", { timeout: 30_000 }, () => {
     expect(alerts().queryByRole("list", { name: "Alerts" })).toBeNull();
   });
 
-  it("predictions: turns on the experimental ranking and opens a stock from it", async () => {
+  it("predictions: turns the experimental ranking off and on, and opens a stock from it", async () => {
     const { user } = await open();
     await openTab(user, "AI", "AI view");
     // The two views are one group of radio buttons, so an arrow key goes on to the other.
     await tabTo(user, () => predictions().getByRole("radio", { name: "This stock" }));
     await user.keyboard("{ArrowRight}{Enter}");
     const toggle = await predictions().findByRole("switch", {}, SLOW);
+    // Sample prices only have models on trial, so there it is on until someone turns it off.
+    await waitFor(() => expect(toggle).toBeChecked(), SLOW);
     await tabTo(user, () => toggle);
+    await user.keyboard(" ");
+    expect(await predictions().findByText(/^No stock is ranked/, {}, SLOW)).toBeVisible();
+    expect(toggle).toHaveFocus();
     await user.keyboard(" ");
     const [table] = await predictions().findAllByRole("table", {}, SLOW);
     const ranked = within(must(table)).getAllByRole("button");
@@ -264,4 +269,25 @@ describe("keyboard use", { timeout: 30_000 }, () => {
       await tabTo(user, () => screen.getByRole("separator", { name: `Resize ${name}` }));
     }
   });
+});
+
+it("gives the search box the keyboard each time it opens, and starts it empty", async () => {
+  // As in a browser: the closed box stays on the page while it fades out.
+  const styles = window.getComputedStyle.bind(window);
+  vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const found = styles(element, pseudo);
+    const state = element.getAttribute("data-state");
+    return element.getAttribute("role") === "dialog"
+      ? new Proxy(found, {
+          get: (target, name) =>
+            name === "animationName" ? state : (Reflect.get(target, name, target) as unknown),
+        })
+      : found;
+  });
+  const { user } = await open();
+  await user.keyboard("{Control>}k{/Control}");
+  await waitFor(() => expect(document.activeElement).toHaveAttribute("data-slot", "command-input"));
+  await user.keyboard("tcs{Escape}{Control>}k{/Control}");
+  await waitFor(() => expect(document.activeElement).toHaveAttribute("data-slot", "command-input"));
+  expect(document.activeElement).toHaveValue("");
 });

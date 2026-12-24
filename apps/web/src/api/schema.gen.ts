@@ -297,6 +297,484 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/session/ways": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign In Ways
+         * @description For the sign-in page. An organisation that doesn't exist has none of its own.
+         */
+        get: operations["sign_in_ways_api_v1_session_ways_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/forgot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forgot Password
+         * @description Sends a link if there is such an account with an address. The answer is always the same.
+         */
+        post: operations["forgot_password_api_v1_session_forgot_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/company": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Company Sign In */
+        post: operations["start_company_sign_in_api_v1_session_company_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/company/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Company Sign In
+         * @description With what the provider sent back. Our own page sends it, so the cookies stay strict.
+         */
+        post: operations["finish_company_sign_in_api_v1_session_company_finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/company-sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Company Sign In */
+        get: operations["company_sign_in_api_v1_company_sign_in_get"];
+        put?: never;
+        /**
+         * Set Company Sign In
+         * @description Asks the provider for its description, and refuses an address that has none.
+         */
+        post: operations["set_company_sign_in_api_v1_company_sign_in_post"];
+        /** Remove Company Sign In */
+        delete: operations["remove_company_sign_in_api_v1_company_sign_in_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billing */
+        get: operations["billing_api_v1_billing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Plan
+         * @description The answer still has the old plan when the billing provider has to confirm the change.
+         */
+        post: operations["change_plan_api_v1_billing_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Invitations
+         * @description The links that still work. Their secrets can't be shown again.
+         */
+        get: operations["invitations_api_v1_invitations_get"];
+        put?: never;
+        /**
+         * Invite
+         * @description A link for one new person of this role. It works once, for 72 hours.
+         *
+         *     With an address, on a server that sends e-mail, it goes there and isn't shown here.
+         */
+        post: operations["invite_api_v1_invitations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraw Invitation */
+        delete: operations["withdraw_invitation_api_v1_invitations__invitation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{name}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Password Link
+         * @description A link with which this person chooses a new password. The old one works until then.
+         *
+         *     It goes to their address if they have one and the server sends e-mail, else it is shown.
+         */
+        post: operations["password_link_api_v1_users__name__link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/join/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look At Link
+         * @description What the link is for. A POST, so that its secret is in no address.
+         */
+        post: operations["look_at_link_api_v1_join_look_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Link
+         * @description Makes the account, or sets the new password. Then sign in at the organisation's address.
+         */
+        post: operations["accept_link_api_v1_join_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/organisations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Organisations */
+        get: operations["organisations_api_v1_platform_organisations_get"];
+        put?: never;
+        /**
+         * Add Organisation
+         * @description It is empty. Its first admin comes in with the link of the next route.
+         */
+        post: operations["add_organisation_api_v1_platform_organisations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/organisations/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Organisation */
+        patch: operations["change_organisation_api_v1_platform_organisations__slug__patch"];
+        trace?: never;
+    };
+    "/api/v1/platform/organisations/{slug}/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite Admin
+         * @description A link for an admin of this organisation: the first one, or when none can get in any more.
+         *
+         *     Check who asks before you send it. It shows in the organisation's own activity log.
+         */
+        post: operations["invite_admin_api_v1_platform_organisations__slug__invitation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/organisations/{slug}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Customer Plan
+         * @description The plan of a customer, its limits, and the numbers of what is used. Nothing of what is in
+         *     them.
+         */
+        get: operations["customer_plan_api_v1_platform_organisations__slug__plan_get"];
+        /**
+         * Set Customer Plan
+         * @description Sets the plan, limits of the customer's own, or both. It shows in the platform's activity and in
+         *     the customer's own log. Nothing that is there goes: what is over a limit only can't grow.
+         */
+        put: operations["set_customer_plan_api_v1_platform_organisations__slug__plan_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Platform Activity
+         * @description What was done to the organisations as such. What happens inside one isn't here.
+         */
+        get: operations["platform_activity_api_v1_platform_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alert-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alert Targets */
+        get: operations["alert_targets_api_v1_alert_targets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alert-targets/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Email
+         * @description Mails a code there. Until it comes back with the next route, no alert goes to that address.
+         */
+        put: operations["set_email_api_v1_alert_targets_email_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alert-targets/email/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Email */
+        post: operations["confirm_email_api_v1_alert_targets_email_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alert-targets/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Webhook
+         * @description The only answer with the key that signs each message (https://www.standardwebhooks.com).
+         *
+         *     409 for an address that leads into a private network.
+         */
+        put: operations["set_webhook_api_v1_alert_targets_webhook_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alert-targets/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Telegram */
+        put: operations["set_telegram_api_v1_alert_targets_telegram_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alert-targets/{channel}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Target */
+        delete: operations["remove_target_api_v1_alert_targets__channel__delete"];
+        options?: never;
+        head?: never;
+        /** Switch Target */
+        patch: operations["switch_target_api_v1_alert_targets__channel__patch"];
+        trace?: never;
+    };
+    "/api/v1/alert-targets/{channel}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Target
+         * @description Sends a message now. 409 says why it did not arrive.
+         */
+        post: operations["test_target_api_v1_alert_targets__channel__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preferences/layouts": {
         parameters: {
             query?: never;
@@ -983,6 +1461,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status
+         * @description Each part of the app and the age of its data, in plain words.
+         */
+        get: operations["status_api_v1_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Guide
+         * @description The first steps of the caller, each with whether it is done.
+         */
+        get: operations["guide_api_v1_guide_get"];
+        put?: never;
+        /**
+         * Hide Guide
+         * @description Close the guide, or bring it back. It counts on every computer of this person.
+         */
+        post: operations["hide_guide_api_v1_guide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Own Data
+         * @description What the app holds about the caller, without secrets. A POST, because it is put on record.
+         */
+        post: operations["export_own_data_api_v1_account_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Own Account
+         * @description For good. Private work goes with it. Paper orders and the activity log stay.
+         */
+        post: operations["close_own_account_api_v1_account_close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Organisation
+         * @description What everyone in the caller's organisation shares, with its activity log. No secrets and
+         *     nobody's private work.
+         */
+        post: operations["export_organisation_api_v1_admin_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1049,6 +1632,43 @@ export interface components {
             two_step_required: boolean;
             /** Recovery Codes Left */
             recovery_codes_left: number;
+            /**
+             * Email
+             * @description An admin can change it.
+             */
+            email?: string | null;
+        };
+        /** AlertTargetList */
+        AlertTargetList: {
+            /** Targets */
+            targets: components["schemas"]["AlertTargetView"][];
+        };
+        /** AlertTargetView */
+        AlertTargetView: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "email" | "webhook" | "telegram";
+            /**
+             * Available
+             * @description Whether this server can send there at all.
+             */
+            available: boolean;
+            /** Set */
+            set: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Confirmed
+             * @description An e-mail address counts once its code came back.
+             */
+            confirmed: boolean;
+            /**
+             * Shown
+             * @description The address, host or chat. Never a secret.
+             */
+            shown: string | null;
         };
         /** Alive */
         Alive: {
@@ -1162,7 +1782,7 @@ export interface components {
             /** Role After */
             role_after: string | null;
             /** Done */
-            done: ("turned_off" | "turned_on" | "new_password" | "temporary_password")[];
+            done: ("turned_off" | "turned_on" | "new_password" | "temporary_password" | "new_email")[];
         };
         /** BacktestJob */
         BacktestJob: {
@@ -1371,6 +1991,12 @@ export interface components {
             created_at: string;
             /** Strategy */
             strategy: string;
+            /**
+             * Engine
+             * @description paper applied the risk limits of the paper account, quick is an estimate without them. Their returns differ for the same strategy.
+             * @enum {string}
+             */
+            engine: "quick" | "paper";
             metrics: components["schemas"]["BacktestMetrics"];
             /** Synthetic */
             synthetic: boolean;
@@ -1482,6 +2108,46 @@ export interface components {
             note: string;
             total_return: components["schemas"]["Metric"];
         };
+        /** BillingProviderView */
+        BillingProviderView: {
+            /** Name */
+            name: string;
+            /**
+             * Sample
+             * @description Nothing is charged.
+             */
+            sample: boolean;
+        };
+        /** BillingView */
+        BillingView: {
+            plan: components["schemas"]["PlanView"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "trial" | "trial_ended";
+            /** Trial Ends At */
+            trial_ends_at: string | null;
+            /**
+             * Month
+             * Format: date
+             * @description Its first day. Months are those of India.
+             */
+            month: string;
+            /**
+             * Resets On
+             * Format: date
+             */
+            resets_on: string;
+            /** Usage */
+            usage: components["schemas"]["UsageView"][];
+            /**
+             * Plans
+             * @description Empty when this server sells none.
+             */
+            plans: components["schemas"]["PlanView"][];
+            provider: components["schemas"]["BillingProviderView"] | null;
+        };
         /** Breadth */
         Breadth: {
             /**
@@ -1584,6 +2250,14 @@ export interface components {
             /** Error */
             error?: string | null;
         };
+        /** CloseAccountRequest */
+        CloseAccountRequest: {
+            /**
+             * Name
+             * @description Your own name, typed to be sure.
+             */
+            name: string;
+        };
         /** CodeRequest */
         CodeRequest: {
             /**
@@ -1591,6 +2265,14 @@ export interface components {
              * Format: password
              */
             code: string;
+        };
+        /** CompanyAddress */
+        CompanyAddress: {
+            /**
+             * Url
+             * @description Send the browser there. It comes back to `/o/<slug>/company`.
+             */
+            url: string;
         };
         /**
          * CompanyAnnouncement
@@ -1608,6 +2290,110 @@ export interface components {
             subject: string;
             /** Attachment */
             attachment: string | null;
+        };
+        /**
+         * CompanyFinishRequest
+         * @description What the provider added to the address, as it is.
+         */
+        CompanyFinishRequest: {
+            /**
+             * Organisation
+             * @description From `/o/<slug>/company`.
+             */
+            organisation: string;
+            /**
+             * Code
+             * Format: password
+             */
+            code: string;
+            /**
+             * State
+             * Format: password
+             */
+            state: string;
+            /** Iss */
+            iss?: string | null;
+        };
+        /** CompanyLoginRequest */
+        CompanyLoginRequest: {
+            /**
+             * Issuer
+             * @description Its address, `https://...`, as its own settings give it.
+             */
+            issuer: string;
+            /** Client Id */
+            client_id: string;
+            /**
+             * Client Secret
+             * @description Left out, the saved one stays. It never comes back.
+             */
+            client_secret?: string | null;
+            /**
+             * Label
+             * @default your company
+             */
+            label: string;
+            /**
+             * Domains
+             * @description Of the e-mail addresses. Empty: any.
+             */
+            domains?: string[];
+            /**
+             * New Role
+             * @description Of someone without an account. Null: they can't get in.
+             */
+            new_role?: ("viewer" | "trader") | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+        };
+        /** CompanyLoginSettings */
+        CompanyLoginSettings: {
+            /** Issuer */
+            issuer: string;
+            /** Client Id */
+            client_id: string;
+            /** Has Secret */
+            has_secret: boolean;
+            /** Label */
+            label: string;
+            /** Domains */
+            domains: string[];
+            new_role: components["schemas"]["Role"] | null;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+        };
+        /** CompanyLoginView */
+        CompanyLoginView: {
+            /**
+             * Available
+             * @description Whether whoever runs the server allows it.
+             */
+            available: boolean;
+            /**
+             * Redirect Uri
+             * @description To enter at the provider, exactly like this.
+             */
+            redirect_uri: string | null;
+            settings: components["schemas"]["CompanyLoginSettings"] | null;
+        };
+        /** CompanyStartRequest */
+        CompanyStartRequest: {
+            /** Organisation */
+            organisation?: string | null;
+            /**
+             * Again
+             * @description Prove who you are now, for what needs a recent sign-in.
+             * @default false
+             */
+            again: boolean;
         };
         /**
          * ConfirmDraftRequest
@@ -1671,6 +2457,64 @@ export interface components {
              */
             dp: number;
         };
+        /** CustomerChangeRequest */
+        CustomerChangeRequest: {
+            /** Name */
+            name?: string | null;
+            /** Suspended */
+            suspended?: boolean | null;
+            /**
+             * Closed
+             * @description The customer left. Suspended too, and may be deleted later.
+             */
+            closed?: boolean | null;
+        };
+        /** CustomerList */
+        CustomerList: {
+            /** Organisations */
+            organisations: components["schemas"]["CustomerView"][];
+            /**
+             * Why No More
+             * @description Why another one can't be added, if it can't.
+             */
+            why_no_more: string | null;
+        };
+        /** CustomerPlanRequest */
+        CustomerPlanRequest: {
+            /**
+             * Plan
+             * @description Left out: the plan stays.
+             */
+            plan?: ("unlimited" | "trial" | "team" | "business") | null;
+            /**
+             * Limits
+             * @description Every limit of this customer's own: it replaces all that were set. Null for one is no limit, and one that isn't here is the plan's. `ai_cost` is in millionths of a US dollar.
+             */
+            limits?: {
+                [key: string]: number | null;
+            } | null;
+        };
+        /** CustomerView */
+        CustomerView: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Suspended */
+            suspended: boolean;
+            /** Closed At */
+            closed_at?: string | null;
+            /**
+             * People
+             * @description How many have an account. Null after a change.
+             */
+            people: number | null;
+        };
         /**
          * DailySourceStatus
          * @description One source of daily prices. A session counts from 08:00 IST the next day.
@@ -1710,6 +2554,34 @@ export interface components {
             /** Problem */
             problem: string | null;
         };
+        /** DataFreshness */
+        DataFreshness: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "daily" | "live" | "forecasts" | "news";
+            /** Title */
+            title: string;
+            /**
+             * State
+             * @description `sample`: made up. `none`: there is none yet.
+             * @enum {string}
+             */
+            state: "ok" | "late" | "sample" | "none";
+            /**
+             * As Of
+             * @description The trading day it is about.
+             */
+            as_of?: string | null;
+            /**
+             * At
+             * @description When the newest one was made.
+             */
+            at?: string | null;
+            /** Detail */
+            detail: string;
+        };
         /**
          * DataMeta
          * @description Where prices came from. ``issues`` holds plain sentences about anything doubtful.
@@ -1736,6 +2608,16 @@ export interface components {
          * @enum {string}
          */
         Effect: "read" | "simulate" | "act" | "admin";
+        /** EmailCodeRequest */
+        EmailCodeRequest: {
+            /** Code */
+            code: string;
+        };
+        /** EmailTargetRequest */
+        EmailTargetRequest: {
+            /** Address */
+            address: string;
+        };
         /** EndedSessions */
         EndedSessions: {
             /** Ended */
@@ -1765,7 +2647,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "account_off" | "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "step_required" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_code" | "wrong_password";
+            code: "account_off" | "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "plan_limit" | "step_required" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_code" | "wrong_password";
             /** Message */
             message: string;
         };
@@ -1875,6 +2757,11 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /**
+         * ExportRequest
+         * @description Nothing to choose yet.
+         */
+        ExportRequest: Record<string, never>;
         /** FeedAnnouncement */
         FeedAnnouncement: {
             /**
@@ -2073,6 +2960,52 @@ export interface components {
             /** Synthetic */
             synthetic: boolean;
         };
+        /** ForgotRequest */
+        ForgotRequest: {
+            /**
+             * Who
+             * @description A name or an e-mail address. The answer never says whether there is one.
+             */
+            who: string;
+            /** Organisation */
+            organisation?: string | null;
+        };
+        /** GuideRequest */
+        GuideRequest: {
+            /** Hidden */
+            hidden: boolean;
+        };
+        /** GuideStep */
+        GuideStep: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "admin" | "admins_two_step" | "people" | "limits" | "prices" | "model" | "two_step" | "watchlist" | "question" | "backtest" | "order";
+            /**
+             * Done
+             * @description From the app's own data. Nobody ticks it.
+             */
+            done: boolean;
+        };
+        /** GuideView */
+        GuideView: {
+            /**
+             * Hidden
+             * @description This person closed the guide.
+             */
+            hidden: boolean;
+            /**
+             * Workspace
+             * @description Setting up the workspace. Empty unless admin.
+             */
+            workspace: components["schemas"]["GuideStep"][];
+            /**
+             * You
+             * @description Only what this person's role may do.
+             */
+            you: components["schemas"]["GuideStep"][];
+        };
         /**
          * Health
          * @enum {string}
@@ -2177,6 +3110,66 @@ export interface components {
             close: number;
             /** Volume */
             volume: number;
+        };
+        /** InvitationList */
+        InvitationList: {
+            /** Invitations */
+            invitations: components["schemas"]["InvitationView"][];
+        };
+        /** InvitationView */
+        InvitationView: {
+            /** Id */
+            id: string;
+            /** @description Of the new person. Null for a new password. */
+            role: components["schemas"]["Role"] | null;
+            /**
+             * User
+             * @description Whose new password it is for. Null for a new person.
+             */
+            user: string | null;
+            /**
+             * Email
+             * @description Of the new person, if it was given.
+             */
+            email?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** InviteRequest */
+        InviteRequest: {
+            role: components["schemas"]["Role"];
+            /**
+             * Email
+             * @description Of the new person. The link goes there if the server sends mail.
+             */
+            email?: string | null;
+        };
+        /** JoinRequest */
+        JoinRequest: {
+            /**
+             * Secret
+             * Format: password
+             * @description What stands after `#` in the link.
+             */
+            secret: string;
+            /**
+             * Name
+             * @description Not for a new password.
+             */
+            name?: string | null;
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
         };
         /** KillSwitchRequest */
         KillSwitchRequest: {
@@ -2288,6 +3281,15 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** LinkRequest */
+        LinkRequest: {
+            /**
+             * Secret
+             * Format: password
+             * @description What stands after `#` in the link.
+             */
+            secret: string;
+        };
         /**
          * LinkedEvent
          * @description A headline and its links. ``title`` and ``source`` are untrusted text.
@@ -2340,6 +3342,11 @@ export interface components {
              * Format: password
              */
             password: string;
+            /**
+             * Organisation
+             * @description From its sign-in address, `/o/<organisation>`. Without one, the first.
+             */
+            organisation?: string | null;
         };
         /**
          * MarketRegime
@@ -2391,6 +3398,12 @@ export interface components {
             meta: components["schemas"]["DataMeta"];
         };
         /**
+         * Meter
+         * @description What a plan limits. The first two are counted as they are now, the rest by month.
+         * @enum {string}
+         */
+        Meter: "seats" | "alerts" | "assistant_messages" | "research_runs" | "backtests" | "ai_cost";
+        /**
          * Metric
          * @description A fraction or ratio. When ``value`` is null, ``reason`` says why.
          */
@@ -2420,6 +3433,55 @@ export interface components {
             /** Losers */
             losers: components["schemas"]["Mover"][];
         };
+        /** NewCustomerRequest */
+        NewCustomerRequest: {
+            /**
+             * Slug
+             * @description The end of its sign-in address. It can't change later.
+             */
+            slug: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * NewLink
+         * @description Shown once. The app keeps only a hash of `secret`.
+         */
+        NewLink: {
+            /** Id */
+            id: string;
+            /**
+             * Secret
+             * @description The web app puts it after `#` in `/join`. Null when it went by e-mail.
+             */
+            secret: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Sent To
+             * @description Where it went by e-mail.
+             */
+            sent_to?: string | null;
+            /**
+             * Mail Failed
+             * @description The e-mail couldn't be sent, so pass the link on yourself.
+             * @default false
+             */
+            mail_failed: boolean;
+        };
+        /** NewSigningKey */
+        NewSigningKey: {
+            /** Targets */
+            targets: components["schemas"]["AlertTargetView"][];
+            /**
+             * Signing Key
+             * @description Signs each message. It can't be shown again.
+             */
+            signing_key: string;
+        };
         /** NewUserRequest */
         NewUserRequest: {
             /** Name */
@@ -2436,6 +3498,8 @@ export interface components {
              * @default true
              */
             temporary: boolean;
+            /** Email */
+            email?: string | null;
         };
         /**
          * NoForecastView
@@ -2458,6 +3522,16 @@ export interface components {
             made_at: string;
             /** Reason */
             reason: string;
+        };
+        /**
+         * OfferView
+         * @description What a link is for.
+         */
+        OfferView: {
+            organisation: components["schemas"]["OrganisationView"];
+            role: components["schemas"]["Role"] | null;
+            /** User */
+            user: string | null;
         };
         /** OrderList */
         OrderList: {
@@ -2529,6 +3603,19 @@ export interface components {
             filled_at?: string | null;
             /** Synthetic */
             synthetic?: boolean | null;
+        };
+        /**
+         * OrganisationView
+         * @description The organisation of whoever asks.
+         */
+        OrganisationView: {
+            /**
+             * Slug
+             * @description The end of its sign-in address, `/o/<slug>`.
+             */
+            slug: string;
+            /** Name */
+            name: string;
         };
         /**
          * OverviewData
@@ -2706,6 +3793,81 @@ export interface components {
              */
             client_order_id: string;
         };
+        /**
+         * PlanLimits
+         * @description The most of each. Null: no limit.
+         */
+        PlanLimits: {
+            /** Seats */
+            seats: number | null;
+            /** Alerts */
+            alerts: number | null;
+            /** Assistant Messages */
+            assistant_messages: number | null;
+            /** Research Runs */
+            research_runs: number | null;
+            /** Backtests */
+            backtests: number | null;
+            /**
+             * Ai Cost
+             * @description By month, in millionths of a US dollar.
+             */
+            ai_cost: number | null;
+        };
+        /** PlanRequest */
+        PlanRequest: {
+            /**
+             * Plan
+             * @enum {string}
+             */
+            plan: "unlimited" | "trial" | "team" | "business";
+        };
+        /** PlanView */
+        PlanView: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "unlimited" | "trial" | "team" | "business";
+            /** Name */
+            name: string;
+            /** About */
+            about: string;
+            limits: components["schemas"]["PlanLimits"];
+            /**
+             * Price
+             * @description Null until the owner of the product sets one.
+             */
+            price: string | null;
+            /** Trial Days */
+            trial_days: number | null;
+        };
+        /**
+         * PlatformActivity
+         * @description Newest first. ``next`` is the ``before`` of the following page, or null at the end.
+         */
+        PlatformActivity: {
+            /** Entries */
+            entries: components["schemas"]["PlatformEntry"][];
+            /** Next */
+            next: number | null;
+        };
+        /** PlatformEntry */
+        PlatformEntry: {
+            /** Seq */
+            seq: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Actor */
+            actor: string;
+            /** Action */
+            action: string;
+            /** Organisation */
+            organisation: string | null;
+        };
         /** PositionView */
         PositionView: {
             /** Symbol */
@@ -2786,6 +3948,12 @@ export interface components {
              * @enum {string}
              */
             books: "ok" | "pending" | "differences" | "unreadable" | "unknown";
+            /**
+             * Accounts
+             * @description The worst of the books of every other organisation. Ok when there is none.
+             * @enum {string}
+             */
+            accounts: "ok" | "pending" | "differences" | "unreadable" | "unknown";
         };
         /** RecoveryCodes */
         RecoveryCodes: {
@@ -3164,6 +4332,20 @@ export interface components {
              * @description Null for the owner and for scripts.
              */
             name: string | null;
+            /** @description Where this person belongs. Null for scripts. */
+            organisation?: components["schemas"]["OrganisationView"] | null;
+            /**
+             * Operator
+             * @description May manage the organisations.
+             * @default false
+             */
+            operator: boolean;
+            /**
+             * Company
+             * @description Signed in with the company's provider.
+             * @default false
+             */
+            company: boolean;
             /**
              * Next
              * @description What this person does first. Until then every other call is refused.
@@ -3184,6 +4366,54 @@ export interface components {
              * @description Until it ends if nobody touches the screen before then.
              */
             idle_seconds_left?: number | null;
+        };
+        /**
+         * SignInWays
+         * @description What a sign-in address offers besides a name and a password.
+         */
+        SignInWays: {
+            /**
+             * Forgot Password
+             * @description The server sends e-mail, so it can send a link.
+             */
+            forgot_password: boolean;
+            /**
+             * Company
+             * @description The button is `Sign in with <this>`. Null: none.
+             */
+            company: string | null;
+        };
+        /** StatusPart */
+        StatusPart: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /**
+             * State
+             * @description `off`: nobody switched it on, which is no fault.
+             * @enum {string}
+             */
+            state: "ok" | "limited" | "down" | "off";
+            /** Detail */
+            detail: string;
+        };
+        /** StatusView */
+        StatusView: {
+            /**
+             * Overall
+             * @enum {string}
+             */
+            overall: "ok" | "limited" | "problems" | "down";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Parts */
+            parts: components["schemas"]["StatusPart"][];
+            /** Data */
+            data: components["schemas"]["DataFreshness"][];
         };
         /**
          * StockForecasts
@@ -3244,6 +4474,21 @@ export interface components {
              * @description How many stocks there are, also past the 8.
              */
             linked_stocks: number;
+        };
+        /** TargetSwitchRequest */
+        TargetSwitchRequest: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** TelegramTargetRequest */
+        TelegramTargetRequest: {
+            /**
+             * Bot Token
+             * Format: password
+             */
+            bot_token: string;
+            /** Chat Id */
+            chat_id: string;
         };
         /** ToolList */
         ToolList: {
@@ -3388,6 +4633,30 @@ export interface components {
              */
             uri: string;
         };
+        /** UsageView */
+        UsageView: {
+            meter: components["schemas"]["Meter"];
+            /**
+             * Used
+             * @description Null when it can't be counted here.
+             */
+            used: number | null;
+            /**
+             * Limit
+             * @description Null: no limit.
+             */
+            limit: number | null;
+            /**
+             * Own Limit
+             * @description An operator set this limit for the customer, in place of the plan's.
+             */
+            own_limit: boolean;
+            /**
+             * Monthly
+             * @description Starts again each month. The others are what is in use now.
+             */
+            monthly: boolean;
+        };
         /** UserChangeRequest */
         UserChangeRequest: {
             role?: components["schemas"]["Role"] | null;
@@ -3401,6 +4670,11 @@ export interface components {
             temporary: boolean;
             /** Disabled */
             disabled?: boolean | null;
+            /**
+             * Email
+             * @description Null takes it away. Left out, it stays.
+             */
+            email?: string | null;
         };
         /** UserList */
         UserList: {
@@ -3433,6 +4707,11 @@ export interface components {
              * @description Open sessions now.
              */
             sessions: number;
+            /**
+             * Email
+             * @description For links, notices and company sign-in.
+             */
+            email?: string | null;
         };
         /** WatchlistRequest */
         WatchlistRequest: {
@@ -3453,6 +4732,15 @@ export interface components {
             symbols: string[] | null;
             /** Version */
             version: number;
+        };
+        /** WebhookTargetRequest */
+        WebhookTargetRequest: {
+            /**
+             * Url
+             * Format: password
+             * @description https:// and on the public internet.
+             */
+            url: string;
         };
     };
     responses: never;
@@ -3549,6 +4837,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -3609,7 +4898,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -3681,6 +4970,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -3754,7 +5044,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -3813,6 +5103,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -3873,7 +5164,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -3936,6 +5227,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -3996,7 +5288,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -4057,6 +5349,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4117,7 +5410,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -4180,6 +5473,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4253,7 +5547,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -4314,6 +5608,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4374,7 +5669,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -4435,6 +5730,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4508,7 +5804,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -4569,6 +5865,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4642,7 +5939,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -4703,6 +6000,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4776,7 +6074,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -4835,6 +6133,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4908,7 +6207,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -4973,6 +6272,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5046,7 +6346,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -5107,6 +6407,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5180,7 +6481,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -5241,6 +6542,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5301,7 +6603,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -5362,6 +6664,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5422,7 +6725,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -5487,6 +6790,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5560,7 +6864,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -5621,6 +6925,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5694,7 +6999,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -5761,6 +7066,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5834,7 +7140,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -5895,6 +7201,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5955,7 +7262,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -6018,6 +7325,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6078,7 +7386,3921 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    sign_in_ways_api_v1_session_ways_get: {
+        parameters: {
+            query?: {
+                organisation?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInWays"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    forgot_password_api_v1_session_forgot_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgotRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_company_sign_in_api_v1_session_company_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyAddress"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finish_company_sign_in_api_v1_session_company_finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyFinishRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondStep"];
+                };
+            };
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    company_sign_in_api_v1_company_sign_in_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyLoginView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_company_sign_in_api_v1_company_sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyLoginView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_company_sign_in_api_v1_company_sign_in_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    billing_api_v1_billing_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_plan_api_v1_billing_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    invitations_api_v1_invitations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    invite_api_v1_invitations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewLink"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    withdraw_invitation_api_v1_invitations__invitation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    password_link_api_v1_users__name__link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewLink"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    look_at_link_api_v1_join_look_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    accept_link_api_v1_join_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organisations_api_v1_platform_organisations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_organisation_api_v1_platform_organisations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCustomerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_organisation_api_v1_platform_organisations__slug__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    invite_admin_api_v1_platform_organisations__slug__invitation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewLink"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    customer_plan_api_v1_platform_organisations__slug__plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_customer_plan_api_v1_platform_organisations__slug__plan_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    platform_activity_api_v1_platform_activity_get: {
+        parameters: {
+            query?: {
+                before?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformActivity"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    alert_targets_api_v1_alert_targets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertTargetList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_email_api_v1_alert_targets_email_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailTargetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertTargetList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_email_api_v1_alert_targets_email_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertTargetList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_webhook_api_v1_alert_targets_webhook_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookTargetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewSigningKey"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_telegram_api_v1_alert_targets_telegram_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramTargetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertTargetList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_target_api_v1_alert_targets__channel__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: "email" | "webhook" | "telegram";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertTargetList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    switch_target_api_v1_alert_targets__channel__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: "email" | "webhook" | "telegram";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertTargetList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    test_target_api_v1_alert_targets__channel__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel: "email" | "webhook" | "telegram";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -6139,6 +11361,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6199,7 +11422,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -6264,6 +11487,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6337,7 +11561,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -6398,6 +11622,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6458,7 +11683,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -6519,6 +11744,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6579,7 +11805,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -6644,6 +11870,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6717,7 +11944,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -6778,6 +12005,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6838,7 +12066,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -6899,6 +12127,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6959,7 +12188,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -7026,6 +12255,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7086,7 +12316,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -7147,6 +12377,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7207,7 +12438,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -7268,6 +12499,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7328,7 +12560,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -7391,6 +12623,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7451,7 +12684,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -7515,6 +12748,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7575,7 +12809,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -7641,6 +12875,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7701,7 +12936,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -7762,6 +12997,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7822,7 +13058,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -7885,6 +13121,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7945,7 +13182,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -8008,6 +13245,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8068,7 +13306,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -8132,6 +13370,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8192,7 +13431,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -8258,6 +13497,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8318,7 +13558,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -8385,6 +13625,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8445,7 +13686,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -8509,6 +13750,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8569,7 +13811,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -8634,6 +13876,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8694,7 +13937,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -8759,6 +14002,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8819,7 +14063,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -8886,6 +14130,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8946,7 +14191,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -9007,6 +14252,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9067,7 +14313,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -9141,6 +14387,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9201,7 +14448,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -9264,6 +14511,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9324,7 +14572,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -9387,6 +14635,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9460,7 +14709,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -9521,6 +14770,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9581,7 +14831,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -9642,6 +14892,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9702,7 +14953,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -9763,6 +15014,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9823,7 +15075,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -9847,6 +15099,8 @@ export interface operations {
                 person?: string;
                 since?: string | null;
                 until?: string | null;
+                /** @description Only this kind of entries. */
+                kind?: ("orders" | "safety" | "people" | "system") | null;
             };
             header?: never;
             path?: never;
@@ -9891,6 +15145,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9951,7 +15206,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -10015,6 +15270,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10075,7 +15331,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -10140,6 +15396,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10200,7 +15457,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -10263,6 +15520,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10336,7 +15594,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -10401,6 +15659,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10474,7 +15733,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -10539,6 +15798,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10612,7 +15872,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -10677,6 +15937,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10750,7 +16011,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -10817,6 +16078,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10902,7 +16164,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -10963,6 +16225,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11048,7 +16311,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -11113,6 +16376,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11173,7 +16437,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -11236,6 +16500,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11296,7 +16561,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -11359,6 +16624,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11419,7 +16685,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -11480,6 +16746,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11540,7 +16807,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -11607,6 +16874,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11667,7 +16935,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
@@ -11730,6 +16998,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11790,7 +17059,766 @@ export interface operations {
                 };
             };
             /**
-             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    status_api_v1_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    guide_api_v1_guide_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    hide_guide_api_v1_guide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuideRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    export_own_data_api_v1_account_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"];
+            };
+        };
+        responses: {
+            /** @description A ZIP file of JSON files. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    close_own_account_api_v1_account_close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    export_organisation_api_v1_admin_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"];
+            };
+        };
+        responses: {
+            /** @description A ZIP file of JSON files. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
              *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
              *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
              *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat

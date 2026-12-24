@@ -166,3 +166,28 @@ it.each([
   ["Mozilla/5.0 (Macintosh; Intel Mac OS X 15) Version/20 Safari/605", "Safari on macOS"],
   ["Mozilla/5.0 (Linux; Android 16) Chrome/150 Mobile Safari/537", "Chrome on Android"],
 ])("reads %s", (agent, words) => expect(agentWords(agent)).toBe(words));
+
+it("closes the account only after the person's own name, and not for the owner", async () => {
+  const closeAccount = vi.fn(async () => {
+    throw new ApiError("conflict", "A run of yours is still at work.", 409);
+  });
+  const { user } = show("/account/data", { getOwnAccount: async () => ASHA, closeAccount });
+  await user.click(await screen.findByRole("button", { name: "Close my account" }));
+  await user.type(screen.getByLabelText(/^Type your name/), "ash");
+  expect(button("Close my account for good")).toBeDisabled();
+  await user.type(screen.getByLabelText(/^Type your name/), "a");
+  await user.click(button("Close my account for good"));
+  expect(closeAccount).toHaveBeenCalledExactlyOnceWith("asha");
+  expect(await screen.findByRole("alert")).toHaveTextContent("still at work");
+});
+
+it("offers the owner no account to close", async () => {
+  show("/account/data", { getOwnAccount: async () => ({ ...ASHA, kind: "owner", name: null }) });
+  expect(await screen.findByText(/there is none to close/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Close my account" })).toBeNull();
+});
+
+it("keeps the data of the workspace for admins", async () => {
+  show("/account/export");
+  expect(await screen.findByText("For admins only")).toBeVisible();
+});

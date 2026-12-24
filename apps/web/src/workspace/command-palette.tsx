@@ -1,5 +1,5 @@
 import { defaultFilter } from "cmdk";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
@@ -83,7 +83,18 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
       closePalette();
     };
   }, []);
-  useEffect(() => (open ? returnFocus : undefined), [open]);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    // The box fades out before it goes. Opened again meanwhile, it is not new, so the dialog doesn't
+    // give it the keyboard a second time.
+    const frame = requestAnimationFrame(() => input.current?.focus());
+    return () => {
+      cancelAnimationFrame(frame);
+      returnFocus();
+    };
+  }, [open]);
+  const opened = usePalette((state) => state.opened);
   const [search, setSearch] = useState("");
   const symbols = useInstruments().data?.instruments;
   const read = useCallback(
@@ -105,7 +116,7 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
       description="Find a stock, open a panel or change the chart."
       showCloseButton={false}
     >
-      <Search onChange={setSearch} />
+      <Search key={opened} input={input} onChange={setSearch} />
       <CommandList>
         {search.trim() && <PhraseItem phrase={phrase} />}
         <Actions onSignedOut={onSignedOut} />
@@ -117,12 +128,19 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
 }
 
 /** What was typed, passed on for the phrases. It starts empty each time the box opens. */
-function Search({ onChange }: { onChange: (text: string) => void }) {
+function Search({
+  input,
+  onChange,
+}: {
+  input: RefObject<HTMLInputElement | null>;
+  onChange: (text: string) => void;
+}) {
   const [text, setText] = useState("");
   const ticker = tickerOf(usePreferences((state) => state.symbol));
   useEffect(() => () => onChange(""), [onChange]);
   return (
     <CommandInput
+      ref={input}
       placeholder={`Stock, panel or action, or buy ${ticker} 10`}
       value={text}
       onValueChange={(next) => {
@@ -233,6 +251,10 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       `Open the layout ${layout.name}`,
       () => openLayout(layout),
     ]),
+    ["Open Help", () => navigate("/help")],
+    ["Open First steps", () => navigate("/start")],
+    ["Open Status", () => navigate("/status")],
+    ["Open Risk notice", () => navigate("/legal/risk")],
     ["Open Account", () => navigate("/account")],
     ["Density: compact", () => setDensity("compact")],
     ["Density: comfortable", () => setDensity("comfortable")],

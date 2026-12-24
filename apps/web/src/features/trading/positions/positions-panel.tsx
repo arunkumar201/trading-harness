@@ -1,7 +1,9 @@
 import { useQueryState } from "nuqs";
 import { lazy, Suspense, type ReactNode } from "react";
 
+import { useAccountIsSample } from "@/api/queries";
 import { LoadingState } from "@/components/panel-states";
+import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RiskPanel } from "@/features/risk";
 
@@ -24,6 +26,7 @@ const VIEWS: Record<PortfolioView, { label: string; content: ReactNode }> = {
 /** The paper portfolio: what is held, how it did, and how much of each limit it uses. */
 export function PositionsPanel() {
   const [open, setOpen] = useQueryState("portfolio", PORTFOLIO_PARAM);
+  const saidAbove = useAccountIsSample();
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-1.5 py-0.5">
@@ -45,7 +48,12 @@ export function PositionsPanel() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {open === "holdings" && <HoldingsExport />}
+        {open === "holdings" && (
+          <span className="flex items-center gap-1">
+            {!saidAbove && <SamplePricesBadge />}
+            <HoldingsExport />
+          </span>
+        )}
       </div>
       <div className="min-h-0 flex-1">
         <Suspense fallback={<LoadingState label={`Loading ${VIEWS[open].label.toLowerCase()}`} />}>

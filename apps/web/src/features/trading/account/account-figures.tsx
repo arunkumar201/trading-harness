@@ -66,7 +66,7 @@ function Row({ account }: { account: AccountSnapshot }) {
   return (
     <dl className="flex min-w-0 items-center gap-x-5">
       {FIGURES.map((id) => {
-        const { name, value, note, missing } = figures[id];
+        const { name, value, note, missing, short } = figures[id];
         return (
           <div
             key={id}
@@ -80,6 +80,11 @@ function Row({ account }: { account: AccountSnapshot }) {
             <dt className="text-2xs text-muted-foreground">{name}</dt>
             <dd className="font-medium">
               {value}
+              {short && (
+                <span aria-hidden className="ml-1 text-2xs font-normal text-muted-foreground">
+                  {short}
+                </span>
+              )}
               {missing && <span className="sr-only"> {note}</span>}
             </dd>
           </div>

@@ -1,6 +1,11 @@
 import {
+  ActivityIcon,
+  Building2Icon,
   ChevronDownIcon,
+  CircleHelpIcon,
+  DatabaseIcon,
   KeyRoundIcon,
+  ListChecksIcon,
   LogOutIcon,
   MonitorSmartphoneIcon,
   TableIcon,
@@ -24,6 +29,12 @@ import { cn } from "@/lib/utils";
 
 import { useSignOut } from "./use-sign-out";
 
+const HELP = [
+  ["/start", "First steps", ListChecksIcon],
+  ["/help", "Help", CircleHelpIcon],
+  ["/status", "Status", ActivityIcon],
+] as const;
+
 /** Who is signed in, and the way to their account. The role decides which buttons work. */
 export function SignedInAs({
   compact = false,
@@ -37,13 +48,19 @@ export function SignedInAs({
   const signOut = useSignOut();
   // The sample has a role, so that its buttons work, and nobody who could sign in.
   if (!session?.role || (!session.authenticated && !session.required)) return null;
-  const { name, role, required } = session;
+  const { name, role, required, organisation } = session;
+  // An installation with one organisation has no need to name it.
+  const elsewhere = organisation && organisation.slug !== "default" ? organisation : null;
   const who = name ?? (required && role === "admin" ? "Owner" : null);
   const places = [
     ["/account", "Password and sign-in", KeyRoundIcon],
     ["/account/sessions", "Where you’re signed in", MonitorSmartphoneIcon],
+    ["/account/data", "Your data", DatabaseIcon],
     ["/account/roles", "What each role can do", TableIcon],
     ...(role === "admin" ? [["/account/users", "Users", UsersIcon] as const] : []),
+    ...(session.operator && required
+      ? [["/account/organisations", "Organisations", Building2Icon] as const]
+      : []),
   ] as const;
   return (
     <DropdownMenu modal={false}>
@@ -75,7 +92,9 @@ export function SignedInAs({
         <DropdownMenuLabel className="font-normal">
           <span className="block font-medium break-all">{who ?? "No sign-in is set up"}</span>
           <span className="block text-muted-foreground">
-            {who ? `Signed in as ${role}` : "Anyone at this computer is an admin."}
+            {who
+              ? `Signed in as ${role}${elsewhere ? ` in ${elsewhere.name}` : ""}`
+              : "Anyone at this computer is an admin."}
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
@@ -85,6 +104,12 @@ export function SignedInAs({
           </DropdownMenuItem>
         )}
         {places.map(([to, title, Icon]) => (
+          <DropdownMenuItem key={to} onSelect={() => navigate(to)}>
+            <Icon aria-hidden /> {title}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        {HELP.map(([to, title, Icon]) => (
           <DropdownMenuItem key={to} onSelect={() => navigate(to)}>
             <Icon aria-hidden /> {title}
           </DropdownMenuItem>

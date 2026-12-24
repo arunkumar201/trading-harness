@@ -1,5 +1,5 @@
 import type { HarnessApi } from "../client";
-import type { OrderTicket, RequestBody } from "../types";
+import type { DownloadedFile, OrderTicket, RequestBody } from "../types";
 import {
   endedSessions,
   limitsOf,
@@ -12,6 +12,8 @@ import {
   userList,
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
+import { alertTargets, newSigningKey } from "./alert-target-shapes";
+import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
@@ -35,6 +37,15 @@ import {
   paperPerformance,
   riskData,
 } from "./paper-shapes";
+import {
+  companyLogin,
+  customer,
+  customerList,
+  invitationList,
+  newLink,
+  offer,
+} from "./organisation-shapes";
+import { guideData, statusData } from "./status-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import {
   backtestJobs,
@@ -44,10 +55,19 @@ import {
   backtestStarted,
 } from "./research-shapes";
 import { fetchScreener } from "./screener";
-import { getSession, signIn, signOut } from "./session";
+import {
+  finishCompanySignIn,
+  getSession,
+  getSignInWays,
+  signIn,
+  signOut,
+  startCompanySignIn,
+} from "./session";
 import { Transport } from "./transport";
 
 const BACKTEST_TIMEOUT_MS = 120_000;
+/** A download is made while the browser waits, and a long history takes a while. */
+const DOWNLOAD_TIMEOUT_MS = 300_000;
 const MAX_EVENTS = 100;
 const ANNOUNCEMENTS = 30;
 const ANNOUNCEMENT_FEED = 100;
@@ -80,11 +100,28 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   );
   const daily = new DailyQuotes(http);
   const id = encodeURIComponent;
+  const TARGETS = "/api/v1/alert-targets";
+
+  const download = async (path: string, name: string): Promise<DownloadedFile> => {
+    const file = await http.file(path, {
+      method: "POST",
+      body: {} satisfies RequestBody<"ExportRequest">,
+      timeoutMs: DOWNLOAD_TIMEOUT_MS,
+    });
+    return { ...file, name: file.name || name };
+  };
 
   return {
     kind: "api",
 
     getServices: ({ signal } = {}) => http.json("/api/v1/services", servicesData, { signal }),
+    getStatus: ({ signal } = {}) => http.json("/api/v1/status", statusData, { signal }),
+    getGuide: ({ signal } = {}) => http.json("/api/v1/guide", guideData, { signal }),
+    hideGuide: (hidden) =>
+      http.json("/api/v1/guide", guideData, {
+        method: "POST",
+        body: { hidden } satisfies RequestBody<"GuideRequest">,
+      }),
     runTool: (name, args, { signal } = {}) =>
       http.json(`/api/v1/tools/${id(name)}`, toolResult, {
         method: "POST",
@@ -174,8 +211,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getPerformance: ({ signal } = {}) =>
       http.json("/api/v1/paper/performance", paperPerformance, { signal }),
     getRisk: ({ signal } = {}) => http.json("/api/v1/paper/risk", riskData, { signal }),
-    getAudit: (before, { signal, person, since, until } = {}) => {
-      const asked = { before: before === null ? "" : String(before), person, since, until };
+    getAudit: (before, { signal, person, since, until, kind } = {}) => {
+      const asked = { before: before === null ? "" : String(before), person, since, until, kind };
       const query = new URLSearchParams();
       for (const [name, value] of Object.entries(asked)) if (value) query.set(name, value);
       return http.json(`/api/v1/audit${query.size ? `?${query}` : ""}`, auditPage, { signal });
@@ -241,8 +278,16 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
 
     getSession: (call) => getSession(http, call),
-    signIn: (password, name) => signIn(http, password, name),
+    signIn: (password, name, organisation) => signIn(http, password, name, organisation),
     signInWithCode: (code) => http.send("/api/v1/session/code", { method: "POST", body: { code } }),
+    getSignInWays: (organisation, call) => getSignInWays(http, organisation, call),
+    forgotPassword: (who, organisation) =>
+      http.send("/api/v1/session/forgot", {
+        method: "POST",
+        body: { who, organisation } satisfies RequestBody<"ForgotRequest">,
+      }),
+    startCompanySignIn: (organisation, again) => startCompanySignIn(http, organisation, again),
+    finishCompanySignIn: (answer) => finishCompanySignIn(http, answer),
     signOut: () => signOut(http),
 
     getOwnAccount: ({ signal } = {}) => http.json("/api/v1/account", ownAccount, { signal }),
@@ -266,21 +311,118 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     newRecoveryCodes: async () =>
       (await http.json("/api/v1/account/recovery-codes", recoveryCodes, { method: "POST" }))
         .recovery_codes,
+    exportOwnData: () => download("/api/v1/account/export", "my-trading-data.zip"),
+    closeAccount: (name) =>
+      http.send("/api/v1/account/close", {
+        method: "POST",
+        body: { name } satisfies RequestBody<"CloseAccountRequest">,
+      }),
+    exportOrganisation: () => download("/api/v1/admin/export", "trading-organisation.zip"),
     listPermissions: async ({ signal } = {}) =>
       (await http.json("/api/v1/permissions", permissionList, { signal })).permissions,
 
     listUsers: async ({ signal } = {}) =>
       (await http.json("/api/v1/users", userList, { signal })).users,
-    addUser: ({ name, role, password, temporary = true }) =>
+    addUser: ({ name, role, password, temporary = true, email = null }) =>
       http.json("/api/v1/users", user, {
         method: "POST",
-        body: { name, role, password, temporary } satisfies RequestBody<"NewUserRequest">,
+        body: { name, role, password, temporary, email } satisfies RequestBody<"NewUserRequest">,
       }),
     changeUser: (name, change) =>
       http.json(`/api/v1/users/${id(name)}`, user, { method: "PATCH", body: change }),
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
     signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
+    listInvitations: async ({ signal } = {}) =>
+      (await http.json("/api/v1/invitations", invitationList, { signal })).invitations,
+    invite: (role, email) =>
+      http.json("/api/v1/invitations", newLink, {
+        method: "POST",
+        body: { role, ...(email && { email }) } satisfies RequestBody<"InviteRequest">,
+      }),
+    makePasswordLink: (name) =>
+      http.json(`/api/v1/users/${id(name)}/link`, newLink, { method: "POST" }),
+    withdrawInvitation: (link) =>
+      http.send(`/api/v1/invitations/${id(link)}`, { method: "DELETE" }),
+    lookAtLink: (secret) =>
+      http.json("/api/v1/join/look", offer, {
+        method: "POST",
+        body: { secret } satisfies RequestBody<"LinkRequest">,
+      }),
+    acceptLink: (answer) =>
+      http.json("/api/v1/join", offer, {
+        method: "POST",
+        body: answer satisfies RequestBody<"JoinRequest">,
+      }),
+    getCompanyLogin: ({ signal } = {}) =>
+      http.json("/api/v1/company-sign-in", companyLogin, { signal }),
+    setCompanyLogin: (settings) =>
+      http.json("/api/v1/company-sign-in", companyLogin, {
+        method: "POST",
+        body: settings satisfies RequestBody<"CompanyLoginRequest">,
+      }),
+    removeCompanyLogin: () => http.send("/api/v1/company-sign-in", { method: "DELETE" }),
+    listOrganisations: ({ signal } = {}) =>
+      http.json("/api/v1/platform/organisations", customerList, { signal }),
+    addOrganisation: (organisation) =>
+      http.json("/api/v1/platform/organisations", customer, {
+        method: "POST",
+        body: organisation satisfies RequestBody<"NewCustomerRequest">,
+      }),
+    changeOrganisation: (slug, change) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}`, customer, {
+        method: "PATCH",
+        body: change,
+      }),
+    inviteAdmin: (slug) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}/invitation`, newLink, {
+        method: "POST",
+      }),
+    getCustomerPlan: (slug, { signal } = {}) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}/plan`, billing, { signal }),
+    setCustomerPlan: (slug, change) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}/plan`, billing, {
+        method: "PUT",
+        body: change,
+      }),
+    listAlertTargets: async ({ signal } = {}) =>
+      (await http.json(TARGETS, alertTargets, { signal })).targets,
+    setAlertEmail: async (address) =>
+      (await http.json(`${TARGETS}/email`, alertTargets, { method: "PUT", body: { address } }))
+        .targets,
+    confirmAlertEmail: async (code) =>
+      (
+        await http.json(`${TARGETS}/email/confirm`, alertTargets, {
+          method: "POST",
+          body: { code },
+        })
+      ).targets,
+    setAlertWebhook: async (url) =>
+      (await http.json(`${TARGETS}/webhook`, newSigningKey, { method: "PUT", body: { url } }))
+        .signing_key,
+    setAlertTelegram: async (botToken, chatId) =>
+      (
+        await http.json(`${TARGETS}/telegram`, alertTargets, {
+          method: "PUT",
+          body: { bot_token: botToken, chat_id: chatId },
+        })
+      ).targets,
+    switchAlertTarget: async (channel, enabled) =>
+      (
+        await http.json(`${TARGETS}/${channel}`, alertTargets, {
+          method: "PATCH",
+          body: { enabled },
+        })
+      ).targets,
+    removeAlertTarget: async (channel) =>
+      (await http.json(`${TARGETS}/${channel}`, alertTargets, { method: "DELETE" })).targets,
+    testAlertTarget: (channel) => http.send(`${TARGETS}/${channel}/test`, { method: "POST" }),
+    getBilling: ({ signal } = {}) => http.json("/api/v1/billing", billing, { signal }),
+    changePlan: (plan) =>
+      http.json("/api/v1/billing/plan", billing, {
+        method: "POST",
+        body: { plan } satisfies RequestBody<"PlanRequest">,
+      }),
     getLimits: ({ signal } = {}) => http.json("/api/v1/paper/account", limitsOf, { signal }),
     setLimits: (limits, reason) =>
       http.json("/api/v1/paper/limits", limitsOf, { method: "POST", body: { limits, reason } }),

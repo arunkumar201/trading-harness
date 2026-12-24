@@ -120,24 +120,28 @@ it("names whoever did it in words", () => {
 
 it("shows one kind of activity, and the log's own words when asked, and keeps both in the address", async () => {
   const { user } = renderPanel(<AuditPanel />, {
-    getAudit: async () => ({
-      entries: [entry(3), entry(2, { action: "session.login" }), entry(1, { action: "toString" })],
-      next: null,
-    }),
+    // The backend looks through the whole log for a kind, not only what is loaded here.
+    getAudit: async (_before, { kind: asked } = {}) =>
+      asked === undefined
+        ? page(3, 1)
+        : {
+            entries: asked === "people" ? [entry(2, { action: "session.login" })] : [],
+            next: null,
+          },
   });
   const kind = await screen.findByRole("combobox", { name: "Kind of activity" });
   expect(bodyRows()).toHaveLength(3);
   await user.selectOptions(kind, "Sign-ins and users");
-  expect(bodyRows()).toHaveLength(1);
+  await waitFor(() => expect(bodyRows()).toHaveLength(1));
   expect(bodyRows()[0]).toHaveTextContent("Signed in");
-  expect(screen.getByText("1 shown from entries 1 to 3")).toBeVisible();
+  expect(screen.getByText("1 found")).toBeVisible();
   await user.click(screen.getByRole("checkbox", { name: "Technical details" }));
   expect(bodyRows()[0]).toHaveTextContent("2, session.login, session:1a2b3c4d");
   await waitFor(() =>
     expect(window.location.search).toBe("?activity=people&activity_details=true"),
   );
   await user.selectOptions(kind, "Stops and limits");
-  expect(screen.getByText(/^Nothing of this kind/)).toBeVisible();
+  expect(await screen.findByText(/^Nothing of this kind/)).toBeVisible();
 });
 
 it("says which user a change was made to, and what changed", () => {

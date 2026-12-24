@@ -22,7 +22,13 @@ async def test_one_stock(service: AnalysisService) -> None:
     with pytest.raises(ToolError, match="no stock"):
         await registry.run("get_live_analysis", {"symbol": "RELIANCE"})
     with pytest.raises(ToolError, match="no stock"):
-        await registry.run("get_live_analysis", {"symbol": "BSE:ZELQORA"})
+        await registry.run("get_live_analysis", {"symbol": "BSE:RELIANCE"})
+    bse = await registry.run("get_live_analysis", {"symbol": "BSE:ZELQORA"})
+    assert bse.data["analysis"]["instrument"] == "BSE:ZELQORA"
+    # Looked at once, it still doesn't rank beside its own NSE listing.
+    service.watch_all()
+    rows = (await registry.run("scan_live_analysis", {"limit": 100})).data["rows"]
+    assert all(row["instrument"].startswith("NSE:") for row in rows)
 
 
 async def test_the_newest_candlestick_pattern_is_in_the_words(service: AnalysisService) -> None:

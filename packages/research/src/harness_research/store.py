@@ -34,7 +34,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from harness_research.store_interface import QueueFull
+from harness_research.store_interface import Isolation, QueueFull
 from harness_research.types import Heartbeat, Report, RunRecord, RunRequest, RunStatus
 
 _CREATE_LOCK = 7_203_115  # any number no other advisory lock in the database uses
@@ -65,6 +65,7 @@ runs = Table(
     Column("id", String(32), primary_key=True),
     # Who asked. ``owner`` below is the worker that holds the run.
     Column("requested_by", String(32), nullable=False, server_default="owner"),
+    Column("organisation_id", String(32), nullable=False, server_default="default"),
     Column("symbol", String(32), nullable=False),
     Column("question", String(300), nullable=False),
     Column("status", String(16), nullable=False),
@@ -117,9 +118,26 @@ class SqlRunStore:
     Writes are fenced by ``owner``, so every worker needs a name no other worker has.
     """
 
-    def __init__(self, engine: AsyncEngine, clock: Callable[[], datetime] = _utc_now) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        clock: Callable[[], datetime] = _utc_now,
+        *,
+        isolation: Isolation | None = None,
+    ) -> None:
         self._engine = engine
         self._clock = clock
+        self._isolation = isolation or Isolation()
+
+    def _ours(self) -> ColumnElement[bool]:
+        return runs.c.organisation_id == self._isolation.organisation()
+
+    @asynccontextmanager
+    async def _begin(self) -> AsyncIterator[AsyncConnection]:
+        """Every transaction starts here, so that none forgets to say whose it is."""
+        async with self._engine.begin() as connection:
+            await self._isolation.enter(connection)
+            yield connection
 
     async def create_tables(self) -> None:
         """For tests and single-process use. The app creates the table with a migration."""
@@ -133,7 +151,7 @@ class SqlRunStore:
         SQLite allows one writer at a time. An UPDATE that matches nothing takes that place
         before the first read, so what is read can't change before the write.
         """
-        async with self._engine.begin() as connection:
+        async with self._begin() as connection:
             if connection.dialect.name == "sqlite":
                 await connection.execute(update(runs).where(false()).values(attempts=0))
             yield connection
@@ -147,7 +165,11 @@ class SqlRunStore:
         trace_id: str = "",
         requested_by: str = "",
     ) -> tuple[RunRecord, bool]:
-        wanted = {**_without_nul(request.model_dump()), "requested_by": requested_by}
+        wanted = {
+            **_without_nul(request.model_dump()),
+            "requested_by": requested_by,
+            "organisation_id": self._isolation.organisation(),
+        }
         async with self._write_first() as connection:
             if connection.dialect.name == "postgresql":
                 # One create at a time, or two could both count the last free place as theirs.
@@ -161,7 +183,7 @@ class SqlRunStore:
                     raise QueueFull("That research is still stopping. Try again in a moment.")
                 return _record(row), False
 
-            count = select(func.count()).select_from(runs)
+            count = select(func.count()).select_from(runs).where(self._ours())
             if (await connection.scalar(count.where(_is_active)) or 0) >= max_active:
                 raise QueueFull(
                     f"{max_active} research runs are already waiting or running. "
@@ -191,8 +213,8 @@ class SqlRunStore:
             return _record(created.mappings().one()), True
 
     async def get(self, run_id: str, *, requested_by: str | None = None) -> RunRecord | None:
-        wanted = select(runs).where(runs.c.id == run_id, *_asked_by(requested_by))
-        async with self._engine.connect() as connection:
+        wanted = select(runs).where(runs.c.id == run_id, self._ours(), *_asked_by(requested_by))
+        async with self._begin() as connection:
             found = await connection.execute(wanted)
             row = found.mappings().first()
         return None if row is None else _record(row)
@@ -202,11 +224,11 @@ class SqlRunStore:
     ) -> list[RunRecord]:
         newest = (
             select(runs)
-            .where(*_asked_by(requested_by))
+            .where(self._ours(), *_asked_by(requested_by))
             .order_by(runs.c.created_at.desc(), runs.c.id.desc())
             .limit(limit)
         )
-        async with self._engine.connect() as connection:
+        async with self._begin() as connection:
             return [_record(row) for row in (await connection.execute(newest)).mappings()]
 
     async def claim(
@@ -215,16 +237,37 @@ class SqlRunStore:
         lease = _lease(lease_seconds)
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
+        # The next one of any customer. The service then works on it as that customer.
+        with self._isolation.everyone():
+            return await self._claim(owner, lease, max_attempts)
+
+    async def _claim(self, owner: str, lease: timedelta, max_attempts: int) -> RunRecord | None:
         async with self._write_first() as connection:
             now = self._clock()
+            others = runs.alias()
+            running = (
+                select(func.count())
+                .select_from(others)
+                .where(
+                    others.c.organisation_id == runs.c.organisation_id,
+                    others.c.status == "running",
+                    others.c.lease_until > now,
+                )
+                .correlate(runs)
+                .scalar_subquery()
+            )
             # PostgreSQL locks the row it picks and skips rows other claimers hold.
             # SQLite leaves the FOR UPDATE out: there this is the only writer.
             oldest = (
                 select(runs)
-                .where(_is_active, or_(runs.c.status == "queued", runs.c.lease_until <= now))
-                .order_by(runs.c.created_at, runs.c.id)
+                .where(
+                    runs.c.status.in_(("queued", "running")),
+                    or_(runs.c.status == "queued", runs.c.lease_until <= now),
+                )
+                # Whoever has the least running goes first, so that nobody holds up the others.
+                .order_by(running, runs.c.created_at, runs.c.id)
                 .limit(1)
-                .with_for_update(skip_locked=True)
+                .with_for_update(skip_locked=True, of=runs)
             )
             while row := (await connection.execute(oldest)).mappings().first():
                 values: dict[str, Any]
@@ -289,20 +332,25 @@ class SqlRunStore:
     async def cancel(self, run_id: str, *, requested_by: str | None = None) -> RunRecord | None:
         # One statement, so a claim can't slip in between a look at the status and the write.
         ended = case((runs.c.status == "queued", RunStatus.CANCELLED.value), else_=runs.c.status)
-        async with self._engine.begin() as connection:
+        async with self._begin() as connection:
             await connection.execute(
                 update(runs)
-                .where(runs.c.id == run_id, _is_active, *_asked_by(requested_by))
+                .where(runs.c.id == run_id, self._ours(), _is_active, *_asked_by(requested_by))
                 .values(status=ended, cancel_requested=True, updated_at=self._clock())
             )
         return await self.get(run_id, requested_by=requested_by)
 
     async def _write_as(self, run_id: str, owner: str, **values: Any) -> Mapping[Any, Any] | None:
         """Write only if ``owner`` holds the run: check and write are one statement."""
-        async with self._engine.begin() as connection:
+        async with self._begin() as connection:
             changed = await connection.execute(
                 update(runs)
-                .where(runs.c.id == run_id, runs.c.owner == owner, runs.c.status == "running")
+                .where(
+                    runs.c.id == run_id,
+                    self._ours(),
+                    runs.c.owner == owner,
+                    runs.c.status == "running",
+                )
                 .values(**values, updated_at=self._clock())
                 .returning(runs.c.cancel_requested)
             )

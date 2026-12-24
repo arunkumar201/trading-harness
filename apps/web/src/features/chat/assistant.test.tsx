@@ -196,6 +196,19 @@ it("draws a table from the data of a step, with outside text as plain text", asy
   expect(screen.queryByRole("region", { name: /Technical reading/ })).toBeNull();
 });
 
+it("lists the stocks of a sector, the strongest first", async () => {
+  const stock = { sector: "Banks", exchange: "NSE", isin: null };
+  const instruments = [
+    { ...stock, symbol: "AXISBANK", name: "Axis Bank", close: 1000, change_pct: -1 },
+    { ...stock, symbol: "SBIN", name: "State Bank", close: 800, change_pct: 2 },
+  ];
+  openPage([step("list_instruments", { instruments }, { sector: "banks" })]);
+  const card = within(await screen.findByRole("region", { name: "Stocks in Banks" }));
+  const rows = card.getAllByRole("row").slice(1);
+  expect(rows[0]).toHaveTextContent(/SBIN.*State Bank.*\+2\.00%/);
+  expect(rows[1]).toHaveTextContent(/AXISBANK/);
+});
+
 it("goes back to the workspace with the panel that a button asks for", async () => {
   const { user } = openPage([step("run_backtest", { run_id: "bt-1" }, { strategy: "momentum" })]);
   await user.click(await screen.findByRole("button", { name: "Open backtest" }));

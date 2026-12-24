@@ -182,6 +182,11 @@ function UserRow({ user, isSelf, onDone, onAsk }: RowProps) {
             Temporary password
           </Badge>
         )}
+        {user.email && (
+          <span className="block text-xs font-normal break-all text-muted-foreground">
+            {user.email}
+          </span>
+        )}
       </th>
       <td>{user.role}</td>
       <td className="hidden @2xl:table-cell">{user.two_step ? "On" : "Off"}</td>

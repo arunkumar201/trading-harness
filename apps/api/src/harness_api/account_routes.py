@@ -19,6 +19,7 @@ from harness_api.auth import (
     STEP_MINUTES,
     Access,
     Logins,
+    Opened,
     device_of,
     session_cookie,
     step_cookie,
@@ -58,6 +59,7 @@ async def session(app: App, request: Request) -> Response:
         role=who.role if who else None,
         name=who.user or None if who else None,
         next=who.step if who else None,
+        operator=who is not None and who.operator,
         setup=await _setup(logins, who),
     )
     if who is not None and who.kind == "session":
@@ -66,6 +68,8 @@ async def session(app: App, request: Request) -> Response:
             idle_end = min(login.expires_at, login.last_seen_at + logins.idle)
             view.seconds_left = max(0, int((login.expires_at - now).total_seconds()))
             view.idle_seconds_left = max(0, int((idle_end - now).total_seconds()))
+            view.company = login.company
+            view.organisation = schemas.OrganisationView(slug=login.slug, name=login.organisation)
     elif who is None and (step := step_cookie(headers)) and await logins.waiting_user(step):
         view.next = "code"
     return json_response(view)
@@ -80,7 +84,7 @@ async def _setup(logins: Logins, who: Caller | None) -> Literal["open", "closed"
     return None if logins.has_owner else "closed"
 
 
-def _set_cookie(response: Response, headers: Headers, name: str, value: str, seconds: int) -> None:
+def set_cookie(response: Response, headers: Headers, name: str, value: str, seconds: int) -> None:
     response.set_cookie(
         name,
         value,
@@ -92,16 +96,25 @@ def _set_cookie(response: Response, headers: Headers, name: str, value: str, sec
     )
 
 
-def _drop_step_cookie(response: Response, headers: Headers) -> None:
+def drop_step_cookie(response: Response, headers: Headers) -> None:
     if step_cookie(headers) is not None:
-        _set_cookie(response, headers, STEP_COOKIE, "", 0)
+        set_cookie(response, headers, STEP_COOKIE, "", 0)
 
 
-def _signed_in(app: App, request: Request, session_id: str) -> Response:
+def signed_in(app: App, request: Request, session_id: str) -> Response:
     response = Response(status_code=204)
     lifetime = int(app.logins.lifetime.total_seconds())
-    _set_cookie(response, request.headers, COOKIE, session_id, lifetime)
-    _drop_step_cookie(response, request.headers)
+    set_cookie(response, request.headers, COOKIE, session_id, lifetime)
+    drop_step_cookie(response, request.headers)
+    return response
+
+
+def after_first_step(app: App, request: Request, opened: Opened) -> Response:
+    """Signed in, or with a ticket for the code of two-step sign-in."""
+    if opened.session is not None:
+        return signed_in(app, request, opened.session)
+    response = json_response({"next": "code"}, 202)
+    set_cookie(response, request.headers, STEP_COOKIE, opened.step or "", STEP_MINUTES * 60)
     return response
 
 
@@ -117,12 +130,9 @@ async def log_in(app: App, request: Request, body: schemas.LoginRequest) -> Resp
         device_of(request.scope, request.headers),
         session_cookie(request.headers),
         body.name,
+        body.organisation,
     )
-    if opened.session is not None:
-        return _signed_in(app, request, opened.session)
-    response = json_response({"next": "code"}, 202)
-    _set_cookie(response, request.headers, STEP_COOKIE, opened.step or "", STEP_MINUTES * 60)
-    return response
+    return after_first_step(app, request, opened)
 
 
 @api.post(CODE_PATH.removeprefix(_PREFIX), status_code=204, tags=["session"])
@@ -130,7 +140,7 @@ async def log_in_with_code(app: App, request: Request, body: schemas.CodeRequest
     device = device_of(request.scope, request.headers)
     code, headers = body.code.get_secret_value(), request.headers
     old = session_cookie(headers)
-    return _signed_in(
+    return signed_in(
         app, request, await app.logins.second_step(code, step_cookie(headers), device, old)
     )
 
@@ -142,8 +152,8 @@ async def log_out(app: App, request: Request) -> Response:
     if (step := step_cookie(request.headers)) is not None:
         await app.logins.drop_step(step)
     response = Response(status_code=204)
-    _set_cookie(response, request.headers, COOKIE, "", 0)
-    _drop_step_cookie(response, request.headers)
+    set_cookie(response, request.headers, COOKIE, "", 0)
+    drop_step_cookie(response, request.headers)
     return response
 
 
@@ -163,8 +173,9 @@ async def own_account(app: App, request: Request) -> Response:
             created_at=user.created_at if user else None,
             password_set_at=user.password_set_at if user else None,
             two_step=user is not None and two_step.enabled_now(user),
-            two_step_required=bool(user and app.logins.needs_two_step(Role(user.role))),
+            two_step_required=bool(user and app.logins.must_have_two_step(user)),
             recovery_codes_left=await app.account.recovery_codes_left(who) if user else 0,
+            email=user.email if user else None,
         )
     )
 
@@ -186,7 +197,7 @@ async def change_password(
         body.new.get_secret_value(),
         device_of(request.scope, request.headers),
     )
-    return _signed_in(app, request, session_id)
+    return signed_in(app, request, session_id)
 
 
 @api.get(
@@ -327,7 +338,9 @@ async def list_users(app: App) -> Response:
 )
 async def add_user(app: App, body: schemas.NewUserRequest) -> Response:
     password = body.password.get_secret_value()
-    user = await app.logins.users.add(body.name, body.role, password, temporary=body.temporary)
+    user = await app.logins.users.add(
+        body.name, body.role, password, temporary=body.temporary, email=body.email
+    )
     return json_response(_user(user, 0), 201)
 
 
@@ -339,13 +352,17 @@ async def add_user(app: App, body: schemas.NewUserRequest) -> Response:
     dependencies=[ADMIN, FRESH],
 )
 async def change_user(app: App, name: Id, body: schemas.UserChangeRequest) -> Response:
+    before = await app.logins.users.find(name)
     changed = await app.logins.users.change(
         name,
         role=body.role,
         password=body.password.get_secret_value() if body.password else None,
         temporary=body.temporary,
         disabled=body.disabled,
+        **({"email": body.email} if "email" in body.model_fields_set else {}),
     )
+    if before is not None and before.email and before.email != changed.email:
+        await app.tell_old_address(before.email, changed.name)
     return await _user_now(app, changed)
 
 
@@ -393,5 +410,6 @@ def _user(row: UserRow, sessions: int) -> schemas.UserView:
         must_change_password=row.must_change_password,
         two_step=two_step.enabled_now(row),
         last_login_at=row.last_login_at,
+        email=row.email,
         sessions=sessions,
     )

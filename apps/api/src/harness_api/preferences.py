@@ -1,4 +1,4 @@
-"""What a person set up for themselves and wants on every computer: their saved layouts and watchlist."""
+"""What a person set up and wants on every computer: their saved layouts and watchlist."""
 
 from __future__ import annotations
 

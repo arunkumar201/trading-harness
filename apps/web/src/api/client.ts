@@ -1,10 +1,22 @@
 import type {
   AccountSnapshot,
+  AlertTarget,
   AnnouncementFeed,
   AnnouncementsData,
   AuditFilter,
   AuditPage,
   BacktestJob,
+  Billing,
+  Role,
+  Offer,
+  NewLink,
+  CompanyAnswer,
+  CompanyLogin,
+  CompanyLoginChange,
+  SignInWays,
+  Invitation,
+  Customer,
+  CustomerPlan,
   BacktestRun,
   BacktestRunSummary,
   BacktestRules,
@@ -13,12 +25,14 @@ import type {
   BarSeries,
   ChatEvent,
   Conversation,
+  DownloadedFile,
   ConversationSummary,
   EventFilter,
   EventsData,
   ForecastHistory,
   ForecastRankings,
   FeedState,
+  GuideData,
   ImpactsData,
   InstrumentList,
   Layout,
@@ -37,8 +51,10 @@ import type {
   OwnAccount,
   OwnSession,
   Permission,
+  Plan,
   SavedWatchlist,
   Session,
+  StatusData,
   StockForecasts,
   Timeframe,
   ToolResult,
@@ -68,6 +84,12 @@ export interface HarnessApi {
   readonly kind: "api" | "sample";
 
   getServices(options?: CallOptions): Promise<ServicesData>;
+  /** Each part of the app and the age of its data, in words for a customer. */
+  getStatus(options?: CallOptions): Promise<StatusData>;
+  /** The first steps, and which of them are done. */
+  getGuide(options?: CallOptions): Promise<GuideData>;
+  /** Closes the guide for this person on every computer, or brings it back. */
+  hideGuide(hidden: boolean): Promise<GuideData>;
   /** Runs one of the tools that `getServices` lists. Status 404 means the backend doesn't have it. */
   runTool(name: string, args: object, options?: CallOptions): Promise<ToolResult>;
 
@@ -171,11 +193,18 @@ export interface HarnessApi {
   getSession(options?: CallOptions): Promise<Session>;
   /**
    * Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it.
-   * Without a name it is the owner, whose password is in the backend's settings.
+   * Without a name it is the owner, whose password is in the backend's settings. `organisation` is the
+   * end of its sign-in address; without one it is the first.
    */
-  signIn(password: string, name?: string): Promise<SignInAnswer>;
+  signIn(password: string, name?: string, organisation?: string): Promise<SignInAnswer>;
   /** The second step: a code from the authenticator app, or a recovery code. */
   signInWithCode(code: string): Promise<void>;
+  getSignInWays(organisation: string | null, options?: CallOptions): Promise<SignInWays>;
+  /** Resolves the same whether or not there is such an account. */
+  forgotPassword(who: string, organisation: string | null): Promise<void>;
+  /** The address of the company's sign-in. `again` asks there who they are, even if they are in. */
+  startCompanySignIn(organisation: string | null, again?: boolean): Promise<string>;
+  finishCompanySignIn(answer: CompanyAnswer): Promise<SignInAnswer>;
   signOut(): Promise<void>;
 
   // Your own login. "fresh_login_required" as below, for everything about two-step sign-in.
@@ -191,6 +220,10 @@ export interface HarnessApi {
   confirmTwoStep(code: string): Promise<string[]>;
   endTwoStep(): Promise<void>;
   newRecoveryCodes(): Promise<string[]>;
+  /** A ZIP file with everything the backend holds about you, without secrets. */
+  exportOwnData(): Promise<DownloadedFile>;
+  /** For good. `name` is your own, typed to be sure. The session ends with it. */
+  closeAccount(name: string): Promise<void>;
   /** What each role may do. */
   listPermissions(options?: CallOptions): Promise<Permission[]>;
 
@@ -204,6 +237,54 @@ export interface HarnessApi {
   signOutUser(name: string): Promise<void>;
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
+  /** A ZIP file with what everyone shares, and the activity log. No one's private work is in it. */
+  exportOrganisation(): Promise<DownloadedFile>;
+  /** The customer's plan and what is used of it. */
+  // Links that let one person in. The first four are for an admin.
+  listInvitations(options?: CallOptions): Promise<Invitation[]>;
+  /** With an address, on a server that sends e-mail, the link goes there and isn't in the answer. */
+  invite(role: Role, email?: string): Promise<NewLink>;
+  makePasswordLink(name: string): Promise<NewLink>;
+  withdrawInvitation(id: string): Promise<void>;
+  /** Nobody has to be signed in for these two. The secret is what stands after `#` in the link. */
+  lookAtLink(secret: string): Promise<Offer>;
+  acceptLink(answer: { secret: string; password: string; name?: string }): Promise<Offer>;
+
+  /** Null settings: the admin hasn't set one up. */
+  getCompanyLogin(options?: CallOptions): Promise<CompanyLogin>;
+  setCompanyLogin(settings: CompanyLoginChange): Promise<CompanyLogin>;
+  removeCompanyLogin(): Promise<void>;
+
+  // For an operator of the server.
+  listOrganisations(
+    options?: CallOptions,
+  ): Promise<{ organisations: Customer[]; why_no_more: string | null }>;
+  addOrganisation(organisation: { slug: string; name: string }): Promise<Customer>;
+  changeOrganisation(
+    slug: string,
+    change: { name?: string; suspended?: boolean; closed?: boolean },
+  ): Promise<Customer>;
+  inviteAdmin(slug: string): Promise<NewLink>;
+  /** The plan of one customer, and numbers of what it uses. */
+  getCustomerPlan(slug: string, options?: CallOptions): Promise<Billing>;
+  setCustomerPlan(slug: string, change: CustomerPlan): Promise<Billing>;
+
+  // Where the organisation's alerts go, for an admin. No answer has a secret again.
+  listAlertTargets(options?: CallOptions): Promise<AlertTarget[]>;
+  /** Mails a code there. The address counts once `confirmAlertEmail` had it. */
+  setAlertEmail(address: string): Promise<AlertTarget[]>;
+  confirmAlertEmail(code: string): Promise<AlertTarget[]>;
+  /** Resolves to the key that signs each message. It can't be read again. */
+  setAlertWebhook(url: string): Promise<string>;
+  setAlertTelegram(botToken: string, chatId: string): Promise<AlertTarget[]>;
+  switchAlertTarget(channel: AlertTarget["channel"], enabled: boolean): Promise<AlertTarget[]>;
+  removeAlertTarget(channel: AlertTarget["channel"]): Promise<AlertTarget[]>;
+  /** Rejects with the reason when the message did not arrive. */
+  testAlertTarget(channel: AlertTarget["channel"]): Promise<void>;
+
+  getBilling(options?: CallOptions): Promise<Billing>;
+  /** The answer still has the old plan while the billing provider has to confirm the change. */
+  changePlan(plan: Plan["key"]): Promise<Billing>;
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;

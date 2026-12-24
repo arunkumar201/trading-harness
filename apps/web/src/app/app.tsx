@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { NuqsAdapter } from "nuqs/adapters/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import { ApiContext, useApi } from "@/api/context";
@@ -18,15 +18,29 @@ import { LoadingState } from "@/components/panel-states";
 import { clearChatForSignIn } from "@/features/chat";
 import { AccountScreen, isAccountPath } from "@/features/account";
 import { ChoosePassword, FirstAdmin, NotSetUp, RequireTwoStep } from "@/features/auth/gates";
+import { InfoScreen, isInfoPath, isPublicPath } from "@/features/info";
+import { CompanyReturn } from "@/features/auth/company-return";
+import { ForgotPassword } from "@/features/auth/forgot-password";
+import { Join } from "@/features/auth/join";
 import { SignIn } from "@/features/auth/sign-in";
 import { SessionGuard } from "@/features/session/session-guard";
 import { useSignedOut } from "@/features/session/use-sign-out";
+import { handOver, isTheirs, personOf } from "@/lib/belongings";
 import {
+  companyReturn,
+  forgotOrganisation,
+  isForgot,
   isOnTheWayIn,
+  isSignIn,
+  JOIN_PATH,
   navigate,
   nextPlace,
+  organisationIn,
+  placeBefore,
+  rememberOrganisation,
   setupAddress,
   signInAddress,
+  signInOf,
   usePath,
 } from "@/lib/route";
 import { LiveFeed } from "@/live/feed";
@@ -79,6 +93,8 @@ function createQueries(): QueryClient {
   return queries;
 }
 
+const REASONS = ["ended", "signed-out", "closed"] as const;
+
 type Gate = "sign-in" | "closed" | "setup" | "password" | "two-step" | null;
 
 /** What stands between this person and the workspace, from what the backend says about them. */
@@ -112,12 +128,23 @@ function Screen() {
   const [savingCodes, setSavingCodes] = useState(false);
   const gate = savingCodes ? "two-step" : gateOf(data, !skipped || path === "/setup");
   const wasIn = useRef(false);
+  // What this browser keeps changes hands before any screen of the new person shows.
+  const person = personOf(data);
+  const [, setHandedOver] = useState("");
+  const slug = data?.authenticated ? data.organisation?.slug : undefined;
+  useLayoutEffect(() => {
+    handOver(person);
+    setHandedOver(person);
+    if (slug) rememberOrganisation(slug);
+  }, [person, slug]);
 
   // The address follows the screen, so that a reload and the back button do what they say.
   useEffect(() => {
-    if (!isFetched) return;
+    // The terms and the other notices can be read on the way in.
+    if (!isFetched || path === JOIN_PATH || isPublicPath(path)) return;
+    if (companyReturn(path) !== null || (gate === "sign-in" && isForgot(path))) return;
     if (gate === "sign-in") {
-      if (path !== "/sign-in") {
+      if (!isSignIn(path)) {
         navigate(signInAddress(wasIn.current ? "ended" : undefined), { replace: true });
       }
     } else if (gate === "setup") {
@@ -139,15 +166,51 @@ function Screen() {
     }
   };
 
-  if (!isFetched) return <LoadingState label="Opening the workspace" />;
+  if (!isFetched || !isTheirs(person)) return <LoadingState label="Opening the workspace" />;
+  if (gate !== null && isPublicPath(path)) return <InfoScreen path={path} />;
+  // Also for somebody who is signed in: the link is for whoever opened it.
+  if (path === JOIN_PATH) {
+    return (
+      <Join
+        onSignedIn={async () => {
+          clearChatForSignIn();
+          await enter();
+          navigate("/", { replace: true });
+        }}
+      />
+    );
+  }
+  const companySlug = companyReturn(path);
+  if (companySlug !== null) {
+    return (
+      <CompanyReturn
+        organisation={companySlug}
+        onSignedIn={async () => {
+          clearChatForSignIn();
+          await enter();
+          navigate(placeBefore(), { replace: true });
+        }}
+        onCode={async () => {
+          await enter();
+          navigate(`${signInOf(companySlug)}?${new URLSearchParams({ next: placeBefore() })}`, {
+            replace: true,
+          });
+        }}
+      />
+    );
+  }
+  if (gate === "sign-in" && isForgot(path)) {
+    return <ForgotPassword key={path} organisation={forgotOrganisation(path)} />;
+  }
   if (gate === "sign-in") {
     const reason = new URLSearchParams(location.search).get("reason");
     return (
       <SignIn
         // The address, and with it the reason, is only right after the effect above.
-        key={path === "/sign-in" ? "ready" : "early"}
+        key={isSignIn(path) ? path : "early"}
+        organisation={organisationIn(path)}
         startAtCode={data?.next === "code"}
-        reason={reason === "ended" || reason === "signed-out" ? reason : null}
+        reason={REASONS.find((one) => one === reason) ?? null}
         onSignedIn={async () => {
           clearChatForSignIn();
           await enter();
@@ -188,7 +251,13 @@ function Screen() {
   if (isOnTheWayIn(path)) return <LoadingState label="Opening the workspace" />;
   return (
     <>
-      {isAccountPath(path) ? <AccountScreen path={path} /> : <Workspace onSignedOut={signedOut} />}
+      {isAccountPath(path) ? (
+        <AccountScreen path={path} />
+      ) : isInfoPath(path) ? (
+        <InfoScreen path={path} />
+      ) : (
+        <Workspace onSignedOut={signedOut} />
+      )}
       <SessionGuard />
     </>
   );

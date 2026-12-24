@@ -6,6 +6,7 @@
   "stream_key": "job-1",
   "sequence": 1,
   "trace_id": "example-trace",
+  "organisation_id": "default",
   "payload": {
     "job_id": "job-1",
     "kind": "daily_prices",

@@ -15,7 +15,7 @@ import { formatDateTime, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 
-import { actionWords, actorWords, type Group, GROUPS, isInGroup, userWords } from "./action-words";
+import { actionWords, actorWords, type Group, GROUPS, userWords } from "./action-words";
 import { AUDIT_COLUMNS } from "./audit-csv";
 import { dayOf, DETAILS_PARAM, GROUP_PARAM, LONGEST_PERSON, SEARCH_PARAMS } from "./url-params";
 
@@ -29,8 +29,11 @@ export function AuditPanel() {
   const person = useDebounced(search.activity_person.trim(), 300);
   const since = dayOf(search.activity_from);
   const until = dayOf(search.activity_to);
-  const filter = useMemo(() => ({ person, since, until }), [person, since, until]);
-  const isSearch = Boolean(person || since || until);
+  const filter = useMemo(
+    () => ({ person, since, until, ...(group === "all" ? {} : { kind: group }) }),
+    [person, since, until, group],
+  );
+  const isSearch = Boolean(person || since || until || group !== "all");
   const audit = useAudit(filter);
   const api = useApi();
   const sample = api.kind === "sample";
@@ -48,20 +51,17 @@ export function AuditPanel() {
       </EmptyState>
     );
   }
-  const shown = entries?.filter(({ action }) => isInGroup(action, group)) ?? [];
-  const loadAll = async () => {
-    const { rows, isWhole } = await readPages(async (before: number | null) => {
+  const shown = entries ?? [];
+  const loadAll = () =>
+    readPages(async (before: number | null) => {
       const page = await api.getAudit(before, filter);
       return { rows: page.entries, next: page.next };
     });
-    return { rows: rows.filter(({ action }) => isInGroup(action, group)), isWhole };
-  };
   const countWords = () => {
     if (!entries?.length) return "Nothing to show";
     // A search skips entries, so there the first and last number would say little.
     if (isSearch) return `${shown.length}${audit.hasNextPage ? " or more" : ""} found`;
-    const range = `entries ${entries.at(-1)?.seq} to ${entries[0]?.seq}`;
-    return group === "all" ? `E${range.slice(1)}` : `${shown.length} shown from ${range}`;
+    return `Entries ${entries.at(-1)?.seq} to ${entries[0]?.seq}`;
   };
   return (
     <div className="@container flex h-full min-h-0 flex-col">
@@ -97,13 +97,13 @@ export function AuditPanel() {
             <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
           ) : !entries ? (
             <LoadingState label="Searching the activity" />
-          ) : entries.length ? (
-            <EmptyState title="Nothing of this kind in the entries loaded so far">
-              {audit.hasNextPage ? "Older entries may have some." : "The log has no older entries."}
+          ) : !(person || since || until) ? (
+            <EmptyState title="Nothing of this kind yet">
+              The whole log has no such entry. Choose another kind of activity.
             </EmptyState>
           ) : (
             <EmptyState title="No activity fits this search">
-              Type the start of a user&apos;s name, or choose other days.
+              Type the start of a user&apos;s name, or choose other days or another kind.
             </EmptyState>
           )}
         </div>

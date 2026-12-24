@@ -20,11 +20,12 @@ from harness_api.chat.understand import Request, read_request
 
 NO_MODEL = (
     "No AI model is connected, so I answer with fixed rules over this app's own data. "
-    "An admin can connect one for free conversation."
+    "Whoever runs this server can connect one for free conversation."
 )
 CAN_ASK = """Things you can ask in plain words:
 
 - **Market**: "How is the market today?", "Which stocks look strongest?"
+- **One sector**: "Show me bank stocks"
 - **One stock**: "What speaks for and against SYMBOL?", "Is there a forecast for SYMBOL?"
 - **Compare**: "Compare SYMBOL and OTHER"
 - **Your account**: "How is my portfolio doing?"
@@ -124,7 +125,7 @@ def draft_words(result: ToolResult) -> str:
     return (
         f"I drafted a paper order to {ticket['side'].lower()} {ticket['quantity']} "
         f"{ticket['symbol']}{price}, about {rupees(draft['estimated_value'])} plus "
-        f"{rupees(draft['estimated_charges'])} in charges. Nothing is placed unless you "
+        f"{rupees(draft['estimated_charges'])} in charges. It is not placed unless you "
         "confirm it on the card. A confirmed order waits for the next session's close."
     )
 
@@ -330,6 +331,23 @@ def _scan(request: Request, results: Results) -> str:
     return f"The {kind} technical scores now: **{top}**. The card has the rest. {NOT_ADVICE}"
 
 
+def _sector(request: Request, results: Results) -> str:
+    """The strongest move first, as the card has them."""
+    result = results["list_instruments"][0]
+    moved = [row for row in result.data["instruments"] if row["change_pct"] is not None]
+    if not moved:
+        return tidy(result.summary)
+    moved.sort(key=lambda row: row["change_pct"], reverse=True)
+    best, worst = moved[0], moved[-1]
+    text = tidy(result.summary)
+    if len(moved) > 1:
+        text += (
+            f" In the last session **{best['symbol']}** did best ({percent(best['change_pct'])}) "
+            f"and **{worst['symbol']}** worst ({percent(worst['change_pct'])})."
+        )
+    return f"{text} {NOT_ADVICE}"
+
+
 def _portfolio(request: Request, results: Results) -> str:
     if not (found := results.get("get_paper_account")):
         return _summaries(request, results)
@@ -379,10 +397,12 @@ def _backtest(request: Request, results: Results) -> str:
     lines = [f"- {tidy(run.summary)}" for run in runs]
     spec = runs[0].data["spec"]
     setup = (
-        f"Settings: the top {spec['top_n']} stocks by the last {spec['lookback']} sessions, "
-        f"changed every {spec['rebalance_days']} sessions, after Indian charges. Change them in "
-        "the Backtests panel, whose full test also applies the risk limits of the paper account, so its "
-        "result differs. Past results say nothing sure about the future."
+        "The Backtests panel runs the full test: it sends each order through the risk limits of "
+        "the paper account, which refuse orders and can stop trading, so **its return differs "
+        f"from this one**. Settings: the top {spec['top_n']} stocks by the last "
+        f"{spec['lookback']} sessions, "
+        f"changed every {spec['rebalance_days']} sessions, after Indian charges. Past results say "
+        "nothing sure about the future."
     )
     return "\n\n".join(["\n".join(lines) if len(lines) > 1 else lines[0][2:], setup])
 
@@ -485,6 +505,7 @@ _TOPICS: dict[str, Callable[[Request, Results], str]] = {
     "news": _news,
     "market": _market,
     "scan": _scan,
+    "sector": _sector,
     "portfolio": _portfolio,
     "cancel": _cancel,
     "backtest": _backtest,

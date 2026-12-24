@@ -14,16 +14,17 @@ import hashlib
 import hmac
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
-from typing import Any
+from typing import Any, Literal
 
 import orjson
 from harness.calendar import IST
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, and_, func, insert, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, insert, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.context import OWNER, caller
 from harness_api.db import AuditHeadRow, AuditRow, Sessions
+from harness_api.tenancy import across
 
 GENESIS = "0" * 64
 _FIELDS = (
@@ -37,7 +38,8 @@ _FIELDS = (
     "limits_version",
     "code_version",
     "trace_id",
-    "target",  # the last one, see _hash
+    "target",
+    "organisation_id",  # the last two, see _hash
 )
 
 
@@ -61,8 +63,11 @@ def _hash(previous: str, values: dict[str, Any]) -> str:
         else value
         for name in _FIELDS
     ]
-    if values["target"] is None:
-        fields.pop()  # as it was before migration 0007, so older rows still fit
+    # As it was before migrations 0024 and 0007, so older rows still fit.
+    if values["organisation_id"] is None:
+        fields.pop()
+        if values["target"] is None:
+            fields.pop()
     return hashlib.sha256(previous.encode() + orjson.dumps(fields)).hexdigest()
 
 
@@ -114,6 +119,7 @@ class Audit:
             "limits_version": limits_version,
             "code_version": self._code,
             "trace_id": who.trace_id or None,
+            "organisation_id": who.organisation_id,
         }
         digest = _hash(head.hash, values)
         await session.execute(
@@ -149,12 +155,14 @@ def orders_of(row: AuditRow) -> list[dict[str, Any]]:
     return [{name: order[name] for name in ("id", "symbol", "side", "quantity")} for order in found]
 
 
-# In these the target is the name of a user. In the other ``account.`` actions it is a paper account.
+# In these the target is the name of a user. In other ``account.`` actions it is a paper account.
 _ABOUT_ONESELF = (
     "account.password",
     "account.two_step_on",
     "account.two_step_off",
     "account.recovery_codes",
+    "account.export",
+    "account.close",
 )
 
 
@@ -185,12 +193,44 @@ def user_change_of(row: AuditRow) -> dict[str, Any] | None:
         done.append("new_password")
     if after.get("temporary_password"):
         done.append("temporary_password")
+    if after.get("email_changed"):
+        done.append("new_email")
     changed = before.get("role") != after.get("role")
     return {
         "role_before": before.get("role") if changed else None,
         "role_after": after.get("role") if changed else None,
         "done": done,
     }
+
+
+def _like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def done_by(name: str) -> ColumnElement[bool]:
+    """Rows of exactly this person. No name is the owner, or this computer without a login."""
+    if name:
+        return AuditRow.actor.like(f"session:{_like(name)}:%", escape="\\")
+    nameless = and_(AuditRow.actor.like("session:%"), AuditRow.actor.not_like("session:%:%"))
+    return or_(nameless, AuditRow.actor.startswith("local"))
+
+
+def concerns(name: str) -> ColumnElement[bool]:
+    """Rows that exactly this person did, or that are about their own login."""
+    if not name:
+        return done_by(name)
+    in_json = _like(orjson.dumps(name).decode())
+    return or_(
+        done_by(name),
+        and_(
+            or_(AuditRow.action.startswith("user."), AuditRow.action.in_(_ABOUT_ONESELF)),
+            AuditRow.target == name,
+        ),
+        and_(
+            or_(AuditRow.action.startswith("session."), AuditRow.action == "account.refused"),
+            AuditRow.after.like(f'%"user":{in_json}%', escape="\\"),
+        ),
+    )
 
 
 def _involves(person: str) -> ColumnElement[bool]:
@@ -200,16 +240,13 @@ def _involves(person: str) -> ColumnElement[bool]:
     """
     name = person.strip().lower()
 
-    def like(text: str) -> str:
-        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
     # As JSON writes it, so that a quote in what was typed can't reach into the next field.
-    in_json = like(orjson.dumps(name).decode()[1:-1])
+    in_json = _like(orjson.dumps(name).decode()[1:-1])
     found = [
-        AuditRow.actor.like(f"session:{like(name)}%:%", escape="\\"),
+        AuditRow.actor.like(f"session:{_like(name)}%:%", escape="\\"),
         and_(
             or_(AuditRow.action.startswith("user."), AuditRow.action.in_(_ABOUT_ONESELF)),
-            AuditRow.target.like(f"{like(name)}%", escape="\\"),
+            AuditRow.target.like(f"{_like(name)}%", escape="\\"),
         ),
         and_(
             or_(AuditRow.action.startswith("session."), AuditRow.action == "account.refused"),
@@ -226,6 +263,26 @@ def _involves(person: str) -> ColumnElement[bool]:
     return or_(*found)
 
 
+Kind = Literal["orders", "safety", "people", "system"]
+
+
+def _is_kind(kind: Kind) -> ColumnElement[bool]:
+    """Every action is of one kind. One that no other kind has belongs to the app itself."""
+
+    def starts(*groups: str) -> ColumnElement[bool]:
+        return or_(*(AuditRow.action.startswith(f"{group}.") for group in groups))
+
+    found = {
+        "orders": starts("order", "draft"),
+        "safety": starts("trading", "limits"),
+        "people": or_(
+            starts("user", "session", "invitation", "company"),
+            AuditRow.action.in_((*_ABOUT_ONESELF, "account.refused", "account.sign_out")),
+        ),
+    }
+    return found[kind] if kind != "system" else not_(or_(*found.values()))
+
+
 async def read_page(
     sessions: Sessions,
     *,
@@ -234,8 +291,10 @@ async def read_page(
     person: str = "",
     since: date | None = None,
     until: date | None = None,
+    kind: Kind | None = None,
 ) -> tuple[list[AuditRow], int | None]:
     """Up to ``limit`` rows older than ``before``, newest first, and where the next page starts.
+    Only those of the caller's organisation. The numbers have gaps where others have rows.
 
     ``since`` and ``until`` are days in India, both included.
     """
@@ -244,6 +303,8 @@ async def read_page(
         query = query.where(AuditRow.seq < before)
     if person.strip():
         query = query.where(_involves(person))
+    if kind is not None:
+        query = query.where(_is_kind(kind))
     if since is not None:
         query = query.where(AuditRow.at >= datetime.combine(since, time.min, IST))
     if until is not None:
@@ -257,8 +318,14 @@ async def verify(sessions: Sessions) -> AuditCheck:
     """Walk the whole chain and report the first row that was changed, removed or added.
 
     The head is read first and only rows up to it are compared with it, so rows that other
-    processes write in the meantime are not mistaken for damage.
+    processes write in the meantime are not mistaken for damage. This reads the rows of every
+    organisation, so it is for whoever runs the server.
     """
+    with across("audit"):
+        return await _verify(sessions)
+
+
+async def _verify(sessions: Sessions) -> AuditCheck:
     async with sessions() as session:
         head = (await session.execute(select(AuditHeadRow.seq, AuditHeadRow.hash))).one_or_none()
         if head is None:

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
+from harness_monitoring.notify.settings import Address as EmailAddress
 from harness_monitoring.notify.settings import NotifySettings
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic.fields import FieldInfo
@@ -63,13 +65,36 @@ class Settings(BaseSettings):
     login_attempts_total: int = Field(default=100, ge=1)
     # Who must use an authenticator app. The others may.
     two_step_required: Literal["nobody", "admins", "everyone"] = "nobody"
+    # Who sells the plans. none: this server belongs to one company and nothing is limited.
+    # sample: a new organisation starts on a trial, plans can be chosen, and nothing is charged.
+    billing_provider: Literal["none", "sample"] = "none"
+    # Encrypts where the alerts of each organisation go: webhooks and bot tokens. Without it none can
+    # be set up in the app.
+    alert_targets_secret: SecretStr | None = None
     # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
     two_step_secret: SecretStr | None = None
+    # Where people open the app, such as https://trade.example.com. It goes in e-mails and to a
+    # company's sign-in provider, so it is never taken from a request, which anyone can write.
+    public_url: str | None = None
+    # E-mail about people's own logins: links to join or for a new password, and notices. The alerts
+    # have settings of their own (HARNESS_NOTIFY_EMAIL_*). Always encrypted.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "tls"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: EmailAddress | None = None
+    # Whether an organisation's admin may connect its own sign-in provider (OpenID Connect).
+    company_sign_in: bool = False
     cors_origins: Annotated[list[str], NoDecode] = [
         "http://localhost:3100",
         "http://127.0.0.1:3100",
     ]
     web_dist_dir: Path | None = None
+    # Whether an operator may add organisations. Not before an outside test of their isolation.
+    more_organisations: bool = False
+    # How long the data of a closed organisation is kept before it may be deleted.
+    closed_data_days: int = Field(default=90, ge=0)
     code_version: str = Field(default="dev", max_length=64)
     chat_per_minute: int = Field(default=20, ge=1)
     backtests_per_minute: int = Field(default=10, ge=1)
@@ -96,7 +121,8 @@ class Settings(BaseSettings):
 
     # Alerts, their messages and the forecast record: one SQLite file, whatever DATABASE_URL says.
     monitoring_db: Path = Path("data/monitoring.db")
-    # From HARNESS_NOTIFY_*. Every channel outside the app is off until it is switched on.
+    # From HARNESS_NOTIFY_*. Every channel outside the app is off until it is switched on. They are
+    # for the first organisation and the server. An admin sets the others' on the Alerts page.
     notify: NotifySettings = NotifySettings()
     # The models, and the input of each forecast. The worker reads and writes here.
     forecast_dir: Path = Path("data/forecasts")
@@ -106,12 +132,20 @@ class Settings(BaseSettings):
     # Whose daily prices the worker keeps up to date. nse and bse download the exchange's files.
     daily_prices: Annotated[list[Literal["sample", "nse", "bse"]], NoDecode] = ["sample"]
     market_data_dir: Path = Path("data/market")
+    # Load each session's NSE file for the app's own prices, when MARKET_PROVIDER is bhavcopy.
+    market_sync: bool = True
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
     chat_max_steps: int = Field(default=6, ge=1, le=20)
     # Counted over every model call of one answer. This is what bounds its cost.
     chat_max_tokens: int = Field(default=200_000, ge=1)
+    # The longest single reply. With it, a call can be charged before it is made.
+    chat_max_output_tokens: int = Field(default=8192, ge=256)
+    # What the model costs, in US dollars for a million tokens. The budget of each organisation
+    # counts with these. They are assumed ceilings: set the real ones of GEMINI_MODEL.
+    ai_input_usd_per_million: float = Field(default=2.0, ge=0)
+    ai_output_usd_per_million: float = Field(default=12.0, ge=0)
     chat_tool_timeout_seconds: float = Field(default=30.0, gt=0)
     chat_total_timeout_seconds: float = Field(default=120.0, gt=0)
     chat_history_messages: int = Field(default=20, ge=0, le=200)
@@ -124,6 +158,7 @@ class Settings(BaseSettings):
     health_host: str = "127.0.0.1"
     market_port: int = Field(default=8002, ge=1, le=65535)
     worker_port: int = Field(default=8003, ge=1, le=65535)
+    notifier_port: int = Field(default=8004, ge=1, le=65535)
 
     # The core process, which needs PostgreSQL. It takes commands on this port.
     core_secret: SecretStr | None = None
@@ -189,7 +224,7 @@ class Settings(BaseSettings):
             raise ValueError("HARNESS_PASSWORD must have at least 12 characters")
         return value
 
-    @field_validator("core_secret", "two_step_secret")
+    @field_validator("core_secret", "two_step_secret", "alert_targets_secret")
     @classmethod
     def _hard_to_guess(cls, value: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
         if value is not None and len(value.get_secret_value()) < 32:
@@ -225,6 +260,36 @@ class Settings(BaseSettings):
             raise ValueError("CORE_URL needs CORE_SECRET")
         return self
 
+    @field_validator("public_url")
+    @classmethod
+    def _whole_origin(cls, value: str | None) -> str | None:
+        """Links with a secret go there, so nobody on the way may read them."""
+        if value is None:
+            return None
+        parts = urlsplit(value.rstrip("/"))
+        near = parts.hostname in ("localhost", "127.0.0.1", "::1")
+        if parts.scheme != "https" and not (near and parts.scheme == "http"):
+            raise ValueError("PUBLIC_URL must start with https://")
+        if not parts.hostname or "@" in parts.netloc or parts.path or parts.query or parts.fragment:
+            raise ValueError("PUBLIC_URL is only the start of the address, without a path")
+        return f"{parts.scheme}://{parts.netloc}"
+
+    @model_validator(mode="after")
+    def _mail_is_complete(self) -> Self:
+        needed = ("smtp_username", "smtp_password", "smtp_from", "public_url")
+        missing = [name.upper() for name in needed if getattr(self, name) is None]
+        if self.smtp_host is not None and missing:
+            raise ValueError(f"SMTP_HOST also needs {', '.join(missing)}")
+        return self
+
+    @model_validator(mode="after")
+    def _company_sign_in_is_complete(self) -> Self:
+        needed = ("public_url", "two_step_secret")  # the second encrypts the client secrets
+        missing = [name.upper() for name in needed if getattr(self, name) is None]
+        if self.company_sign_in and missing:
+            raise ValueError(f"COMPANY_SIGN_IN also needs {', '.join(missing)}")
+        return self
+
     @model_validator(mode="after")
     def _no_wildcard(self) -> Self:
         if "*" in self.cors_origins:
@@ -238,6 +303,8 @@ class Settings(BaseSettings):
             self.harness_api_token,
             self.core_secret,
             self.two_step_secret,
+            self.smtp_password,
+            self.alert_targets_secret,
             self.gemini_api_key,
             self.worldmonitor_api_key,
             self.redis_url,

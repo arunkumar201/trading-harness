@@ -6,7 +6,9 @@ import { useSession } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { leaveFor } from "@/lib/route";
 
+import { signInAgain } from "./sign-in-again";
 import { type AdminAction, needsNewLogin } from "./use-admin-action";
 
 interface Props {
@@ -44,7 +46,8 @@ export function ActionResult({ action, button }: Props) {
 
 function SignInAgain({ onSignedIn }: { onSignedIn: () => void }) {
   const api = useApi();
-  const name = useSession().data?.name;
+  const session = useSession().data;
+  const name = session?.name;
   const id = useId();
   // Out of React state, so it is gone once the field is cleared.
   const field = useRef<HTMLInputElement>(null);
@@ -66,7 +69,7 @@ function SignInAgain({ onSignedIn }: { onSignedIn: () => void }) {
     try {
       if (step === "code") {
         await api.signInWithCode(typed);
-      } else if ((await (name ? api.signIn(typed, name) : api.signIn(typed))) === "code") {
+      } else if ((await signInAgain(api, typed, session)) === "code") {
         setBusy(false);
         return setStep("code");
       }
@@ -77,6 +80,17 @@ function SignInAgain({ onSignedIn }: { onSignedIn: () => void }) {
       return setError(errorMessage(reason));
     }
     onSignedIn();
+  };
+
+  const withCompany = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      leaveFor(await api.startCompanySignIn(session?.organisation?.slug ?? null, true));
+    } catch (reason) {
+      setBusy(false);
+      setError(errorMessage(reason));
+    }
   };
 
   return (
@@ -119,6 +133,23 @@ function SignInAgain({ onSignedIn }: { onSignedIn: () => void }) {
         <p id={`${id}-error`} role="alert" className="text-destructive">
           {error}
         </p>
+      )}
+      {session?.company && step === "password" && (
+        <div className="grid gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-fit"
+            disabled={busy}
+            onClick={() => void withCompany()}
+          >
+            Use your company’s sign-in
+          </Button>
+          <p className="text-muted-foreground">
+            It leaves this page, so what you typed here has to be entered again.
+          </p>
+        </div>
       )}
     </form>
   );

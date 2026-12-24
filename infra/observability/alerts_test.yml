@@ -271,3 +271,137 @@ tests:
       - alertname: DeadLetters
         eval_time: 2m
         exp_alerts: []
+  - name: a background job failed for good
+    interval: 1m
+    input_series:
+      - { series: 'jobs_ended_total{job="worker",kind="nse_daily",outcome="failed"}', values: 0x3 1x20 }
+    alert_rule_test:
+      - alertname: JobsFailing
+        eval_time: 10m
+        exp_alerts:
+          - exp_labels: { kind: nse_daily, severity: warning }
+            exp_annotations:
+              summary: "A background job of the kind nse_daily failed for good"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/jobs-failing.md
+  - name: jobs end well or are tried again
+    interval: 1m
+    input_series:
+      - { series: 'jobs_ended_total{job="worker",kind="nse_daily",outcome="done"}', values: 0+1x20 }
+      - { series: 'jobs_ended_total{job="worker",kind="nse_daily",outcome="retry"}', values: 0+1x20 }
+      - { series: 'jobs_ended_total{job="worker",kind="nse_daily",outcome="failed"}', values: 0x20 }
+    alert_rule_test:
+      - alertname: JobsFailing
+        eval_time: 10m
+        exp_alerts: []
+  - name: the newest backup was taken 27 hours ago
+    interval: 1m
+    input_series:
+      - { series: 'backup_last_success_timestamp_seconds{job="backup"}', values: 0x1700 }
+    alert_rule_test:
+      - alertname: BackupLate
+        eval_time: 27h
+        exp_alerts:
+          - exp_labels: { job: backup, severity: critical }
+            exp_annotations:
+              summary: "The newest backup is older than 26 hours, or there is none"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
+  - name: a backup was taken an hour ago
+    interval: 1m
+    input_series:
+      - { series: 'backup_last_success_timestamp_seconds{job="backup"}', values: 93600x1700 }
+    alert_rule_test:
+      - alertname: BackupLate
+        eval_time: 27h
+        exp_alerts: []
+  - name: PostgreSQL cannot archive
+    interval: 1m
+    input_series:
+      - { series: 'backup_archive_failing{job="backup"}', values: 1x20 }
+    alert_rule_test:
+      - alertname: BackupArchiveFailing
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: { job: backup, severity: critical }
+            exp_annotations:
+              summary: "PostgreSQL can't archive its newest changes, so its disk fills up"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
+  - name: the archive failed once and works again
+    interval: 1m
+    input_series:
+      - { series: 'backup_archive_failing{job="backup"}', values: 0x2 1x3 0x20 }
+    alert_rule_test:
+      - alertname: BackupArchiveFailing
+        eval_time: 15m
+        exp_alerts: []
+  - name: nothing was copied to the other place for 7 hours
+    interval: 1m
+    input_series:
+      - { series: 'backup_copy_last_success_timestamp_seconds{job="backup"}', values: 0x500 }
+    alert_rule_test:
+      - alertname: BackupCopyLate
+        eval_time: 7h
+        exp_alerts:
+          - exp_labels: { job: backup, severity: warning }
+            exp_annotations:
+              summary: "The backups were not copied to the other place for 6 hours"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
+  - name: no other place is set
+    interval: 1m
+    input_series:
+      - { series: 'backup_last_success_timestamp_seconds{job="backup"}', values: 0x500 }
+    alert_rule_test:
+      - alertname: BackupCopyLate
+        eval_time: 7h
+        exp_alerts: []
+  - name: the books of the paper account differ
+    interval: 1m
+    input_series:
+      - { series: 'reconciliation_differences_total{job="core"}', values: 2x20 }
+    alert_rule_test:
+      - alertname: BooksDiffer
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels: { job: core, severity: critical }
+            exp_annotations:
+              summary: "2 stored values of the paper account don't match its trades"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/books-differ.md
+  - name: the books are right
+    interval: 1m
+    input_series:
+      - { series: 'reconciliation_differences_total{job="core"}', values: 0x20 }
+    alert_rule_test:
+      - alertname: BooksDiffer
+        eval_time: 5m
+        exp_alerts: []
+  - name: the account of a later organisation takes no orders
+    interval: 1m
+    input_series:
+      - { series: 'core_accounts_not_ready{job="core"}', values: 1x20 }
+    alert_rule_test:
+      - alertname: AccountsNotReady
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels: { job: core, severity: critical }
+            exp_annotations:
+              summary: "1 accounts of other organisations take no orders"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/books-differ.md
+  - name: order events wait for 45 seconds
+    interval: 1m
+    input_series:
+      - { series: 'outbox_lag_seconds{job="core"}', values: 45x20 }
+    alert_rule_test:
+      - alertname: OutboxLate
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels: { job: core, severity: warning }
+            exp_annotations:
+              summary: "Saved order events wait more than 30 seconds to go out"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/outbox-late.md
+  - name: order events go out at once
+    interval: 1m
+    input_series:
+      - { series: 'outbox_lag_seconds{job="core"}', values: 0.2x20 }
+    alert_rule_test:
+      - alertname: OutboxLate
+        eval_time: 5m
+        exp_alerts: []

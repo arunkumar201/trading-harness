@@ -50,7 +50,7 @@ export function HoldingsExport() {
       disabled={!positions.length}
       load={async () => ({
         isWhole: true,
-        rows: positions.map((position) => ({
+        rows: positions.map((position): Row => ({
           position,
           last: toPaise(quotes.get(position.symbol)?.last ?? position.last_price),
           prices: synthetic ? "Sample" : "Market",

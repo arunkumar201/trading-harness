@@ -20,6 +20,7 @@ from harness_api.auth.roles import (
     VIEWER_TOOLS,
     RoleCheck,
     require_fresh_login,
+    require_operator,
     require_person,
     require_role,
     role_for,
@@ -38,7 +39,15 @@ TOKEN = {"Authorization": "Bearer script-token"}
 ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}
 LIMITS = "/api/v1/paper/limits"
 STATE = "/api/v1/paper/trading-state"
-NOTHING_MORE = {"next": None, "setup": None, "seconds_left": None, "idle_seconds_left": None}
+NOTHING_MORE = {
+    "next": None,
+    "setup": None,
+    "seconds_left": None,
+    "idle_seconds_left": None,
+    "organisation": {"slug": "default", "name": "My organisation"},
+    "operator": False,
+    "company": False,
+}
 # These answer before anyone has signed in.
 PUBLIC = {
     "GET /healthz",
@@ -48,6 +57,12 @@ PUBLIC = {
     "POST /api/v1/session",
     "DELETE /api/v1/session",
     "POST /api/v1/session/code",
+    "POST /api/v1/join/look",
+    "POST /api/v1/join",
+    "GET /api/v1/session/ways",
+    "POST /api/v1/session/forgot",
+    "POST /api/v1/session/company",
+    "POST /api/v1/session/company/finish",
 }
 # About the caller's own login. Everyone who is signed in may use them, whatever their role.
 OWN_ACCOUNT = {
@@ -60,7 +75,11 @@ OWN_ACCOUNT = {
     "POST /api/v1/account/two-step/confirm",
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
+    "POST /api/v1/account/export",
+    "POST /api/v1/account/close",
 }
+# What a viewer writes that isn't about their login: the stocks they watch, and closing the guide.
+VIEWER_WRITES = {"POST /api/v1/preferences/watchlist", "POST /api/v1/guide"}
 RUN_TOOL = "POST /api/v1/tools/{name}"
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
 
@@ -123,6 +142,24 @@ def roles_in(found: list[Any]) -> list[Role]:
     return [check.needed for check in found if isinstance(check, RoleCheck)]
 
 
+def operators_only() -> set[str]:
+    return {name for name, checks in routes().items() if require_operator in checks}
+
+
+def test_every_platform_route_is_for_an_operator_alone() -> None:
+    assert operators_only() == {name for name in routes() if "/api/v1/platform/" in name}
+    assert len(operators_only()) >= 5
+
+
+async def test_no_role_makes_an_operator(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        for person in (await people(client)).values():
+            for name in operators_only():
+                method, path = name.split(" ")
+                path = re.sub(r"{\w+}", "default", path)
+                assert code(await person.request(method, path)) == (403, "forbidden"), name
+
+
 def test_every_route_names_one_role() -> None:
     found = {name: roles_in(checks) for name, checks in routes().items()}
     assert len(found) > 25
@@ -134,14 +171,15 @@ def test_every_route_names_one_role() -> None:
     assert all(len(roles) <= 1 for roles in found.values())
 
 
-def test_no_write_is_open_to_a_viewer() -> None:
-    writes = [
-        roles_in(checks)
+def test_no_write_but_their_own_watchlist_is_open_to_a_viewer() -> None:
+    writes = {
+        name: roles_in(checks)
         for name, checks in routes().items()
-        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} and not name.startswith(("GET ", "HEAD "))
-    ]
+        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} | operators_only()
+        and not name.startswith(("GET ", "HEAD "))
+    }
     assert len(writes) > 10
-    assert all(Role.VIEWER not in roles for roles in writes)
+    assert {name for name, roles in writes.items() if Role.VIEWER in roles} == VIEWER_WRITES
     assert may_run_tool in routes()[RUN_TOOL]  # it asks for a role by tool, tested below
 
 
@@ -158,6 +196,18 @@ def test_what_needs_a_recent_login() -> None:
         "POST /api/v1/account/two-step",
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",
+        "POST /api/v1/account/export",
+        "POST /api/v1/account/close",
+        "POST /api/v1/admin/export",
+        "POST /api/v1/billing/plan",
+        "POST /api/v1/company-sign-in",
+        "DELETE /api/v1/company-sign-in",
+        "POST /api/v1/invitations",
+        "DELETE /api/v1/invitations/{invitation_id}",
+        "POST /api/v1/users/{name}/link",
+        "POST /api/v1/platform/organisations",
+        "PATCH /api/v1/platform/organisations/{slug}",
+        "POST /api/v1/platform/organisations/{slug}/invitation",
     }
 
 
@@ -175,7 +225,7 @@ async def test_every_write_checks_session_role_and_origin(connect: Connect) -> N
                 continue
             path = re.sub(r"{\w+}", "x", path)
             assert code(await stranger.request(method, path, headers=OWN)) == (401, "unauthorized")
-            if name in OWN_ACCOUNT:
+            if name in OWN_ACCOUNT | VIEWER_WRITES:
                 foreign = await who["viewer"].request(method, path, headers=FOREIGN)
                 assert code(foreign) == (403, "forbidden") and "another site" in foreign.text
                 continue
@@ -192,7 +242,7 @@ async def test_every_route_asks_each_role(connect: Connect) -> None:
         asked = 0
         for name, found in routes().items():
             method, path = name.split(" ")
-            if not (needed := roles_in(found)) or name == RUN_TOOL:
+            if not (needed := roles_in(found)) or name == RUN_TOOL or require_operator in found:
                 continue
             path = re.sub(r"{\w+}", "nobody-0", path)
             for role in Role:
@@ -222,7 +272,8 @@ def test_the_permission_list_says_what_the_routes_do() -> None:
     writes = {
         name
         for name in found
-        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} and not name.startswith(("GET", "HEAD"))
+        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} | operators_only()
+        and not name.startswith(("GET", "HEAD"))
     }
     assert writes <= {route for route, _ in listed}
     assert {route for route in found if "/users" in route} <= {route for route, _ in listed}

@@ -254,7 +254,8 @@ describe("answers from the backend", () => {
     const { api } = apiFor(run);
     expect(await api.startBacktest(run.report.spec)).toEqual({ id: "r1", run });
     expect(await api.getBacktest("r1")).toEqual(run);
-    const summary = { id: "r1", created_at: "x", strategy: "momentum", metrics, synthetic: true };
+    const known = { id: "r1", created_at: "x", strategy: "momentum", engine: "paper" };
+    const summary = { ...known, metrics, synthetic: true };
     expect(await apiFor({ runs: [summary] }).api.listBacktests()).toEqual([summary]);
   });
 
@@ -312,7 +313,13 @@ describe("answers from the backend", () => {
 
   it("reads a backtest where a number can't be worked out", async () => {
     const missing = { ...metrics, net_cagr: null, net_sharpe: null };
-    const summary = { id: "r1", created_at: "x", strategy: "momentum", metrics: missing };
+    const summary = {
+      id: "r1",
+      created_at: "x",
+      strategy: "momentum",
+      engine: "paper",
+      metrics: missing,
+    };
     const runs = [{ ...summary, synthetic: true }];
     expect(await apiFor({ runs }).api.listBacktests()).toEqual(runs);
     const { report } = run;

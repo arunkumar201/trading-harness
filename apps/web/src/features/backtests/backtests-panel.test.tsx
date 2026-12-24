@@ -123,6 +123,7 @@ const summary = (id: string): BacktestRunSummary => ({
   id,
   created_at: "2026-12-22T06:00:00Z",
   strategy: "momentum",
+  engine: "quick",
   metrics: makeRun(id).report.metrics,
   synthetic: true,
 });
@@ -397,6 +398,16 @@ it("says that a quick estimate has no orders and no limits", async () => {
   });
   expect(await screen.findByText(/A quick estimate sends no orders/)).toBeVisible();
   expect(screen.getByRole("row", { name: /^Risk limits None/ })).toBeVisible();
+});
+
+it("says of each run whether the risk limits were applied", async () => {
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [{ ...summary("a"), engine: "paper" }, summary("b")],
+    getBacktest: async () => makeRun("b"),
+  });
+  const list = within(await screen.findByRole("list", { name: "Earlier backtests" }));
+  expect(list.getByText("Full test, with risk limits")).toBeVisible();
+  expect(list.getByText("Quick estimate, no risk limits")).toBeVisible();
 });
 
 it("puts the versions and the limits on the run card", async () => {

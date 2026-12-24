@@ -34,6 +34,7 @@ export const user = object<User>({
   two_step: since(flag, false),
   last_login_at: nullable(text),
   sessions: since(number, 0),
+  email: since(nullable(text), null),
 });
 export const userList = object({ users: list(user) });
 
@@ -46,6 +47,7 @@ export const ownAccount = object<OwnAccount>({
   two_step: flag,
   two_step_required: flag,
   recovery_codes_left: number,
+  email: since(nullable(text), null),
 });
 export const ownSessions = object({
   sessions: list(

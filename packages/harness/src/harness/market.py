@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import threading
 from collections import Counter
+from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Protocol, cast, runtime_checkable
@@ -81,6 +82,16 @@ class MarketDataProvider(Protocol):
         ...
 
 
+def listings(provider: MarketDataProvider) -> list[Instrument]:
+    """Everything that can be looked up, watched and traded.
+
+    ``instruments`` has each company once and is what rankings, backtests and forecasts read. A
+    provider that also has BSE prices adds those listings here, as ``BSE:RELIANCE``.
+    """
+    also: Callable[[], list[Instrument]] | None = getattr(provider, "bse_listings", None)
+    return [*provider.instruments(), *(also() if also is not None else [])]
+
+
 class _FrameProvider:
     """Shared reads over cached wide frames. Subclasses supply ``_panel``."""
 
@@ -100,7 +111,9 @@ class _FrameProvider:
         wanted = list(dict.fromkeys(s.strip().upper() for s in symbols))
         unknown = [s for s in wanted if s not in close.columns]
         if unknown:
-            near = difflib.get_close_matches(unknown[0], [str(c) for c in close.columns], n=3)
+            prefix = BSE if unknown[0].startswith(BSE) else ""
+            known = [str(c) for c in close.columns if str(c).startswith(BSE) == bool(prefix)]
+            near = difflib.get_close_matches(unknown[0], known, n=3)
             hint = f" Did you mean {', '.join(near)}?" if near else ""
             demo = " This is demo data with made-up companies." if self.synthetic else ""
             raise UnknownSymbol(f"There are no prices for {', '.join(unknown)}.{hint}{demo}")
@@ -214,6 +227,7 @@ _DEMO: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 _EPOCH = date(2022, 1, 3)
+BSE = "BSE:"
 _TICK = 0.05
 
 
@@ -249,6 +263,13 @@ class SyntheticProvider(_FrameProvider):
 
     def instruments(self) -> list[Instrument]:
         return list(self._instruments)
+
+    def bse_listings(self) -> list[Instrument]:
+        """The same companies on BSE."""
+        return [
+            i.model_copy(update={"symbol": BSE + i.symbol, "exchange": "BSE"})
+            for i in self._instruments
+        ]
 
     def meta(self) -> DataMeta:
         return DataMeta(
@@ -301,10 +322,21 @@ class SyntheticProvider(_FrameProvider):
         busy = 0.35 * streams[6].standard_normal((t, n)) + 12.0 * np.abs(returns)
         volume = np.rint(base_volume * np.exp(busy))
 
+        # On BSE a whole day stands a few ticks away, on a small part of the shares. Bars keep
+        # their shape, and a stream of its own leaves the NSE prices as they were.
+        apart = np.random.default_rng([self._seed, 7]).standard_normal((t, n))
+        apart *= np.maximum(0.0002 * close, _TICK)
+        bse = [
+            np.maximum(_to_tick(a + np.minimum(apart, low * 0.01)), _TICK)
+            for a in (open_, high, low, close)
+        ]
+
         index = pd.DatetimeIndex(days)
         keep = _between(index, start, None)
-        symbols = [i.symbol for i in self._instruments]
-        arrays = zip(FIELDS, (open_, high, low, close, volume), strict=True)
+        symbols = [i.symbol for i in [*self._instruments, *self.bse_listings()]]
+        nse = (open_, high, low, close, volume)
+        both = [np.hstack(pair) for pair in zip(nse, (*bse, np.rint(volume * 0.05)), strict=True)]
+        arrays = zip(FIELDS, both, strict=True)
         return {
             f: pd.DataFrame(a[keep], index=index[keep], columns=pd.Index(symbols))
             for f, a in arrays
@@ -390,7 +422,8 @@ class BhavcopyProvider(_FrameProvider):
         files = [*sorted(self._paths.eod_equity.glob("year=*/data.parquet"))]
         if not files:
             raise ToolError(
-                "No NSE prices are loaded yet, so there is nothing to show. An admin can load them."
+                "No NSE prices are loaded yet, so there is nothing to show. "
+                "Whoever runs this server can load them."
             )
         if self._paths.corporate_actions.exists():
             files.append(self._paths.corporate_actions)
@@ -574,6 +607,7 @@ __all__ = [
     "UnknownSymbol",
     "daily_moves",
     "index_level",
+    "listings",
     "market_overview",
     "splits_and_bonuses",
 ]

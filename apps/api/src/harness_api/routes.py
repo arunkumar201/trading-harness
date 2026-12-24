@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
-from harness.market import OverviewData, UnknownSymbol
+from harness.market import OverviewData, UnknownSymbol, listings
 from harness.paper import AccountSnapshot, OrderView, TradingState, utc_now
 from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
@@ -24,7 +24,7 @@ from starlette.responses import Response
 
 from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
-from harness_api.audit import actor_of, orders_of, read_page, user_change_of, user_of
+from harness_api.audit import Kind, actor_of, orders_of, read_page, user_change_of, user_of
 from harness_api.auth import Access
 from harness_api.auth.roles import (
     caller_of,
@@ -34,7 +34,8 @@ from harness_api.auth.roles import (
     role_for,
 )
 from harness_api.auth.streams import while_allowed
-from harness_api.context import Caller, Role
+from harness_api.billing import Meter
+from harness_api.context import FIRST_ORGANISATION, Caller, Role
 from harness_api.data_status import daily_status
 from harness_api.db import is_database_down, is_up
 from harness_api.errors import describe
@@ -83,6 +84,7 @@ api = APIRouter(
 )
 
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
+_LISTING = re.compile(rf"(BSE:)?{_SYMBOL.pattern}")
 _SYMBOLS = rf"^{_SYMBOL.pattern}(,{_SYMBOL.pattern})*$"  # RELIANCE,TCS
 _CONFIRM_ERRORS = _errors(409, 410)
 _FIRST_DAY, _LAST_DAY = date(2000, 1, 1), date(2100, 1, 1)
@@ -93,9 +95,16 @@ _BOOKS_DETAIL = {
     "unreadable": "The paper account can't be read, so paper trading is stopped.",
     "unknown": DATABASE_DOWN,
 }
+# The same about the account of another organisation. It doesn't say which one, or how many there are.
+_OTHERS_DETAIL = {
+    "pending": "The books of an account on this server are still being checked.",
+    "differences": "The books of an account on this server don't match, so its trading is stopped.",
+    "unreadable": "An account on this server can't be read, so its trading is stopped.",
+    "unknown": "The accounts on this server could not be checked in time.",
+}
 
 
-async def _trading(app: Services) -> dict[str, Any]:
+async def trading_now(app: Services) -> dict[str, Any]:
     try:
         async with asyncio.timeout(2):
             state, reason, books = await app.paper.look()
@@ -135,11 +144,12 @@ async def healthz() -> Response:
 
 @health.get("/readyz", response_model=schemas.Ready)
 async def readyz(app: App) -> Response:
-    database_up, redis_state, trading = await asyncio.gather(
-        is_up(app.engine), app.cache.state(), _trading(app)
+    database_up, redis_state, trading, others = await asyncio.gather(
+        is_up(app.engine), app.cache.state(), trading_now(app), app.other_accounts.worst()
     )
     database_state = "ok" if database_up else "down"
-    ready = database_state == "ok" and redis_state != "down" and trading["books"] == "ok"
+    ready = database_up and redis_state != "down" and trading["books"] == others == "ok"
+    detail = _BOOKS_DETAIL.get(trading["books"]) or _OTHERS_DETAIL.get(others)
     return json_response(
         {
             "status": "ok" if ready else "degraded",
@@ -147,8 +157,9 @@ async def readyz(app: App) -> Response:
                 "database": database_state,
                 "redis": redis_state,
                 "books": trading["books"],
+                "accounts": others,
             },
-            "detail": _BOOKS_DETAIL.get(trading["books"]),
+            "detail": detail,
         },
         # Redis is optional, so only a missing database takes the app out of rotation.
         200 if database_state == "ok" else 503,
@@ -210,11 +221,12 @@ async def save_watchlist(app: App, request: Request, body: schemas.WatchlistRequ
 
 @api.get("/services", response_model=schemas.ServicesView, tags=["services"], dependencies=[VIEWER])
 async def services(app: App, who: Who) -> Response:
-    is_admin = who.role is Role.ADMIN
+    # These are settings of the server, which a later customer can't reach.
+    shows_setup = who.role is Role.ADMIN and who.organisation_id == FIRST_ORGANISATION
     return json_response(
         {
             "services": [
-                {**s.model_dump(), "setup": setup_hint(s.name) if is_admin else None}
+                {**s.model_dump(), "setup": setup_hint(s.name) if shows_setup else None}
                 for s in await app.registry.statuses()
             ],
             "chat": {
@@ -222,7 +234,7 @@ async def services(app: App, who: Who) -> Response:
                 "model": app.chat_model_name,
             },
             "live_trading": False,
-            "trading": await _trading(app),
+            "trading": await trading_now(app),
         }
     )
 
@@ -260,7 +272,12 @@ def may_run_tool(app: App, name: Id, who: Who) -> None:
 async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response:
     if name not in {tool.name for tool in app.registry.tools()}:
         raise ApiError(404, "not_found", "There is no tool with that name.")
-    return json_response(await app.runner.run(name, body.arguments))
+    try:
+        return json_response(await app.runner.run(name, body.arguments))
+    except ToolError as error:
+        if isinstance(why := error.__cause__, ApiError) and why.code == "plan_limit":
+            raise why from None  # so that the screen can tell it from a failure
+        raise
 
 
 @api.get(
@@ -271,7 +288,7 @@ async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response
 )
 async def instruments(app: App) -> Response:
     def compute() -> bytes:
-        return dumps({"instruments": app.provider.instruments(), "meta": app.provider.meta()})
+        return dumps({"instruments": listings(app.provider), "meta": app.provider.meta()})
 
     return json_response(await app.market_cache.get("instruments", compute))
 
@@ -318,8 +335,8 @@ async def bars(
     interval: Literal["1d", schemas.Interval] = "1d",
 ) -> Response:
     """Daily bars. Any other ``interval`` gives today's from the live feed, whatever ``days``."""
-    symbol = symbol.strip().upper()
-    if not _SYMBOL.fullmatch(symbol):
+    symbol = symbol.strip().upper().removeprefix("NSE:")
+    if not _LISTING.fullmatch(symbol):
         raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
     if interval != "1d":
         try:
@@ -627,10 +644,17 @@ async def audit_log(
     ] = "",
     since: Annotated[date | None, Query(ge=_FIRST_DAY, le=_LAST_DAY)] = None,
     until: Annotated[date | None, Query(ge=_FIRST_DAY, le=_LAST_DAY)] = None,
+    kind: Annotated[Kind | None, Query(description="Only this kind of entries.")] = None,
 ) -> Response:
     """``since`` and ``until`` are days in India, both included."""
     rows, following = await read_page(
-        app.sessions, before=before, limit=limit, person=person, since=since, until=until
+        app.sessions,
+        before=before,
+        limit=limit,
+        person=person,
+        since=since,
+        until=until,
+        kind=kind,
     )
     is_admin = who.role is Role.ADMIN
     entries = [
@@ -648,7 +672,9 @@ async def audit_log(
             else [],
             user=user_of(row),
             # Like the list of users, whose roles only an admin sees.
-            user_change=change if is_admin and (change := user_change_of(row)) else None,
+            user_change=schemas.AuditUserChange(**change)
+            if is_admin and (change := user_change_of(row))
+            else None,
         )
         for row in rows
     ]
@@ -770,6 +796,10 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
         body.conversation_id
     ):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
+    if app.chat.asks_the_model(body.message):
+        await app.billing.check_ai()
+    async with app.billing.use(Meter.ASSISTANT_MESSAGES):
+        pass  # counted when it is sent, whatever becomes of the answer
     return _event_stream(
         app,
         request,

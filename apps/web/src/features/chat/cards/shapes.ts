@@ -42,6 +42,19 @@ export const scanRows = object({
   ),
 });
 
+/** With a close and a move only when one sector was asked for. */
+export const sectorStocks = object({
+  instruments: list(
+    object({
+      symbol: stockKey,
+      name: text,
+      sector: text,
+      close: nullable(number),
+      change_pct: nullable(number),
+    }),
+  ),
+});
+
 export const stockNews = object({
   symbol: text,
   news: list(

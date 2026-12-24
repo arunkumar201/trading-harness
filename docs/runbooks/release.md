@@ -14,7 +14,7 @@ tested.
 3. On each server, clone the repo and run `scripts/setup.sh --env-only`. On staging, append
    `infra/deploy/staging.env.example` to `.env`.
 4. If the images are private, run `docker login ghcr.io` there with a token that has only `read:packages`.
-5. Optional services stay on across releases when `.env` names them: `COMPOSE_PROFILES=worker,metrics`.
+5. Optional services stay on across releases when `.env` names them: `COMPOSE_PROFILES=https,metrics`.
 
 ## Release
 

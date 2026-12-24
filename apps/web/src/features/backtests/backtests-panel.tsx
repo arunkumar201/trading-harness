@@ -56,13 +56,13 @@ export function BacktestsPanel() {
     result.current?.focus();
   };
 
-  const hasResult = asked !== undefined;
+  const shown = isComparing ? "comparison" : wanted && `${wanted} ${asked ? "report" : "waiting"}`;
   // On a narrow panel the result is below the form, so go to it, and again once its report is there. A wide panel has nothing to scroll.
   useEffect(() => {
-    if (!(wanted || isComparing) || !page.current || !result.current) return;
+    if (!shown || !page.current || !result.current) return;
     page.current.scrollTop = result.current.offsetTop;
     result.current.scrollTop = 0;
-  }, [wanted, isComparing, hasResult]);
+  }, [shown]);
 
   return (
     <div className="@container h-full min-h-0">

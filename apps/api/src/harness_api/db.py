@@ -19,6 +19,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     CheckConstraint,
+    ColumnElement,
     Connection,
     Date,
     DateTime,
@@ -33,7 +34,9 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     false,
+    func,
     make_url,
+    or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -47,7 +50,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from harness_api.context import OWNER
+from harness_api.context import FIRST_ORGANISATION, OWNER
+from harness_api.tenancy import Tenant, TenantSession, current_organisation
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -92,7 +96,7 @@ def _owner() -> Mapped[str]:
     return mapped_column(String(32), server_default=OWNER)
 
 
-class ConversationRow(Base):
+class ConversationRow(Tenant, Base):
     __tablename__ = "conversations"
     __table_args__ = (Index("ix_conversations_owner_updated", "owner_id", "updated_at"),)
 
@@ -103,7 +107,7 @@ class ConversationRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class MessageRow(Base):
+class MessageRow(Tenant, Base):
     __tablename__ = "messages"
     __table_args__ = (Index("ix_messages_conversation_seq", "conversation_id", "seq"),)
 
@@ -116,7 +120,7 @@ class MessageRow(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class BacktestRow(Base):
+class BacktestRow(Tenant, Base):
     __tablename__ = "backtest_runs"
     __table_args__ = (Index("ix_backtest_runs_owner_created", "owner_id", "created_at"),)
 
@@ -129,7 +133,7 @@ class BacktestRow(Base):
     report: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
 
 
-class PaperAccountRow(Base):
+class PaperAccountRow(Tenant, Base):
     """The whole account as one JSON document.
 
     ``version`` goes up by one on every write, and a write only lands on the version it was
@@ -155,7 +159,7 @@ class AccountLeaseRow(Base):
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class PaperOrderRow(Base):
+class PaperOrderRow(Tenant, Base):
     """A queryable copy of each order, written in the same transaction as the account."""
 
     __tablename__ = "paper_orders"
@@ -173,7 +177,7 @@ class PaperOrderRow(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
 
 
-class OrderDraftRow(Base):
+class OrderDraftRow(Tenant, Base):
     """An order the chat prepared. Only a person's confirm turns it into an order, and only once."""
 
     __tablename__ = "order_drafts"
@@ -191,7 +195,7 @@ class OrderDraftRow(Base):
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
 
 
-class DomainEventRow(Base):
+class DomainEventRow(Tenant, Base):
     """What happened to an account, in order. Rows are only ever added."""
 
     __tablename__ = "domain_events"
@@ -207,7 +211,7 @@ class DomainEventRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class OutboxRow(Base):
+class OutboxRow(Tenant, Base):
     """Events waiting for the relay. Written with the change, published after it commits."""
 
     __tablename__ = "outbox"
@@ -221,7 +225,7 @@ class OutboxRow(Base):
     published_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
-class AuditRow(Base):
+class AuditRow(Tenant, Base):
     """See ``harness_api.audit``. The database refuses UPDATE and DELETE here."""
 
     __tablename__ = "audit_log"
@@ -239,6 +243,12 @@ class AuditRow(Base):
     previous_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
     target: Mapped[str | None] = mapped_column(String(64))  # an account, draft or session id
+    # None is from before the organisations, and then the first one's.
+    organisation_id: Mapped[str | None] = mapped_column(String(32))  # type: ignore[assignment]
+
+    @classmethod
+    def of(cls, organisation: str) -> ColumnElement[bool]:
+        return func.coalesce(cls.organisation_id, FIRST_ORGANISATION) == organisation
 
 
 class AuditHeadRow(Base):
@@ -251,16 +261,31 @@ class AuditHeadRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
-class UserRow(Base):
+class OrganisationRow(Base):
+    """A customer: the people, the paper account and the records that belong together."""
+
+    __tablename__ = "organisations"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(32), unique=True)  # in its sign-in address, /o/<slug>
+    name: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # nobody there can sign in
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # suspended for good
+
+
+class UserRow(Tenant, Base):
     """A person with a login of their own. Only the Argon2id hash of the password is kept."""
 
     __tablename__ = "users"
     __table_args__ = (
+        UniqueConstraint("organisation_id", "name", name="uq_users_organisation_name"),
+        Index("uq_users_organisation_email", "organisation_id", "email", unique=True),
         CheckConstraint("role IN ('viewer', 'trader', 'admin')", name="ck_users_role"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    name: Mapped[str] = mapped_column(String(32), unique=True)
+    name: Mapped[str] = mapped_column(String(32))
     role: Mapped[str] = mapped_column(String(16))
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
@@ -272,6 +297,30 @@ class UserRow(Base):
     totp_secret: Mapped[str | None] = mapped_column(String(255))  # see auth.two_step.Seal
     totp_enabled_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # none: not yet proved
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)  # a code works once
+    operator: Mapped[bool] = mapped_column(server_default=false())
+    """Runs the platform. Only someone in the first organisation can be one."""
+    email: Mapped[str | None] = mapped_column(String(254))
+    """In lower case. An admin vouches for it, or the company's provider or a link sent to it."""
+
+
+class InvitationRow(Tenant, Base):
+    """A link that lets one person in, see ``harness_api.auth.invitations``."""
+
+    __tablename__ = "invitations"
+    __table_args__ = (
+        CheckConstraint("(role IS NULL) <> (user_id IS NULL)", name="ck_invitations_for"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    secret_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[str | None] = mapped_column(String(16))  # of the new person
+    user_id: Mapped[str | None] = mapped_column(String(32))  # or who gets a new password
+    email: Mapped[str | None] = mapped_column(String(254))  # of the new person
+    made_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    used_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class RecoveryCodeRow(Base):
@@ -291,9 +340,67 @@ class LoginStepRow(Base):
     id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(32), index=True)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    company: Mapped[bool] = mapped_column(server_default=false())  # as in LoginSessionRow
+    proved_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
-class LayoutRow(Base):
+class CompanyLoginRow(Tenant, Base):
+    """An organisation's own sign-in provider, see ``harness_api.auth.company``."""
+
+    __tablename__ = "company_login"
+    __table_args__ = (
+        CheckConstraint("new_role IN ('viewer', 'trader')", name="ck_company_login_new_role"),
+    )
+
+    organisation_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=current_organisation,
+        server_default=FIRST_ORGANISATION,
+    )
+    issuer: Mapped[str] = mapped_column(String(255))
+    client_id: Mapped[str] = mapped_column(String(255))
+    sealed_secret: Mapped[str | None] = mapped_column(Text)  # encrypted with TWO_STEP_SECRET
+    label: Mapped[str] = mapped_column(String(40))  # on the button, "Sign in with <label>"
+    domains: Mapped[list[str]] = mapped_column(JSON)  # of the addresses that may sign in; [] is any
+    new_role: Mapped[str | None] = mapped_column(String(16))  # none: only who has an account here
+    enabled: Mapped[bool] = mapped_column()
+    changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class CompanyIdentityRow(Tenant, Base):
+    """Who a person is at the provider. Addresses can go to somebody else there, a subject can't."""
+
+    __tablename__ = "company_identities"
+
+    organisation_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=current_organisation,
+        server_default=FIRST_ORGANISATION,
+    )
+    issuer: Mapped[str] = mapped_column(String(255), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), unique=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class CompanyLoginStepRow(Tenant, Base):
+    """Somebody is at the provider now. Only a hash of the ticket in their browser is kept."""
+
+    __tablename__ = "company_login_steps"
+
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    issuer: Mapped[str] = mapped_column(String(255))  # as they were at the start
+    client_id: Mapped[str] = mapped_column(String(255))
+    again: Mapped[bool] = mapped_column()  # to prove who they are, for what needs a recent sign-in
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class LayoutRow(Tenant, Base):
     """A saved screen layout. ``owner`` is a user's id, or empty for the owner's own login."""
 
     __tablename__ = "layouts"
@@ -304,7 +411,7 @@ class LayoutRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class WatchlistRow(Base):
+class WatchlistRow(Tenant, Base):
     """The stocks a person watches, in their order. ``owner`` is as in ``LayoutRow``."""
 
     __tablename__ = "watchlists"
@@ -315,7 +422,67 @@ class WatchlistRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class LoginSessionRow(Base):
+class GuideRow(Tenant, Base):
+    """Someone who closed the first-steps guide. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "guides"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    hidden_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+def _organisation_key() -> Mapped[str]:
+    """``Tenant``'s column, for a table with a row for each organisation."""
+    return mapped_column(String(32), primary_key=True, server_default=FIRST_ORGANISATION)
+
+
+class SubscriptionRow(Tenant, Base):
+    """Which plan a customer has. See ``harness_api.billing``."""
+
+    __tablename__ = "subscriptions"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    plan: Mapped[str] = mapped_column(String(32))
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    trial_ends_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class UsageRow(Tenant, Base):
+    """What a customer used in a month. A count of its own, so that deleting a chat frees nothing."""
+
+    __tablename__ = "usage_counts"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    meter: Mapped[str] = mapped_column(String(32), primary_key=True)
+    month: Mapped[date] = mapped_column(Date, primary_key=True)  # its first day, in India
+    used: Mapped[int] = mapped_column(BigInteger)
+
+
+class CustomerLimitRow(Tenant, Base):
+    """A limit that an operator set for one customer. It counts in place of the plan's."""
+
+    __tablename__ = "customer_limits"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    meter: Mapped[str] = mapped_column(String(32), primary_key=True)
+    most: Mapped[int | None] = mapped_column(BigInteger)  # empty: no limit
+
+
+class AlertTargetRow(Tenant, Base):
+    """Where a customer's alerts go besides the inbox. See ``harness_api.alert_targets``."""
+
+    __tablename__ = "alert_targets"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    channel: Mapped[str] = mapped_column(String(16), primary_key=True)
+    enabled: Mapped[bool] = mapped_column()
+    shown: Mapped[str] = mapped_column(String(320))  # what an admin may read of it
+    sealed: Mapped[str] = mapped_column(Text)  # all of it, with its secrets, encrypted
+    code_hash: Mapped[str | None] = mapped_column(String(64))  # set until the address is confirmed
+    changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class LoginSessionRow(Tenant, Base):
     __tablename__ = "login_sessions"
 
     id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -326,6 +493,10 @@ class LoginSessionRow(Base):
     # Shown to the person in the list of their own sessions, and used for nothing else.
     client: Mapped[str | None] = mapped_column(String(64))
     agent: Mapped[str | None] = mapped_column(String(200))
+    company: Mapped[bool] = mapped_column(server_default=false())
+    """Opened by the company's provider, and not with a password here."""
+    proved_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """For such a session: when the provider says they proved who they are, if it says so."""
 
 
 class LoginAttemptRow(Base):
@@ -340,6 +511,8 @@ class LoginAttemptRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
     # Which name was tried, whether or not it exists. A hash, since people type a password there.
     name_hash: Mapped[str | None] = mapped_column(String(64))
+    # Where it was tried, so that an attack on one customer doesn't lock out the others.
+    organisation_id: Mapped[str] = mapped_column(String(32), server_default=FIRST_ORGANISATION)
 
 
 # The order core. ``harness_core`` writes these and the other roles only read them (migration 0006).
@@ -347,7 +520,7 @@ class LoginAttemptRow(Base):
 # the transaction that saves it.
 
 
-class AccountRow(Base):
+class AccountRow(Tenant, Base):
     __tablename__ = "accounts"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -357,7 +530,7 @@ class AccountRow(Base):
     """The ``paper_accounts.version`` that the rows below match."""
 
 
-class OrderRow(Base):
+class OrderRow(Tenant, Base):
     """The newest state of an order. How it got there is in ``order_events``."""
 
     __tablename__ = "orders"
@@ -382,7 +555,7 @@ class OrderRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class OrderEventRow(Base):
+class OrderEventRow(Tenant, Base):
     """Every step of an order, numbered. The database refuses UPDATE and DELETE here."""
 
     __tablename__ = "order_events"
@@ -396,7 +569,7 @@ class OrderEventRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class FillRow(Base):
+class FillRow(Tenant, Base):
     """One execution. The database refuses UPDATE and DELETE here."""
 
     __tablename__ = "fills"
@@ -410,7 +583,7 @@ class FillRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class LedgerEntryRow(Base):
+class LedgerEntryRow(Tenant, Base):
     """See ``harness.ledger.Entry``. The database refuses UPDATE and DELETE here."""
 
     __tablename__ = "ledger_entries"
@@ -431,7 +604,7 @@ class LedgerEntryRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class LedgerLineRow(Base):
+class LedgerLineRow(Tenant, Base):
     """One posting: a debit is positive. The lines of an entry sum to zero.
 
     The database refuses UPDATE and DELETE here.
@@ -444,7 +617,7 @@ class LedgerLineRow(Base):
     amount: Mapped[Decimal] = mapped_column(Amount)
 
 
-class PositionRow(Base):
+class PositionRow(Tenant, Base):
     """What an account holds now, at cost. It can be rebuilt from the ledger."""
 
     __tablename__ = "positions"
@@ -456,7 +629,7 @@ class PositionRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class RiskLimitsRow(Base):
+class RiskLimitsRow(Tenant, Base):
     """Each version of an account's limits, as ``harness.risk.RiskLimits``. A change adds a row."""
 
     __tablename__ = "risk_limits"
@@ -479,7 +652,7 @@ class ProcessedEventRow(Base):
     processed_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class JobRow(Base):
+class JobRow(Tenant, Base):
     """Background work, see ``harness_api.worker.queue``.
 
     The id comes from who asks, so asking twice makes one job.
@@ -487,6 +660,11 @@ class JobRow(Base):
 
     __tablename__ = "jobs"
     __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
+
+    # None is the platform's own work, on data that everyone sees.
+    organisation_id: Mapped[str | None] = mapped_column(  # type: ignore[assignment]  # wider
+        String(32), server_default=FIRST_ORGANISATION
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     kind: Mapped[str] = mapped_column(String(64))
@@ -501,6 +679,10 @@ class JobRow(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+    @classmethod
+    def of(cls, organisation: str) -> ColumnElement[bool]:
+        return or_(cls.organisation_id == organisation, cls.organisation_id.is_(None))
 
 
 class DailyPriceDayRow(Base):
@@ -647,6 +829,17 @@ class BarRow(Base):
     volume: Mapped[int] = mapped_column(BigInteger)
 
 
+def in_the_models(name: str | None, kind: str, _: Any = None) -> bool:
+    """For Alembic's comparison: what only PostgreSQL has is made by hand in the migrations.
+
+    That is each month of ``bars``, and the keys that hold a row to its own organisation.
+    """
+    given = name or ""
+    if kind == "table":
+        return not given.startswith("bars_")
+    return not given.startswith(("uq_organisation_", "fk_organisation_"))
+
+
 def is_database_down(error: BaseException) -> bool:
     """True when the database can't be reached, as opposed to a mistake in a query."""
     if isinstance(error, DBAPIError) and error.connection_invalidated:
@@ -720,7 +913,8 @@ def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
 
 
 def create_sessions(engine: AsyncEngine) -> Sessions:
-    return async_sessionmaker(engine, expire_on_commit=False)
+    """Its sessions only find the rows of the caller's organisation, see ``tenancy``."""
+    return async_sessionmaker(engine, expire_on_commit=False, sync_session_class=TenantSession)
 
 
 def alembic_config(connection: Connection | None = None) -> Config:

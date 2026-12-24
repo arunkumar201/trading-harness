@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import signal
 from collections.abc import Coroutine, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -15,23 +17,33 @@ from harness.market import (
     BhavcopyProvider,
     MarketDataProvider,
     SyntheticProvider,
+    listings,
     market_overview,
 )
 from harness.paper import Clock, utc_now
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
 from harness_market import AnnouncementsConnector, AnnouncementStore
-from harness_research import Research, build_research
+from harness_monitoring.notify.email import SmtpSend, smtp_send
+from harness_monitoring.notify.settings import NotifySettings
+from harness_research import Isolation, Limits, Research, build_research
+from harness_research.india import NSE_LARGE_CAPS
 from langchain_core.language_models import BaseChatModel
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from harness_api.alerts import Alerts, open_alerts
+from harness_api.alert_targets import AlertTargets
+from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
 from harness_api.audit import Audit
-from harness_api.auth import Logins
+from harness_api.auth import Device, Logins, Notice
 from harness_api.auth.account import OwnAccount
+from harness_api.auth.company import CompanyLogin
+from harness_api.auth.invitations import Invitations
 from harness_api.backtest_runs import BacktestRuns, backtest_tools
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
+from harness_api.billing import Billing, Meter, SampleBilling
+from harness_api.billing.ai import AiMeter
+from harness_api.billing.alerts import MeteredAlerts
 from harness_api.bus import RedisBus
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
@@ -40,23 +52,37 @@ from harness_api.chat.gate import names_of
 from harness_api.chat.proposals import ProposalConnector
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
-from harness_api.context import Caller, caller, set_caller
+from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.india import indian_rules
 from harness_api.core.paper import CorePaperService
 from harness_api.core.relay import OutboxRelay
-from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
+from harness_api.data_export import DataExport
+from harness_api.db import (
+    Sessions,
+    UserRow,
+    create_engine,
+    create_sessions,
+    is_database_down,
+    migrate,
+)
 from harness_api.forecast_reader import ForecastReader
+from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
-from harness_api.paper import PaperService, StoredPaperConnector
+from harness_api.mail import Mail
+from harness_api.organisations import NotKeptApart, Organisations
+from harness_api.outbound import PublicWeb
+from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
 from harness_api.preferences import LayoutStore, WatchlistStore
 from harness_api.quotes import LivePrices
+from harness_api.readiness import OtherAccounts
 from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
 from harness_api.telemetry import trace_id, traced
+from harness_api.tenancy import across, current_organisation, enter
 from harness_api.worker.queue import JobQueue
 from harness_api.world_events import EventStore
 from harness_api.worldmonitor.client import McpClient
@@ -77,6 +103,8 @@ class Overrides:
     warm_up: bool = True
     chat_model: BaseChatModel | None = None
     worldmonitor_transport: httpx.AsyncBaseTransport | None = None
+    company_transport: httpx.AsyncBaseTransport | None = None  # the internet, for company sign-in
+    send_mail: SmtpSend = smtp_send
     core_transport: httpx.AsyncBaseTransport | None = None
 
 
@@ -88,6 +116,12 @@ class Services:
     audit: Audit
     logins: Logins
     account: OwnAccount
+    organisations: Organisations
+    invitations: Invitations
+    mail: Mail
+    company: CompanyLogin
+    web: PublicWeb
+    billing: Billing
     limits: RateLimits
     relay: OutboxRelay | None
     pool: BacktestPool
@@ -96,7 +130,8 @@ class Services:
     provider: MarketDataProvider
     provider_factory: ProviderFactory  # the same prices, for work in another process
     analysis: AnalysisService
-    alerts: Alerts | None
+    alerts_by_organisation: AlertsByOrganisation | None
+    alert_targets: AlertTargets
     live: LivePrices | None
     forecasts: ForecastReader
     registry: ToolRegistry
@@ -104,15 +139,35 @@ class Services:
     announcements: AnnouncementStore
     worldmonitor: WorldMonitorConnector
     world_events: EventStore
-    paper: PaperService
+    papers: PaperAccounts
+    other_accounts: OtherAccounts
     backtests: BacktestRuns
     conversations: ConversationStore
     layouts: LayoutStore
     watchlists: WatchlistStore
+    guide: Guide
+    exports: DataExport
     chat: ChatService
     chat_model_name: str | None
     research: Research
     background: set[asyncio.Task[None]] = field(default_factory=set)
+
+    @property
+    def paper(self) -> PaperService:
+        """The paper account of the caller's organisation."""
+        return self.papers.ours()
+
+    @property
+    def alerts(self) -> Alerts | None:
+        """Those of the first organisation, whose service also counts for the metrics."""
+        every = self.alerts_by_organisation
+        return None if every is None else every.first
+
+    async def tell_old_address(self, email: str, name: str) -> None:
+        """So that nobody loses their account to another address without a word."""
+        organisation = await self.organisations.by_id(current_organisation())
+        if organisation is not None and self.mail.on:
+            self.mail.later(self.mail.address_changed(email, name, organisation.name))
 
     def overview_json(self) -> bytes:
         return dumps(market_overview(self.provider))
@@ -121,13 +176,15 @@ class Services:
         for task in self.background:
             task.cancel()
         await asyncio.gather(*self.background, return_exceptions=True)
-        if self.alerts is not None:
-            await self.alerts.close()
+        if self.alerts_by_organisation is not None:
+            await self.alerts_by_organisation.close()
         await self.pool.close()
         if self.relay is not None:
             await self.relay.close()
         await self.worldmonitor.close()
-        await self.paper.close()
+        await self.mail.close()
+        await self.web.close()
+        await self.papers.close()
         await self.cache.close()
         await self.engine.dispose()
 
@@ -147,7 +204,24 @@ def _gemini(settings: Settings) -> BaseChatModel | None:
         api_key=settings.gemini_api_key,
         timeout=60,
         max_retries=2,
+        max_output_tokens=settings.chat_max_output_tokens,
     )
+
+
+class _ResearchIsolation(Isolation):
+    """Tells the research package whose runs a call is about."""
+
+    def organisation(self) -> str:
+        return current_organisation()
+
+    async def enter(self, connection: AsyncConnection) -> None:
+        await enter(connection)
+
+    def everyone(self) -> AbstractContextManager[None]:
+        return across("research")
+
+    def within(self, organisation: str) -> AbstractContextManager[None]:
+        return acting_as(Caller(organisation_id=organisation))
 
 
 async def build_services(
@@ -158,6 +232,13 @@ async def build_services(
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
+    organisations = Organisations(sessions, audit, allow_more=settings.more_organisations)
+    billing = Billing(
+        sessions,
+        audit,
+        SampleBilling() if settings.billing_provider == "sample" else None,
+        overrides.clock,
+    )
     cache: Cache = (
         RedisCache.from_url(settings.redis_url.get_secret_value())
         if settings.redis_url
@@ -196,14 +277,22 @@ async def build_services(
         "on_commit": relay.wake if relay is not None else lambda: None,
         "rules": indian_rules(provider, settings.instruments_file),
     }
-    paper = PaperService(sessions, provider, audit, **paper_options)
+    core = None
     if settings.core_url is not None and settings.core_secret is not None:
         core = CoreClient(
             settings.core_url,
             settings.core_secret.get_secret_value(),
             transport=overrides.core_transport,
         )
-        paper = CorePaperService(sessions, provider, audit, core=core, **paper_options)
+
+    def open_account(organisation: str, *, check_on_use: bool = True) -> PaperService:
+        options = {**paper_options, "organisation": organisation, "check_on_use": check_on_use}
+        if core is not None:
+            return CorePaperService(sessions, provider, audit, core=core, **options)
+        return PaperService(sessions, provider, audit, **options)
+
+    # The first one is checked at the start, before anything is served.
+    papers = PaperAccounts(open_account(FIRST_ORGANISATION, check_on_use=False), open_account)
     factory = overrides.provider_factory or partial(_provider, settings.market_provider)
     pool = BacktestPool(
         factory,
@@ -212,15 +301,17 @@ async def build_services(
     )
     reports = BacktestStore(sessions)
     backtests = BacktestRuns(
-        JobQueue(sessions),
+        JobQueue.ours(sessions),
         reports,
         pool,
         before_run=limits.backtest,
         most_waiting=settings.backtests_waiting,
+        use=partial(billing.use, Meter.BACKTESTS),
     )
     registry = ToolRegistry(timeout_s=settings.chat_tool_timeout_seconds)
     # To add a service, write its connector and register it here. Nothing else changes.
-    registry.register(MarketConnector(provider))
+    known_sectors = {symbol: sector for symbol, (sector, _) in NSE_LARGE_CAPS.items() if sector}
+    registry.register(MarketConnector(provider, known_sectors))
     registry.register(
         PooledResearchConnector(
             provider,
@@ -228,9 +319,10 @@ async def build_services(
             limits.backtest,
             reports.save,
             more=backtest_tools(backtests, provider),
+            use=partial(billing.use, Meter.BACKTESTS),
         )
     )
-    registry.register(StoredPaperConnector(paper))
+    registry.register(StoredPaperConnector(papers.ours, provider))
     registry.register(worldmonitor)
     announcements = AnnouncementStore(clock=overrides.clock)
     registry.register(AnnouncementsConnector(announcements))
@@ -241,12 +333,24 @@ async def build_services(
     )
     analysis, live, feeding = await build_analysis(provider, prices)
     registry.register(AnalysisConnector(analysis))
+    alert_targets = AlertTargets(sessions, audit, settings.alert_targets_secret, settings.notify)
     alerts = None
     if trading:
-        alerts = await asyncio.to_thread(
-            open_alerts, settings.monitoring_db, provider, prices, settings.notify
+
+        def alerts_of(organisation: str) -> Alerts:
+            file = file_of(settings.monitoring_db, organisation)
+            first = organisation == FIRST_ORGANISATION
+            notify = settings.notify if first else NotifySettings()
+            return open_alerts(file, provider, prices, notify)
+
+        alerts = AlertsByOrganisation(
+            await asyncio.to_thread(alerts_of, FIRST_ORGANISATION),
+            alerts_of,
+            organisations.active,
+            alert_targets,
         )
-        registry.register(alerts.connector)
+        registry.register(MeteredAlerts(alerts, billing))
+        billing.active_alerts = alerts.active
     forecasts = ForecastReader(sessions, provider)
     registry.register(ForecastConnector(forecasts))
     registry.register(ProposalConnector(provider))
@@ -254,15 +358,28 @@ async def build_services(
 
     runner = ToolRunner(registry)
     model = overrides.chat_model or await asyncio.to_thread(_gemini, settings)
+    if model is not None:
+        AiMeter(
+            billing,
+            input_usd=settings.ai_input_usd_per_million,
+            output_usd=settings.ai_output_usd_per_million,
+            most_output=settings.chat_max_output_tokens,
+        ).watch(model)
     research = build_research(
         engine,
         runner.run,
         chat_model=model,
         model_name=settings.gemini_model,
         live_news=client is not None,
+        limits=Limits(
+            input_usd_per_million=settings.ai_input_usd_per_million,
+            output_usd_per_million=settings.ai_output_usd_per_million,
+        ),
         trace_id=trace_id,
         traced=partial(traced, "research"),
         requester=lambda: caller().owner,
+        isolation=_ResearchIsolation(),
+        use=partial(billing.use, Meter.RESEARCH_RUNS),
     )
     registry.register(research.connector)  # before the agent reads the tool list
     agent = (
@@ -280,7 +397,7 @@ async def build_services(
 
     async def names() -> Mapping[str, str]:
         try:
-            return names_of(await asyncio.to_thread(provider.instruments))
+            return names_of(await asyncio.to_thread(listings, provider))
         except ToolError:  # no prices loaded yet; the order itself will say so
             return {}
 
@@ -292,7 +409,10 @@ async def build_services(
         history_messages=settings.chat_history_messages,
         names=names,
     )
-    logins = Logins(sessions, audit, settings)
+    logins = Logins(sessions, audit, settings, billing.check_seats)
+    mail, web = Mail(settings, overrides.send_mail), PublicWeb(overrides.company_transport)
+    if mail.on:
+        logins.on_new_device = _sign_in_notice(mail, organisations)
     services = Services(
         settings=settings,
         engine=engine,
@@ -300,6 +420,14 @@ async def build_services(
         audit=audit,
         logins=logins,
         account=OwnAccount(sessions, audit, logins),
+        organisations=organisations,
+        invitations=Invitations(
+            sessions, audit, logins, mail, partial(billing.check_seats, more=1)
+        ),
+        mail=mail,
+        company=CompanyLogin(sessions, audit, logins, settings, web),
+        web=web,
+        billing=billing,
         limits=limits,
         relay=relay,
         pool=pool,
@@ -308,7 +436,8 @@ async def build_services(
         provider=provider,
         provider_factory=factory,
         analysis=analysis,
-        alerts=alerts,
+        alerts_by_organisation=alerts,
+        alert_targets=alert_targets,
         live=live,
         forecasts=forecasts,
         registry=registry,
@@ -316,11 +445,14 @@ async def build_services(
         announcements=announcements,
         worldmonitor=worldmonitor,
         world_events=EventStore(sessions, provider),
-        paper=paper,
+        papers=papers,
+        other_accounts=OtherAccounts(papers, organisations),
         backtests=backtests,
         conversations=conversations,
         layouts=LayoutStore(sessions),
         watchlists=WatchlistStore(sessions),
+        guide=Guide(sessions, real_prices=not provider.synthetic, ai_model=model is not None),
+        exports=DataExport(sessions, audit, runner),
         chat=chat,
         chat_model_name=settings.gemini_model if model is not None else None,
         research=research,
@@ -331,8 +463,23 @@ async def build_services(
     if feeding is not None:
         _in_background(services, feeding)
     if alerts is not None:
-        alerts.start()
+        await alerts.start()
     return services
+
+
+def _sign_in_notice(mail: Mail, organisations: Organisations) -> Notice:
+    def notice(user: UserRow, device: Device) -> None:
+        if user.email is not None:
+            mail.later(send(user, user.email, device))
+
+    async def send(user: UserRow, email: str, device: Device) -> None:
+        organisation = await organisations.by_id(user.organisation_id)
+        if organisation is not None:
+            await mail.signed_in(
+                email, user.name, organisation.name, organisation.slug, device.client, device.agent
+            )
+
+    return notice
 
 
 async def _start(services: Services, trading: bool) -> None:
@@ -345,6 +492,7 @@ async def _start(services: Services, trading: bool) -> None:
         set_caller(Caller())  # the app itself, whoever ran in this task before
         if services.settings.auto_migrate:
             await migrate(services.engine)
+        await services.organisations.check()
         if not trading:
             return
         await services.paper.recover()
@@ -359,6 +507,10 @@ async def _start(services: Services, trading: bool) -> None:
             except SQLAlchemyError as error:
                 if not is_database_down(error):
                     log.exception("start_failed")
+            except NotKeptApart:
+                log.exception("organisations_not_kept_apart")
+                signal.raise_signal(signal.SIGTERM)  # better down than open
+                return
             except Exception:
                 log.exception("start_failed")
             else:

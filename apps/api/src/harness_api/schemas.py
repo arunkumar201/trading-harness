@@ -19,10 +19,12 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    StringConstraints,
     field_validator,
     model_validator,
 )
 
+from harness_api.billing.plans import Meter, PlanKey
 from harness_api.context import Role, Step
 from harness_api.errors import ErrorCode
 from harness_api.worldmonitor.normalise import Event
@@ -45,6 +47,9 @@ class ReadyChecks(BaseModel):
     database: Literal["ok", "down"]
     redis: Literal["ok", "down", "not_configured"]
     books: Literal["ok", "pending", "differences", "unreadable", "unknown"]
+    accounts: Literal["ok", "pending", "differences", "unreadable", "unknown"] = Field(
+        description="The worst of the books of every other organisation. Ok when there is none."
+    )
 
 
 class Ready(BaseModel):
@@ -76,11 +81,73 @@ class ServicesView(BaseModel):
     trading: TradingView
 
 
+class StatusPart(BaseModel):
+    key: str
+    title: str
+    state: Literal["ok", "limited", "down", "off"] = Field(
+        description="`off`: nobody switched it on, which is no fault."
+    )
+    detail: str
+
+
+class DataFreshness(BaseModel):
+    key: Literal["daily", "live", "forecasts", "news"]
+    title: str
+    state: Literal["ok", "late", "sample", "none"] = Field(
+        description="`sample`: made up. `none`: there is none yet."
+    )
+    as_of: date | None = Field(default=None, description="The trading day it is about.")
+    at: datetime | None = Field(default=None, description="When the newest one was made.")
+    detail: str
+
+
+class StatusView(BaseModel):
+    overall: Literal["ok", "limited", "problems", "down"]
+    checked_at: datetime
+    parts: list[StatusPart]
+    data: list[DataFreshness]
+
+
+class GuideStep(BaseModel):
+    key: Literal[
+        "admin",
+        "admins_two_step",
+        "people",
+        "limits",
+        "prices",
+        "model",
+        "two_step",
+        "watchlist",
+        "question",
+        "backtest",
+        "order",
+    ]
+    done: bool = Field(description="From the app's own data. Nobody ticks it.")
+
+
+class GuideView(BaseModel):
+    hidden: bool = Field(description="This person closed the guide.")
+    workspace: list[GuideStep] = Field(description="Setting up the workspace. Empty unless admin.")
+    you: list[GuideStep] = Field(description="Only what this person's role may do.")
+
+
+class OrganisationView(BaseModel):
+    """The organisation of whoever asks."""
+
+    slug: str = Field(description="The end of its sign-in address, `/o/<slug>`.")
+    name: str
+
+
 class SessionView(BaseModel):
     required: bool
     authenticated: bool = Field(description="Also true while `next` still has to be done.")
     role: Role | None = Field(description="Null while `next` still has to be done.")
     name: str | None = Field(description="Null for the owner and for scripts.")
+    organisation: OrganisationView | None = Field(
+        default=None, description="Where this person belongs. Null for scripts."
+    )
+    operator: bool = Field(default=False, description="May manage the organisations.")
+    company: bool = Field(default=False, description="Signed in with the company's provider.")
     next: Step | None = Field(
         default=None,
         description="What this person does first. Until then every other call is refused.",
@@ -108,10 +175,22 @@ class UserView(BaseModel):
     two_step: bool
     last_login_at: datetime | None
     sessions: int = Field(description="Open sessions now.")
+    email: str | None = Field(default=None, description="For links, notices and company sign-in.")
 
 
 class UserList(BaseModel):
     users: list[UserView]
+
+
+class SignInWays(BaseModel):
+    """What a sign-in address offers besides a name and a password."""
+
+    forgot_password: bool = Field(description="The server sends e-mail, so it can send a link.")
+    company: str | None = Field(description="The button is `Sign in with <this>`. Null: none.")
+
+
+class CompanyAddress(BaseModel):
+    url: str = Field(description="Send the browser there. It comes back to `/o/<slug>/company`.")
 
 
 class SecondStep(BaseModel):
@@ -132,6 +211,7 @@ class AccountView(BaseModel):
     two_step: bool
     two_step_required: bool = Field(description="The server's settings ask for it.")
     recovery_codes_left: int
+    email: str | None = Field(default=None, description="An admin can change it.")
 
 
 class OwnSession(BaseModel):
@@ -340,6 +420,10 @@ class BacktestRunSummary(BaseModel):
     id: str
     created_at: datetime
     strategy: str
+    engine: Literal["quick", "paper"] = Field(
+        description="paper applied the risk limits of the paper account, quick is an estimate "
+        "without them. Their returns differ for the same strategy."
+    )
     metrics: BacktestMetrics
     synthetic: bool
 
@@ -486,7 +570,9 @@ class AuditUserChange(BaseModel):
 
     role_before: str | None
     role_after: str | None
-    done: list[Literal["turned_off", "turned_on", "new_password", "temporary_password"]]
+    done: list[
+        Literal["turned_off", "turned_on", "new_password", "temporary_password", "new_email"]
+    ]
 
 
 class AuditEntry(BaseModel):
@@ -574,6 +660,9 @@ def _long_enough(value: SecretStr) -> SecretStr:
     return value
 
 
+EMAIL = r"^[a-z0-9._%+'-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$"
+Email = Annotated[str, BeforeValidator(_user_name), Field(pattern=EMAIL, max_length=254)]
+
 NewPassword = Annotated[SecretStr, Field(max_length=1024), AfterValidator(_long_enough)]
 
 
@@ -581,6 +670,82 @@ class LoginRequest(_Body):
     # Any text, so that a wrong name gets the same answer as a wrong password.
     name: Annotated[str, BeforeValidator(_user_name)] | None = Field(default=None, max_length=200)
     password: SecretStr = Field(min_length=1, max_length=1024)
+    organisation: str | None = Field(
+        default=None,
+        max_length=64,
+        description="From its sign-in address, `/o/<organisation>`. Without one, the first.",
+    )
+
+
+class ForgotRequest(_Body):
+    who: Annotated[str, BeforeValidator(_user_name), Field(min_length=1, max_length=254)] = Field(
+        description="A name or an e-mail address. The answer never says whether there is one."
+    )
+    organisation: str | None = Field(default=None, max_length=64)
+
+
+class CompanyStartRequest(_Body):
+    organisation: str | None = Field(default=None, max_length=64)
+    again: bool = Field(
+        default=False, description="Prove who you are now, for what needs a recent sign-in."
+    )
+
+
+class CompanyFinishRequest(_Body):
+    """What the provider added to the address, as it is."""
+
+    organisation: str = Field(max_length=64, description="From `/o/<slug>/company`.")
+    code: SecretStr = Field(min_length=1, max_length=4096)
+    state: SecretStr = Field(min_length=1, max_length=200)
+    iss: str | None = Field(default=None, max_length=255)
+
+
+Domain = Annotated[
+    str,
+    BeforeValidator(_user_name),
+    Field(pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$", max_length=190),
+]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class CompanyLoginRequest(_Body):
+    issuer: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+    ] = Field(description="Its address, `https://...`, as its own settings give it.")
+    client_id: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+    ]
+    client_secret: SecretStr | None = Field(
+        default=None,
+        min_length=1,
+        max_length=1024,
+        description="Left out, the saved one stays. It never comes back.",
+    )
+    label: ShortText = "your company"
+    domains: list[Domain] = Field(
+        default_factory=list, max_length=20, description="Of the e-mail addresses. Empty: any."
+    )
+    new_role: Literal["viewer", "trader"] | None = Field(
+        default=None, description="Of someone without an account. Null: they can't get in."
+    )
+    enabled: bool = True
+
+
+class CompanyLoginSettings(BaseModel):
+    issuer: str
+    client_id: str
+    has_secret: bool
+    label: str
+    domains: list[str]
+    new_role: Role | None
+    enabled: bool
+    changed_at: datetime
+
+
+class CompanyLoginView(BaseModel):
+    available: bool = Field(description="Whether whoever runs the server allows it.")
+    redirect_uri: str | None = Field(description="To enter at the provider, exactly like this.")
+    settings: CompanyLoginSettings | None
 
 
 class CodeRequest(_Body):
@@ -599,6 +764,160 @@ class NewUserRequest(_Body):
     temporary: bool = Field(
         default=True, description="They must choose a password of their own at the first sign-in."
     )
+    email: Email | None = None
+
+
+class InviteRequest(_Body):
+    role: Role
+    email: Email | None = Field(
+        default=None, description="Of the new person. The link goes there if the server sends mail."
+    )
+
+
+Secret = Annotated[SecretStr, Field(min_length=20, max_length=100)]
+
+
+ChannelName = Literal["email", "webhook", "telegram"]
+
+
+class AlertTargetView(BaseModel):
+    channel: ChannelName
+    available: bool = Field(description="Whether this server can send there at all.")
+    set: bool
+    enabled: bool
+    confirmed: bool = Field(description="An e-mail address counts once its code came back.")
+    shown: str | None = Field(description="The address, host or chat. Never a secret.")
+
+
+class AlertTargetList(BaseModel):
+    targets: list[AlertTargetView]
+
+
+class NewSigningKey(AlertTargetList):
+    signing_key: str = Field(description="Signs each message. It can't be shown again.")
+
+
+class EmailTargetRequest(_Body):
+    address: str = Field(min_length=3, max_length=254)
+
+
+class EmailCodeRequest(_Body):
+    code: str = Field(min_length=1, max_length=40)
+
+
+class WebhookTargetRequest(_Body):
+    url: SecretStr = Field(max_length=2000, description="https:// and on the public internet.")
+
+
+class TelegramTargetRequest(_Body):
+    bot_token: SecretStr = Field(max_length=200)
+    chat_id: str = Field(max_length=70)
+
+
+class TargetSwitchRequest(_Body):
+    enabled: bool
+
+
+class LinkRequest(_Body):
+    secret: Secret = Field(description="What stands after `#` in the link.")
+
+
+class JoinRequest(LinkRequest):
+    name: UserName | None = Field(default=None, description="Not for a new password.")
+    password: NewPassword
+
+
+class NewLink(BaseModel):
+    """Shown once. The app keeps only a hash of `secret`."""
+
+    id: str
+    secret: str | None = Field(
+        description="The web app puts it after `#` in `/join`. Null when it went by e-mail."
+    )
+    expires_at: datetime
+    sent_to: str | None = Field(default=None, description="Where it went by e-mail.")
+    mail_failed: bool = Field(
+        default=False, description="The e-mail couldn't be sent, so pass the link on yourself."
+    )
+
+
+class InvitationView(BaseModel):
+    id: str
+    role: Role | None = Field(description="Of the new person. Null for a new password.")
+    user: str | None = Field(description="Whose new password it is for. Null for a new person.")
+    email: str | None = Field(default=None, description="Of the new person, if it was given.")
+    created_at: datetime
+    expires_at: datetime
+
+
+class InvitationList(BaseModel):
+    invitations: list[InvitationView]
+
+
+class OfferView(BaseModel):
+    """What a link is for."""
+
+    organisation: OrganisationView
+    role: Role | None
+    user: str | None
+
+
+Slug = Annotated[
+    str,
+    BeforeValidator(_user_name),
+    Field(pattern=r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", min_length=2, max_length=32),
+]
+OrganisationName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
+
+
+class NewCustomerRequest(_Body):
+    slug: Slug = Field(description="The end of its sign-in address. It can't change later.")
+    name: OrganisationName
+
+
+class CustomerChangeRequest(_Body):
+    name: OrganisationName | None = None
+    suspended: bool | None = None
+    closed: bool | None = Field(
+        default=None, description="The customer left. Suspended too, and may be deleted later."
+    )
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.name is None and self.suspended is None and self.closed is None:
+            raise ValueError("give a name, suspended or closed")
+        return self
+
+
+class CustomerView(BaseModel):
+    slug: str
+    name: str
+    created_at: datetime
+    suspended: bool
+    closed_at: datetime | None = None
+    people: int | None = Field(description="How many have an account. Null after a change.")
+
+
+class CustomerList(BaseModel):
+    organisations: list[CustomerView]
+    why_no_more: str | None = Field(description="Why another one can't be added, if it can't.")
+
+
+class PlatformEntry(BaseModel):
+    seq: int
+    at: datetime
+    actor: str
+    action: str
+    organisation: str | None
+
+
+class PlatformActivity(BaseModel):
+    """Newest first. ``next`` is the ``before`` of the following page, or null at the end."""
+
+    entries: list[PlatformEntry]
+    next: int | None
 
 
 class UserChangeRequest(_Body):
@@ -606,11 +925,13 @@ class UserChangeRequest(_Body):
     password: NewPassword | None = None
     temporary: bool = Field(default=True, description="About the password, if there is one.")
     disabled: bool | None = None
+    email: Email | None = Field(default=None, description="Null takes it away. Left out, it stays.")
 
     @model_validator(mode="after")
     def _something(self) -> Self:
-        if self.role is None and self.password is None and self.disabled is None:
-            raise ValueError("give a role, a password or disabled")
+        nothing = self.role is None and self.password is None and self.disabled is None
+        if nothing and "email" not in self.model_fields_set:
+            raise ValueError("give a role, a password, an e-mail address or disabled")
         return self
 
 
@@ -817,3 +1138,81 @@ class DailySourceStatus(BaseModel):
 
 class DataStatus(BaseModel):
     sources: list[DailySourceStatus]
+
+
+class GuideRequest(_Body):
+    hidden: bool
+
+
+class ExportRequest(_Body):
+    """Nothing to choose yet."""
+
+
+class CloseAccountRequest(_Body):
+    name: str = Field(max_length=32, description="Your own name, typed to be sure.")
+
+
+class PlanLimits(BaseModel):
+    """The most of each. Null: no limit."""
+
+    seats: int | None
+    alerts: int | None
+    assistant_messages: int | None
+    research_runs: int | None
+    backtests: int | None
+    ai_cost: int | None = Field(description="By month, in millionths of a US dollar.")
+
+
+class PlanView(BaseModel):
+    key: PlanKey
+    name: str
+    about: str
+    limits: PlanLimits
+    price: str | None = Field(description="Null until the owner of the product sets one.")
+    trial_days: int | None
+
+
+class UsageView(BaseModel):
+    meter: Meter
+    used: int | None = Field(description="Null when it can't be counted here.")
+    limit: int | None = Field(description="Null: no limit.")
+    own_limit: bool = Field(
+        description="An operator set this limit for the customer, in place of the plan's."
+    )
+    monthly: bool = Field(description="Starts again each month. The others are what is in use now.")
+
+
+class BillingProviderView(BaseModel):
+    name: str
+    sample: bool = Field(description="Nothing is charged.")
+
+
+class BillingView(BaseModel):
+    plan: PlanView
+    status: Literal["active", "trial", "trial_ended"]
+    trial_ends_at: datetime | None
+    month: date = Field(description="Its first day. Months are those of India.")
+    resets_on: date
+    usage: list[UsageView]
+    plans: list[PlanView] = Field(description="Empty when this server sells none.")
+    provider: BillingProviderView | None
+
+
+class CustomerPlanRequest(_Body):
+    plan: PlanKey | None = Field(default=None, description="Left out: the plan stays.")
+    limits: dict[Meter, Annotated[int, Field(ge=0, le=10**12)] | None] | None = Field(
+        default=None,
+        description="Every limit of this customer's own: it replaces all that were set. Null for one "
+        "is no limit, and one that isn't here is the plan's. `ai_cost` is in millionths of a US "
+        "dollar.",
+    )
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.plan is None and self.limits is None:
+            raise ValueError("give a plan or limits")
+        return self
+
+
+class PlanRequest(_Body):
+    plan: PlanKey
