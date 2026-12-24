@@ -10,16 +10,16 @@ its next change saves it the new way in one transaction, which first makes sure 
 order has its row. An account whose finished orders can't all be found is not opened at all.
 
 **To go back to the version before.** That version refuses the new document: it keeps trading
-stopped and loses nothing. Give it the document that it knows, with the image of *this* version,
-which is ``API_IMAGE`` in its ``release.env``:
+stopped and loses nothing, but the app is not ready then. ``infra/deploy/deploy.sh`` first gives it
+the document that it knows, also when a release fails and it goes back by itself. By hand, with
+the code or the image of *this* version:
 
 1. Stop what changes accounts: ``docker compose stop core api worker``
 2. ``docker compose run --rm --no-deps core python -m harness_api.core.document --join``
    (without Docker: ``uv run --all-packages python -m harness_api.core.document --join``)
-3. Start the version before, with ``infra/deploy/rollback.sh``.
+3. Start the version before.
 
-Where a release already went back by itself, do steps 1 and 2 and start the older one again. The
-command changes no order, balance or version number, and may be run again.
+The command changes no order, balance or version number, and may be run again.
 """
 
 from __future__ import annotations
@@ -121,7 +121,11 @@ async def copies(session: AsyncSession, account_id: str, ids: Sequence[str]) -> 
 
 
 async def join(sessions: Sessions) -> tuple[int, int]:
-    """Save every account in one piece again. Returns how many were changed, and of how many."""
+    """Save every account in one piece again. Returns how many were changed, and of how many.
+
+    An account with lost orders stays as it is. ``LostOrders`` names it once the others are done.
+    """
+    lost: list[str] = []
     async with sessions() as session:
         organisations = (await session.scalars(select(OrganisationRow.id))).all()
     changed = found = 0
@@ -130,7 +134,11 @@ async def join(sessions: Sessions) -> tuple[int, int]:
             async with sessions.begin() as session:
                 for row in (await session.scalars(select(PaperAccountRow))).all():
                     found += 1
-                    state = await whole(session, row.id, row.state)
+                    try:
+                        state = await whole(session, row.id, row.state)
+                    except LostOrders as error:
+                        lost.append(str(error))
+                        continue
                     if state is row.state:
                         continue
                     saved = await session.execute(
@@ -142,6 +150,8 @@ async def join(sessions: Sessions) -> tuple[int, int]:
                     if saved.first() is None:
                         raise RuntimeError(f"{row.id} was changed meanwhile. Stop the app first.")
                     changed += 1
+    if lost:
+        raise LostOrders("; ".join(lost))
     return changed, found
 
 

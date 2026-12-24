@@ -39,6 +39,9 @@ tested.
    `/readyz` to say `ok` and every container of ours to run the named digest.
 6. If step 5 fails, goes back to the last good release by itself.
 
+Before it starts a release that is too old to read accounts whose finished orders have rows of their own, it stops
+`api`, `core` and `worker` and saves each account in one piece again, with the image of a release that knows both.
+
 `--force "reason"` releases while the market is open, or when trading can't be halted. The reason is
 written to `infra/deploy/state/releases.log`.
 
@@ -69,6 +72,9 @@ PostgreSQL is the one image that is not released. `deploy.sh` builds it on the s
 - **"Another deploy is running"** and none is: remove `infra/deploy/state/lock`.
 - **Both the release and the way back failed:** check the trading state in the app. Read `docker compose logs`, fix
   the cause, and run `deploy.sh` again with the last good file.
+- **"Some paper accounts could not be saved for the older release"**: the lines above it name them and the orders
+  whose rows are missing. The older release refuses such an account, so it doesn't get ready. Nothing was changed in
+  it. Put the rows back or [restore](restore.md), or release the newer version again.
 - **The holiday list has no entry for this year:** every release needs `--force` until it has one.
 
 ## Try it on your own computer
