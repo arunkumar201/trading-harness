@@ -216,10 +216,10 @@ class ForecastReader:
                 "minutes after the first start, and then the forecasts show here."
             )
         if any(status == "failed" for status, _ in jobs):
-            return "Training the sample models failed. An admin can see why in the worker's log."
+            return "Training the sample models failed. Ask whoever runs this app to look into it."
         return (
-            "No sample model is trained yet. The background worker does that, and it isn't running "
-            "or hasn't begun. An admin can start it."
+            "No sample model is trained yet, and the training hasn't begun. If this stays, ask "
+            "whoever runs this app to check that its background work is running."
         )
 
     def _of(self, symbol: str, horizon: int | None) -> Any:

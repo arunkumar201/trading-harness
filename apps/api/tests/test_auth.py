@@ -172,7 +172,7 @@ async def test_login_needs_a_password_to_be_set(connect: Connect) -> None:
             "setup": "open",
         }
         reply = await log_in(client)
-        assert reply.status_code == 409 and "HARNESS_PASSWORD" in reply.json()["error"]["message"]
+        assert reply.status_code == 409 and "first account" in reply.json()["error"]["message"]
     with pytest.raises(ValueError, match="12 characters"):
         async with connect(harness_password="short"):
             pass
@@ -253,7 +253,7 @@ async def test_an_open_api_only_answers_this_machine(
     reply = await other.get(ACCOUNT, headers=headers)
     assert reply.status_code == (200 if allowed else 403)
     if not allowed:
-        assert "HARNESS_PASSWORD" in reply.json()["error"]["message"]
+        assert "first account" in reply.json()["error"]["message"]
     assert (await other.get(SESSION, headers=headers)).json() == {
         "required": False,
         "authenticated": allowed,

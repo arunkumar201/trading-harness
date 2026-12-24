@@ -31,8 +31,8 @@ export function SampleAdmin() {
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5">
         <SampleBadge label="Sample" />
         <span>
-          This is a look at the admin screen. With the backend, an admin adds users and changes
-          these limits here.
+          This is a look at the admin screen. In the full app, an admin adds users and changes these
+          limits here.
         </span>
       </p>
       <div className="@3xl:grid @3xl:grid-cols-2 @3xl:divide-x">

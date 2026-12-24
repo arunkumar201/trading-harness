@@ -13,6 +13,18 @@ scripts/dev.sh     # then open http://localhost:3100
 
 Sign in with `HARNESS_PASSWORD` from `.env`. No keys are needed: the app runs on made-up sample prices and says so.
 
+## The first sign-in
+
+The app only answers the computer it runs on until someone can sign in. Do one of these on the server:
+
+- Open it there, and make the first admin account on the screen that shows.
+- Run `uv run python -m harness_api.auth create-admin`. It asks for the password.
+- Set `HARNESS_PASSWORD` in `.env`, start the app again and sign in as the owner, without a name.
+
+In Docker the commands differ: see [Running it in Docker](infra/README.md).
+
+## More
+
 - [Working on it](CONTRIBUTING.md): tools, everyday commands, branches and pull requests
 - [Running it in Docker](infra/README.md): ports, metrics, real NSE prices and WorldMonitor
 - [Rules for coding agents](AGENTS.md): commands, limits and where to read more

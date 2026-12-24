@@ -70,7 +70,7 @@ export function QueryNote({
   }
   // An older backend. Nothing failed, so it is not dressed as a failure.
   if (error instanceof ApiError && error.status === 404) {
-    return <p className="text-muted-foreground">This backend doesn&apos;t have {what}.</p>;
+    return <p className="text-muted-foreground">This server doesn&apos;t have {what} yet.</p>;
   }
   return (
     <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1">

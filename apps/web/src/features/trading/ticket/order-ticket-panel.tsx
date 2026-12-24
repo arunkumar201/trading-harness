@@ -83,7 +83,8 @@ export function OrderTicketPanel() {
             {account.data.trading_state === "HALTED"
               ? "Trading is stopped"
               : "Only sells go through"}
-          </strong>{" "}
+          </strong>
+          {". "}
           {asSentence(account.data.trading_state_reason ?? "New paper orders are blocked")}
         </p>
       )}

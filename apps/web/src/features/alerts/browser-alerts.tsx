@@ -76,7 +76,7 @@ export function BrowserAlerts() {
         <p>
           The server can&apos;t keep alerts now, so they are kept in this browser and checked only
           while this page is open. Close it and they stop. Alerts on volume and indicators need a
-          backend with live prices.
+          server with live prices.
         </p>
         <SamplePricesBadge />
         <NotifyToggle />
