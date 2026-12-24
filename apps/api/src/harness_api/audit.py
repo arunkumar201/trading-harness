@@ -149,7 +149,7 @@ def orders_of(row: AuditRow) -> list[dict[str, Any]]:
     return [{name: order[name] for name in ("id", "symbol", "side", "quantity")} for order in found]
 
 
-# In these the target is the name of a user. In the other ``account.`` actions it is a paper account.
+# In these the target is the name of a user. In other ``account.`` actions it is a paper account.
 _ABOUT_ONESELF = (
     "account.password",
     "account.two_step_on",
