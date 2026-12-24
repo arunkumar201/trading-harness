@@ -102,7 +102,7 @@ SHOW_ORDERS = 100
 _NO_SESSION = date(1990, 1, 1)
 """The session of an account made while no price is stored. It is in no event and no record of
 performance: the first stored price replaces it."""
-STATE_VERSION = 2
+STATE_VERSION = 2  # 3 is the API's document without finished orders: harness_api.core.document
 SYSTEM = Actor(ActorKind.SYSTEM, "system")
 
 Clock = Callable[[], datetime]
