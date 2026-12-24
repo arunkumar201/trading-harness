@@ -96,7 +96,11 @@ export const useSession = () => {
 /** Who may sign in. Only an admin may ask. */
 export const useUsers = () => {
   const api = useApi();
-  return useQuery({ queryKey: keys.users, queryFn: ({ signal }) => api.listUsers({ signal }) });
+  return useQuery({
+    queryKey: keys.users,
+    queryFn: ({ signal }) => api.listUsers({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
 };
 
 /** What each role may do. It only changes with a new version of the backend. */
@@ -109,10 +113,17 @@ export const usePermissions = () => {
   });
 };
 
-/** Your own login. */
+/**
+ * Your own login. Every account page asks for it again and again, since nothing else there would
+ * notice that the session was ended from somewhere else.
+ */
 export const useOwnAccount = () => {
   const api = useApi();
-  return useQuery({ queryKey: keys.me, queryFn: ({ signal }) => api.getOwnAccount({ signal }) });
+  return useQuery({
+    queryKey: keys.me,
+    queryFn: ({ signal }) => api.getOwnAccount({ signal }),
+    refetchInterval: 10 * SECOND,
+  });
 };
 
 export const useOwnSessions = () => {
@@ -120,6 +131,7 @@ export const useOwnSessions = () => {
   return useQuery({
     queryKey: keys.mySessions,
     queryFn: ({ signal }) => api.listOwnSessions({ signal }),
+    refetchInterval: 10 * SECOND,
   });
 };
 
