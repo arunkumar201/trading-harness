@@ -36,6 +36,7 @@ import {
   paperPerformance,
   riskData,
 } from "./paper-shapes";
+import { customer, customerList, invitationList, newLink, offer } from "./organisation-shapes";
 import { guideData, statusData } from "./status-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import {
@@ -308,6 +309,43 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
     signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
+    listInvitations: async ({ signal } = {}) =>
+      (await http.json("/api/v1/invitations", invitationList, { signal })).invitations,
+    invite: (role) =>
+      http.json("/api/v1/invitations", newLink, {
+        method: "POST",
+        body: { role } satisfies RequestBody<"InviteRequest">,
+      }),
+    makePasswordLink: (name) =>
+      http.json(`/api/v1/users/${id(name)}/link`, newLink, { method: "POST" }),
+    withdrawInvitation: (link) =>
+      http.send(`/api/v1/invitations/${id(link)}`, { method: "DELETE" }),
+    lookAtLink: (secret) =>
+      http.json("/api/v1/join/look", offer, {
+        method: "POST",
+        body: { secret } satisfies RequestBody<"LinkRequest">,
+      }),
+    acceptLink: (answer) =>
+      http.json("/api/v1/join", offer, {
+        method: "POST",
+        body: answer satisfies RequestBody<"JoinRequest">,
+      }),
+    listOrganisations: ({ signal } = {}) =>
+      http.json("/api/v1/platform/organisations", customerList, { signal }),
+    addOrganisation: (organisation) =>
+      http.json("/api/v1/platform/organisations", customer, {
+        method: "POST",
+        body: organisation satisfies RequestBody<"NewCustomerRequest">,
+      }),
+    changeOrganisation: (slug, change) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}`, customer, {
+        method: "PATCH",
+        body: change,
+      }),
+    inviteAdmin: (slug) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}/invitation`, newLink, {
+        method: "POST",
+      }),
     getBilling: ({ signal } = {}) => http.json("/api/v1/billing", billing, { signal }),
     changePlan: (plan) =>
       http.json("/api/v1/billing/plan", billing, {

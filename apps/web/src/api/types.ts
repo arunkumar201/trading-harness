@@ -87,6 +87,17 @@ export interface DownloadedFile {
   blob: Blob;
 }
 
+/** A link that was just made. Its secret is shown this once. */
+export type NewLink = From<"NewLink", "id" | "secret" | "expires_at">;
+export type Invitation = From<"InvitationView", "id" | "role" | "user" | "expires_at">;
+/** What a link is for: to join, or a new password for `user`. */
+export type Offer = From<"OfferView", "organisation" | "role" | "user">;
+/** An organisation, as an operator of the server sees it. */
+export type Customer = From<
+  "CustomerView",
+  "slug" | "name" | "created_at" | "suspended" | "people"
+>;
+
 /** What a plan limits. */
 export type Meter = Api["Meter"];
 export type Plan = From<

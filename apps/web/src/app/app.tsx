@@ -19,6 +19,7 @@ import { clearChatForSignIn } from "@/features/chat";
 import { AccountScreen, isAccountPath } from "@/features/account";
 import { ChoosePassword, FirstAdmin, NotSetUp, RequireTwoStep } from "@/features/auth/gates";
 import { InfoScreen, isInfoPath, isPublicPath } from "@/features/info";
+import { Join } from "@/features/auth/join";
 import { SignIn } from "@/features/auth/sign-in";
 import { SessionGuard } from "@/features/session/session-guard";
 import { useSignedOut } from "@/features/session/use-sign-out";
@@ -26,6 +27,7 @@ import { handOver, isTheirs, personOf } from "@/lib/belongings";
 import {
   isOnTheWayIn,
   isSignIn,
+  JOIN_PATH,
   navigate,
   nextPlace,
   organisationIn,
@@ -132,7 +134,7 @@ function Screen() {
   // The address follows the screen, so that a reload and the back button do what they say.
   useEffect(() => {
     // The terms and the other notices can be read on the way in.
-    if (!isFetched || isPublicPath(path)) return;
+    if (!isFetched || path === JOIN_PATH || isPublicPath(path)) return;
     if (gate === "sign-in") {
       if (!isSignIn(path)) {
         navigate(signInAddress(wasIn.current ? "ended" : undefined), { replace: true });
@@ -158,6 +160,18 @@ function Screen() {
 
   if (!isFetched || !isTheirs(person)) return <LoadingState label="Opening the workspace" />;
   if (gate !== null && isPublicPath(path)) return <InfoScreen path={path} />;
+  // Also for somebody who is signed in: the link is for whoever opened it.
+  if (path === JOIN_PATH) {
+    return (
+      <Join
+        onSignedIn={async () => {
+          clearChatForSignIn();
+          await enter();
+          navigate("/", { replace: true });
+        }}
+      />
+    );
+  }
   if (gate === "sign-in") {
     const reason = new URLSearchParams(location.search).get("reason");
     return (

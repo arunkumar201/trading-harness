@@ -1,4 +1,5 @@
 import {
+  Building2Icon,
   DatabaseIcon,
   DownloadIcon,
   GaugeIcon,
@@ -16,6 +17,8 @@ import { EmptyState } from "@/components/panel-states";
 import { SideScreen } from "@/components/side-screen";
 import { UsersSection } from "@/features/admin";
 import { PlanPage } from "@/features/billing";
+import { InvitationsSection } from "@/features/invitations";
+import { OrganisationsPage } from "@/features/platform";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { backToWorkspace } from "@/lib/route";
 
@@ -31,6 +34,7 @@ interface Place {
   icon: LucideIcon;
   page: ComponentType;
   admin?: true;
+  operator?: true;
 }
 
 const YOURS: Place[] = [
@@ -89,13 +93,24 @@ const EVERYONES: Place[] = [
     admin: true,
   },
 ];
-const PLACES = [...YOURS, ...EVERYONES];
+const PLATFORM: Place[] = [
+  {
+    path: "/account/organisations",
+    title: "Organisations",
+    lead: "The customers on this server. What is inside them stays theirs.",
+    icon: Building2Icon,
+    page: OrganisationsPage,
+    operator: true,
+  },
+];
+const PLACES = [...YOURS, ...EVERYONES, ...PLATFORM];
 
 export const isAccountPath = (path: string): boolean =>
   path === "/account" || path.startsWith("/account/");
 
 export function AccountScreen({ path }: { path: string }) {
-  const isAdmin = useSession().data?.role === "admin";
+  const session = useSession().data;
+  const isAdmin = session?.role === "admin";
   const place = PLACES.find((one) => one.path === path);
   const Page = place?.page;
   const menu = (places: Place[]) =>
@@ -108,6 +123,7 @@ export function AccountScreen({ path }: { path: string }) {
       groups={[
         { title: "You", places: menu(YOURS) },
         { title: "Workspace", places: menu(EVERYONES) },
+        ...(session?.operator ? [{ title: "Server", places: menu(PLATFORM) }] : []),
       ]}
       path={path}
       title={place?.title ?? "There is no such page"}
@@ -122,8 +138,11 @@ function UsersPage() {
   const refusal = useRefusal("admin", "Managing users");
   if (refusal) return <EmptyState title="For admins only">{refusal}</EmptyState>;
   return (
-    <div className="@container overflow-hidden rounded-lg border bg-card">
-      <UsersSection title="Everyone with an account" heading="h2" />
+    <div className="grid gap-4">
+      <div className="@container overflow-hidden rounded-lg border bg-card">
+        <UsersSection title="Everyone with an account" heading="h2" />
+      </div>
+      <InvitationsSection />
     </div>
   );
 }

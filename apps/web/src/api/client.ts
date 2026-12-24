@@ -6,6 +6,11 @@ import type {
   AuditPage,
   BacktestJob,
   Billing,
+  Role,
+  Offer,
+  NewLink,
+  Invitation,
+  Customer,
   BacktestRun,
   BacktestRunSummary,
   BacktestRules,
@@ -223,6 +228,26 @@ export interface HarnessApi {
   /** A ZIP file with what everyone shares, and the activity log. No one's private work is in it. */
   exportInstallation(): Promise<DownloadedFile>;
   /** The customer's plan and what is used of it. */
+  // Links that let one person in. The first four are for an admin.
+  listInvitations(options?: CallOptions): Promise<Invitation[]>;
+  invite(role: Role): Promise<NewLink>;
+  makePasswordLink(name: string): Promise<NewLink>;
+  withdrawInvitation(id: string): Promise<void>;
+  /** Nobody has to be signed in for these two. The secret is what stands after `#` in the link. */
+  lookAtLink(secret: string): Promise<Offer>;
+  acceptLink(answer: { secret: string; password: string; name?: string }): Promise<Offer>;
+
+  // For an operator of the server.
+  listOrganisations(
+    options?: CallOptions,
+  ): Promise<{ organisations: Customer[]; why_no_more: string | null }>;
+  addOrganisation(organisation: { slug: string; name: string }): Promise<Customer>;
+  changeOrganisation(
+    slug: string,
+    change: { name?: string; suspended?: boolean },
+  ): Promise<Customer>;
+  inviteAdmin(slug: string): Promise<NewLink>;
+
   getBilling(options?: CallOptions): Promise<Billing>;
   /** The answer still has the old plan while the billing provider has to confirm the change. */
   changePlan(plan: Plan["key"]): Promise<Billing>;

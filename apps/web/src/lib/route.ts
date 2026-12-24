@@ -34,7 +34,11 @@ export function navigate(to: string, { replace = false }: { replace?: boolean } 
 /** Screens that only show on the way in. Nobody goes back to one. */
 const ON_THE_WAY_IN = ["/sign-in", "/setup"];
 export const isOnTheWayIn = (path: string): boolean =>
-  ON_THE_WAY_IN.includes(path) || organisationIn(path) !== null;
+  ON_THE_WAY_IN.includes(path) || path === JOIN_PATH || organisationIn(path) !== null;
+
+/** Opened with an invitation link. Its secret stands after the `#`, which no browser sends. */
+export const JOIN_PATH = "/join";
+export const joinAddress = (secret: string): string => `${location.origin}${JOIN_PATH}#${secret}`;
 
 /** Each organisation signs in at an address of its own, `/o/<slug>`. */
 export const organisationIn = (path: string): string | null =>

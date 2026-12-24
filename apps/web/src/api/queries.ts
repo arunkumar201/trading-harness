@@ -57,6 +57,8 @@ export const keys = {
   limits: ["paper", "limits"],
   users: ["users"],
   permissions: ["permissions"],
+  invitations: ["invitations"],
+  organisations: ["organisations"],
   billing: ["billing"],
   me: ["me"],
   mySessions: ["me", "sessions"],
@@ -118,6 +120,25 @@ export const usePermissions = () => {
     queryKey: keys.permissions,
     queryFn: ({ signal }) => api.listPermissions({ signal }),
     staleTime: Infinity,
+  });
+};
+
+/** The links of the caller's organisation that still work. Only an admin may ask. */
+export const useInvitations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.invitations,
+    queryFn: ({ signal }) => api.listInvitations({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
+};
+
+/** The customers on this server. Only an operator may ask. */
+export const useOrganisations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.organisations,
+    queryFn: ({ signal }) => api.listOrganisations({ signal }),
   });
 };
 
