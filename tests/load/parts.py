@@ -295,7 +295,7 @@ def core() -> None:
         asyncio.run(fill_account(old))
     harness.paper.decide = timed_decide
     service.Core._handle = timed_handle  # type: ignore[method-assign]
-    service._provider = lambda kind: Stocks()  # type: ignore[assignment]
+    service.price_provider = lambda kind, folder: Stocks()
     sys.exit(asyncio.run(service.main()))
 
 
