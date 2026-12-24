@@ -37,7 +37,8 @@ async function openAt(search: string) {
   return result;
 }
 const params = () => Object.fromEntries(new URLSearchParams(window.location.search));
-const heads = () => screen.getAllByRole("columnheader").map((head) => head.textContent);
+const heads = () =>
+  screen.getAllByRole("columnheader", { hidden: true }).map((head) => head.textContent);
 const order = () =>
   [...document.querySelectorAll<HTMLElement>("[data-symbol]")].map((el) => el.dataset.symbol);
 
