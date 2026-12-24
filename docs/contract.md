@@ -43,7 +43,8 @@ class UnknownSymbol(ToolError)
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get_market_regime`, `run_backtest`,
 `replay_backtest`, `start_backtest`, `get_backtest`, `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
-`get_stock_forecast`, which reads the saved forecasts, and `get_paper_performance`, which reads the saved history.
+`get_stock_forecast`, which reads the saved forecasts (with real prices only those of a model in use; the others stand in `held_back`
+without figures), and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
 
 ## `apps/api` (FastAPI, port 8000)

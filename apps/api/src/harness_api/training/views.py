@@ -17,7 +17,7 @@ from harness_api.context import caller
 from harness_api.db import ModelRow
 from harness_api.forecasts import Models, Stage
 from harness_api.http import ApiError
-from harness_api.training.jobs import SPECS, STAGE, TRAIN
+from harness_api.training.jobs import SPECS, STAGE, TRAIN, WHO_ASKED
 from harness_api.training.settings import QLIB
 from harness_api.worker.queue import Job, JobQueue, JobStatus, NewJob
 
@@ -358,8 +358,13 @@ def _change(job: Job) -> StageChange:
 # --- changing ----------------------------------------------------------------------------------
 
 
-def _who() -> str:
-    return (caller().user or caller().kind)[:64]
+def _asked_by() -> dict[str, Any]:
+    """``by`` for the screen: the owner's own login has no name. ``caller`` for the activity log,
+    where the worker then writes who asked and not that the app did it."""
+    who = caller()
+    name = who.user or ("the owner" if who.kind == "session" else who.kind)
+    known = {field: getattr(who, field) for field in WHO_ASKED}
+    return {"by": name[:64], "caller": known}
 
 
 async def start(app: Services, asked: TrainRequest) -> Training:
@@ -378,7 +383,7 @@ async def start(app: Services, asked: TrainRequest) -> Training:
     if len(waiting) >= _MOST_WAITING:
         raise ApiError(409, "conflict", "Enough trainings are waiting. Cancel one, or wait.")
     key = f"{TRAIN}:{uuid.uuid4().hex}"
-    await queue.add(NewJob(key, TRAIN, {**asked.model_dump(), "by": _who()}))
+    await queue.add(NewJob(key, TRAIN, {**asked.model_dump(), **_asked_by()}))
     job = await queue.get(key)
     assert job is not None  # noqa: S101 - it was just added, and jobs are never deleted
     return training(job)
@@ -411,7 +416,7 @@ async def move(app: Services, model_id: str, asked: StageRequest) -> ModelDetail
         NewJob(
             f"{STAGE}:{uuid.uuid4().hex}",
             STAGE,
-            {"model": model_id, "stage": asked.stage, "reason": asked.reason, "by": _who()},
+            {"model": model_id, "stage": asked.stage, "reason": asked.reason, **_asked_by()},
         )
     )
     return await detail(app, model_id)

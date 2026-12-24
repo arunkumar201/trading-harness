@@ -197,9 +197,10 @@ class AnalysisService:
             )
             while True:
                 await listener.wake.wait()
-                if listener.closed:
+                if not listener.closed:
+                    await asyncio.sleep(self._interval)  # gather a burst into one message
+                if listener.closed:  # looked at last: the switch wakes nobody who sleeps here
                     return
-                await asyncio.sleep(self._interval)  # gather a burst into one message
                 listener.wake.clear()
                 changed, listener.changed = listener.changed, set()
                 new = self.engine.events(after=seen, limit=500)

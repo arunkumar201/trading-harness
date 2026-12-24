@@ -222,6 +222,7 @@ it("compares runs by what differs, with the number of tries beside the best", as
   });
   await user.click(await screen.findByRole("radio", { name: "Experiments" }));
   expect(await screen.findByText(/Best of 37 tried/)).toBeVisible();
+  expect(screen.getAllByText(/5 sessions ahead, \+3\.00% or -3\.00%/)).toHaveLength(2);
   for (const box of screen.getAllByRole("checkbox")) await user.click(box);
   const compared = await screen.findByRole("region", { name: "Runs side by side" });
   await waitFor(() => expect(compared).toHaveTextContent("Setting: Lightgbm, trees"));

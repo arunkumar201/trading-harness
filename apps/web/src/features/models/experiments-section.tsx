@@ -16,7 +16,7 @@ import {
   RUNS_PARAM,
   SORT_PARAM,
 } from "./url-params";
-import { FEATURES, score, share, STAGES } from "./words";
+import { FEATURES, score, share, specName, STAGES } from "./words";
 
 const SORTS = { newest: "Newest", score: "Smallest error", return: "Highest return" } as const;
 
@@ -121,7 +121,7 @@ export function ExperimentsSection() {
                 <th scope="row" className="static! font-normal whitespace-normal!">
                   {when} {run.is_sample && <SampleBadge label="Made-up prices" />}
                   <span className="block text-xs text-muted-foreground">
-                    {run.spec ?? "Unknown forecast"}, {FEATURES[run.features].toLowerCase()}
+                    {specName(run.spec)}, {FEATURES[run.features].toLowerCase()}
                     {isBest(run, runs) && `. Best of ${data.attempts[run.spec ?? ""] ?? 1} tried`}
                   </span>
                 </th>

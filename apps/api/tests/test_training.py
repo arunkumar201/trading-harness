@@ -26,7 +26,7 @@ from harness_market.session import EXTRA_HOLIDAYS, SPECIAL
 from harness_prediction import DEFAULT_SPECS, FileModelRegistry, ModelStatus, TrainSettings
 from harness_prediction.models import LightGbmSettings
 from harness_prediction.types import DataKind
-from job_support import ended
+from job_support import ended, until
 
 URL = "/api/v1/admin/models"
 SPEC = DEFAULT_SPECS[0].key
@@ -121,6 +121,11 @@ async def test_train_read_and_move_a_model(connect: Connect, tmp_path: Path) -> 
         )
         assert await queue.get(f"forecast:2026-12-18:{model['id']}") is not None
 
+        # The worker made the changes, but the log says who asked for them.
+        entries = (await client.get("/api/v1/audit")).json()["entries"]
+        actors = {e["action"]: e["actor"] for e in entries if e["action"].startswith("model.")}
+        assert actors == {"model.stage": "local", "model.added": "local"}
+
 
 async def test_the_worker_refuses_what_the_screen_would_too(
     connect: Connect, tmp_path: Path
@@ -159,6 +164,42 @@ async def test_the_copied_inputs_need_their_switch(client: Client) -> None:
     change = {"revision": 0, "enabled": True}
     assert (await client.patch("/api/v1/integrations/qlib", json=change)).status_code == 200
     assert (await post(client, "/trainings", body))["features"] == "core+alpha158"
+
+
+async def test_a_challenger_waits_and_stops_with_its_switch(
+    connect: Connect, tmp_path: Path
+) -> None:
+    on: set[str] = set()
+    slow = FAST.model_copy(update={"lightgbm": LightGbmSettings(trees=2000)})
+    async with (
+        connect() as client,
+        working(client, tmp_path, is_on=on.__contains__, made_up=slow) as queue,
+    ):
+        key, what = "train_model:x", {"spec": SPEC, "features": "core+alpha158", "by": "Asha"}
+        await queue.add(NewJob(key, "train_model", what))
+
+        async def waits() -> bool:
+            job = await queue.get(key)
+            return job is not None and "until the Qlib" in (job.error or "")
+
+        await until(waits)
+        job = await queue.get(key)
+        assert job is not None and (job.status, job.attempts) == (JobStatus.QUEUED, 0)
+
+        on.add("qlib")
+        await queue.add(NewJob("train_model:y", "train_model", what))
+
+        async def runs() -> bool:
+            job = await queue.get("train_model:y")
+            return job is not None and job.status is JobStatus.RUNNING
+
+        await until(runs)
+        on.clear()
+        job = await ended(queue, "train_model:y", seconds=30)
+        assert job.status is JobStatus.FAILED and job.error == (
+            "The Qlib Alpha158 inputs were turned off."
+        )
+        assert (await view(client))["models"] == []
 
 
 async def test_a_training_that_takes_too_long_says_so(connect: Connect, tmp_path: Path) -> None:

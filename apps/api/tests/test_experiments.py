@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,9 @@ class FakeMlflow(httpx.AsyncBaseTransport):
             raise httpx.ConnectError(f"no route to {ADDRESS}", request=request)
         if self.mode == "refuses":
             return httpx.Response(401, text="who are you")
+        if self.mode == "wrong name":  # as MLflow 3.19 says it
+            text = "Invalid Host header - possible DNS rebinding attack detected"
+            return httpx.Response(403, text=text)
         if self.mode == "odd":
             return httpx.Response(200, text="<html>something else</html>")
         self.signed_in += "authorization" in request.headers
@@ -132,10 +136,11 @@ async def test_it_needs_setup_until_the_server_has_answered_once() -> None:
     server = FakeMlflow()
     chosen = MlflowIntegration()
     connector = MlflowConnector(MlflowClient(ADDRESS, None, None, chosen, transport=server))
-    for mode in ("down", "refuses", "odd"):
+    for mode in ("down", "refuses", "odd", "wrong name"):
         server.mode = mode
         health, detail = await connector.status()
         assert health is Health.NOT_CONFIGURED and "inside" not in detail
+        assert ("--allowed-hosts" in detail) is (mode == "wrong name")
     server.mode = "up"
     assert (await connector.status())[0] is Health.OK
     server.mode = "down"
@@ -158,16 +163,68 @@ async def test_a_server_that_is_down_only_makes_the_job_wait(
     try:
         await queue.add(NewJob("mlflow_sync:now", "mlflow_sync"))
         assert (await ended(queue, "mlflow_sync:now")).progress == {"queued": 1}
-        key = f"mlflow_log:{card.model_id}"
+        (job,) = await queue.newest(["mlflow_log"], 5)
+        key = job.key
+        assert key.endswith(f":{card.model_id}") and len(key) <= 64
 
         async def waits() -> bool:
             job = await queue.get(key)
             return job is not None and job.status is JobStatus.QUEUED and job.error is not None
 
         await until(waits, seconds=90)
-        job = await queue.get(key)
-        assert job is not None and "127.0.0.1" not in (job.error or "") and job.attempts == 0
+        found = await queue.get(key)
+        assert found is not None
+        job = found
+        assert "127.0.0.1" not in (job.error or "") and job.attempts == 0
         assert (await models.get(card.model_id)) is not None
+    finally:
+        stop.set()
+        await task
+
+
+async def test_another_experiment_gets_the_models_from_before(
+    client: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[str] = []
+
+    class Here:  # in place of a process of its own with MLflow's client
+        def __init__(self, factory: Any) -> None: ...
+
+        async def run(self, seconds: float, work: Any, *what: Any) -> bool:
+            assert work is send
+            sent.append(what[1].experiment)
+            return True
+
+        def stop(self) -> None: ...
+
+    monkeypatch.setattr("harness_api.training.mlflow_jobs.Worker", Here)
+    services = client.services
+    queue = JobQueue(services.sessions)
+    models = Models(services.sessions, Audit("test"))
+    card, digest = _trained(tmp_path)
+    await models.add(card, digest, "Asha")
+    chosen = ["first"]
+    jobs = MlflowJobs(
+        queue,
+        models,
+        partial(make_provider),
+        tmp_path,
+        lambda: Server(ADDRESS, None, None, chosen[0]),
+    )
+    now = datetime(2026, 12, 24, 9, tzinfo=UTC)
+    stop = asyncio.Event()
+    task = asyncio.create_task(JobRunner(queue, jobs.functions(), poll_seconds=0.05).work(stop))
+    try:
+        for name in ("first", "second"):
+            chosen[0] = name
+            (sync,) = jobs.plan(now)
+            assert await queue.add(sync)  # a new name is not kept waiting for the next hour
+            assert (await ended(queue, sync.key)).progress == {"queued": 1}
+            job = (await queue.newest(["mlflow_log"], 1))[0]
+            assert (await ended(queue, job.key)).progress == {"new": True}
+        await queue.add(NewJob("late", "mlflow_log", {"model": card.model_id, "experiment": "old"}))
+        assert "skipped" in (await ended(queue, "late")).progress
+        assert sent == ["first", "second"]
     finally:
         stop.set()
         await task

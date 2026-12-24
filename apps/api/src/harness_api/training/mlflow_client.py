@@ -20,7 +20,7 @@ class MlflowDown(Exception):
 
 
 class MlflowRefused(MlflowDown):
-    """It answers, but not with this name and password."""
+    """It answers, but refuses us: a wrong login, or an address that it doesn't know as its own."""
 
 
 class _Info(BaseModel):
@@ -117,6 +117,11 @@ class MlflowClient:
             reply = await self._http.request(method, path, **what)
         except httpx.HTTPError as error:
             raise MlflowDown("The MLflow server doesn't answer.") from error
+        if reply.status_code == 403 and "Invalid Host header" in reply.text:
+            raise MlflowRefused(
+                "MLflow doesn't take calls under the name in its address. Start it with "
+                "--allowed-hosts and that name and port."
+            )
         if reply.status_code in (401, 403):
             raise MlflowRefused("MLflow refused the user name and password in .env.")
         try:
