@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 
 import { useAccount } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
+import type { AccountSnapshot } from "@/api/types";
 import { CloseNote, LiveChangePct, LivePrice, PriceMarks } from "@/components/live-price";
 import { ErrorState, LoadingState } from "@/components/panel-states";
-import { SampleBadge } from "@/components/sample-badge";
-import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { useWatchSymbols } from "@/live/hooks";
 import { useIntents, usePreferences } from "@/workspace/preferences";
@@ -14,7 +13,7 @@ import { asSentence } from "../account/stop-bar";
 import type { TicketSeed } from "./draft";
 import { ResultNote } from "./result-note";
 import { TicketForm } from "./ticket-form";
-import { usePlacement } from "./use-placement";
+import { usePlacement, type Outcome } from "./use-placement";
 
 /** One filling-in of the form. A new symbol or a request from another panel starts a new one. */
 interface Session {
@@ -45,23 +44,24 @@ function useTicketSession(): Session {
   return session;
 }
 
+/** The order can fill or be cancelled while its message is still open, so tell its newest state. */
+function asItIsNow(outcome: Outcome, account: AccountSnapshot | undefined): Outcome {
+  if (outcome.kind !== "answered") return outcome;
+  const order = account?.orders.find(({ id }) => id === outcome.order.id);
+  return order ? { ...outcome, order } : outcome;
+}
+
 export function OrderTicketPanel() {
   const session = useTicketSession();
   const account = useAccount();
   const placement = usePlacement();
   const refusal = useRefusal("trader", "Placing orders");
-  const mayNotAllow = useRefusal("admin", "Allowing trading again");
   useWatchSymbols([session.symbol]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex flex-col gap-1 border-b px-3 py-2">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">Paper order</p>
-          <CloseNote symbol={session.symbol} className="ml-auto" />
-          <SamplePricesBadge className="lg:hidden" />
-          <SampleBadge label="Paper money" className="lg:hidden" />
-        </div>
+      {/* The account strip over every view marks the money and the prices. */}
+      <header className="border-b px-3 py-1.5">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h2 className="min-w-0 text-base font-semibold">
             <SymbolName symbol={session.symbol} />
@@ -69,29 +69,35 @@ export function OrderTicketPanel() {
           <LivePrice symbol={session.symbol} className="ml-auto text-base font-semibold" />
           <LiveChangePct symbol={session.symbol} />
           <PriceMarks symbol={session.symbol} className="w-full justify-end" />
+          <CloseNote symbol={session.symbol} className="w-full text-right text-2xs" />
         </div>
       </header>
       {account.data && account.data.trading_state !== "ACTIVE" && (
-        <div role="status" className="border-b px-3 py-2">
-          <p className="font-medium text-destructive">
+        // The bar over every view has the way back. Here it only says why the form is off.
+        <p
+          role="status"
+          title={account.data.trading_state_reason ?? undefined}
+          className="truncate border-b px-3 py-1.5 text-xs text-muted-foreground"
+        >
+          <strong className="font-medium text-destructive">
             {account.data.trading_state === "HALTED"
               ? "Trading is stopped"
               : "Only sells go through"}
-          </p>
-          <p className="text-muted-foreground">
-            {asSentence(account.data.trading_state_reason ?? "New paper orders are blocked")}{" "}
-            {mayNotAllow
-              ? "An admin can allow it again."
-              : 'Use "Allow trading again" in the top bar to go on.'}
-          </p>
-        </div>
+          </strong>{" "}
+          {asSentence(account.data.trading_state_reason ?? "New paper orders are blocked")}
+        </p>
       )}
       {refusal && (
-        <p role="note" className="border-b px-3 py-2 text-muted-foreground">
+        <p role="note" className="border-b px-3 py-1.5 text-xs text-muted-foreground">
           {refusal}
         </p>
       )}
-      {placement.outcome && <ResultNote outcome={placement.outcome} onClose={placement.clear} />}
+      {placement.outcome && (
+        <ResultNote
+          outcome={asItIsNow(placement.outcome, account.data)}
+          onClose={placement.clear}
+        />
+      )}
       {account.data ? (
         <TicketForm
           key={session.id}

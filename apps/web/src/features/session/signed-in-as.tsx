@@ -25,7 +25,14 @@ import { cn } from "@/lib/utils";
 import { useSignOut } from "./use-sign-out";
 
 /** Who is signed in, and the way to their account. The role decides which buttons work. */
-export function SignedInAs({ className }: { className?: string }) {
+export function SignedInAs({
+  compact = false,
+  className,
+}: {
+  /** On a phone it shows the letter alone, where the bar has no room for more. */
+  compact?: boolean;
+  className?: string;
+}) {
   const session = useSession().data;
   const signOut = useSignOut();
   // The sample has a role, so that its buttons work, and nobody who could sign in.
@@ -54,11 +61,14 @@ export function SignedInAs({ className }: { className?: string }) {
           >
             {(who ?? role).slice(0, 1)}
           </span>
-          <span className="truncate">
+          <span className={cn("truncate", compact && "max-sm:sr-only")}>
             <span className="sr-only">Signed in as </span>
             {who ? `${who}, ${role}` : role}
           </span>
-          <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
+          <ChevronDownIcon
+            aria-hidden
+            className={cn("size-3.5 shrink-0", compact && "max-sm:hidden")}
+          />
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-60">

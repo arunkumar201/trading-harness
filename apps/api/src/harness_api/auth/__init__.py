@@ -210,7 +210,11 @@ class Logins:
                 return await self.open_session(session, user, device, old_id)
         await self.note_refusal("session.code_refused", device.client, user, last)
         raise ApiError(
-            401, "wrong_code", "That code isn't right. Wait for the next one and try again."
+            401,
+            "wrong_code",
+            "That code isn't right. Wait for the next one and try again."
+            if two_step.is_app_code(code)
+            else "That recovery code isn't right, or it was used already. Try another one.",
         )
 
     async def use_code(self, session: AsyncSession, user: UserRow, code: str) -> bool:

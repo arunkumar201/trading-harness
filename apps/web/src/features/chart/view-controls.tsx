@@ -1,6 +1,7 @@
 import {
   ChartCandlestickIcon,
   ChartLineIcon,
+  ChartNoAxesCombinedIcon,
   ChevronDownIcon,
   RotateCcwIcon,
   type LucideIcon,
@@ -78,7 +79,8 @@ function IndicatorMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" className="h-7 gap-1 px-1.5 text-xs has-[>svg]:px-1.5">
-          Indicators
+          <span className="@max-md:sr-only">Indicators</span>
+          <ChartNoAxesCombinedIcon aria-hidden className="size-4 @md:hidden" />
           <ChevronDownIcon aria-hidden className="size-3" />
         </Button>
       </DropdownMenuTrigger>

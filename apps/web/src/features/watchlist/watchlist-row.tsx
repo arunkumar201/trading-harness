@@ -45,7 +45,7 @@ export const WatchlistRow = memo(function WatchlistRow({
         onClick={() => onSelect(symbol)}
         onFocus={() => onFocus(symbol)}
         onKeyDown={(event) => onKeyDown(event, symbol)}
-        className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1 pr-1 pl-3 text-left outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring compact:min-h-(--row) compact:grid-cols-[minmax(0,1fr)_auto_3.75rem] compact:py-0 compact:text-xs"
+        className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1 pr-1 pl-3 text-left outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring compact:min-h-(--row) compact:grid-cols-[minmax(0,1fr)_auto_3.25rem] compact:py-0 compact:text-xs"
       >
         <SymbolName symbol={symbol} className="font-semibold" />
         <LivePrice symbol={symbol} className="text-right" />

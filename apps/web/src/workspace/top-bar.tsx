@@ -52,7 +52,7 @@ export function TopBar() {
         <span className="sr-only xl:not-sr-only">Assistant</span>
       </Button>
       <StatusMenu />
-      <SignedInAs className="hidden max-w-40 truncate whitespace-nowrap sm:block" />
+      <SignedInAs compact className="max-w-40 truncate whitespace-nowrap" />
       <div className="ml-auto min-w-0">
         <TradingControls />
       </div>

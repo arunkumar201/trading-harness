@@ -41,7 +41,14 @@ export function OnlySells() {
       isPending={isPending}
       send={() => mutateAsync({ state: "REDUCING", reason: REASON })}
     >
-      <Button size="xs" variant="outline" disabled={refusal !== null} title={refusal ?? undefined}>
+      <Button
+        size="xs"
+        variant="outline"
+        // Solid, because it also stands on the coloured bar.
+        className="bg-card dark:bg-card"
+        disabled={refusal !== null}
+        title={refusal ?? undefined}
+      >
         Allow only sells
       </Button>
     </ConfirmChange>

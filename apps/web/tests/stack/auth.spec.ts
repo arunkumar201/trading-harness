@@ -354,8 +354,6 @@ for (const theme of ["light", "dark"] as const) {
       await page.getByLabel("Password again").fill(OWN);
       await page.getByRole("button", { name: "Make the account" }).click();
       await expect(page.getByRole("button", { name: "Stop trading" })).toBeVisible();
-      // The menu is in the top bar, or on a phone under the state of the prices.
-      if (width < 640) await page.getByRole("button", { name: /^Prices/ }).click();
       await page.getByRole("button", { name: /Signed in as asha/ }).click();
       await expect(page.getByRole("menuitem", { name: "Users" })).toBeVisible();
       await page.getByRole("menuitem", { name: "Password and sign-in" }).click();

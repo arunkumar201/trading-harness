@@ -59,7 +59,7 @@ export function AllowTrading({
           <span className={state === "HALTED" ? "hidden xl:inline" : "hidden min-[1840px]:inline"}>
             Allow trading again
           </span>
-          <span className={state === "HALTED" ? "xl:hidden" : "max-xl:hidden min-[1840px]:hidden"}>
+          <span className={state === "HALTED" ? "xl:hidden" : "max-lg:hidden min-[1840px]:hidden"}>
             Allow
           </span>
         </Button>
