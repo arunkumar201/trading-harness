@@ -14,9 +14,10 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
 
-from sqlalchemy import and_, case, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from harness_api.db import JobRow, Sessions
 from harness_api.tenancy import across, current_organisation
@@ -208,14 +209,28 @@ class JobQueue:
         lapsed = and_(JobRow.status == JobStatus.RUNNING, JobRow.lease_until <= now)
         used_up = JobRow.attempts >= self.max_attempts
         waiting = and_(JobRow.status == JobStatus.QUEUED, JobRow.run_after <= now)
+        others = aliased(JobRow)
+        running = (
+            select(func.count())
+            .select_from(others)
+            .where(
+                others.organisation_id == JobRow.organisation_id,
+                others.status == JobStatus.RUNNING,
+                others.lease_until > now,
+            )
+            .correlate(JobRow)
+            .scalar_subquery()
+        )
         # PostgreSQL locks the row it picks and skips rows that other workers are taking. SQLite
         # leaves the FOR UPDATE out, because there one writer works at a time.
         oldest = (
             select(JobRow.id)
             .where(mine, or_(waiting, lapsed))
-            .order_by(JobRow.run_after, JobRow.id)
+            # Whoever has the least running goes first, so one customer's queue can't hold up
+            # another's. The platform's own work counts as nobody's and never waits for them.
+            .order_by(running, JobRow.run_after, JobRow.id)
             .limit(1)
-            .with_for_update(skip_locked=True)
+            .with_for_update(skip_locked=True, of=JobRow)
             .scalar_subquery()
         )
         async with self._session() as session:

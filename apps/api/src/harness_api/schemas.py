@@ -19,6 +19,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -670,6 +671,104 @@ class NewUserRequest(_Body):
     temporary: bool = Field(
         default=True, description="They must choose a password of their own at the first sign-in."
     )
+
+
+class InviteRequest(_Body):
+    role: Role
+
+
+Secret = Annotated[SecretStr, Field(min_length=20, max_length=100)]
+
+
+class LinkRequest(_Body):
+    secret: Secret = Field(description="What stands after `#` in the link.")
+
+
+class JoinRequest(LinkRequest):
+    name: UserName | None = Field(default=None, description="Not for a new password.")
+    password: NewPassword
+
+
+class NewLink(BaseModel):
+    """Shown once. The app keeps only a hash of `secret`."""
+
+    id: str
+    secret: str = Field(description="The web app puts it after `#` in `/join`.")
+    expires_at: datetime
+
+
+class InvitationView(BaseModel):
+    id: str
+    role: Role | None = Field(description="Of the new person. Null for a new password.")
+    user: str | None = Field(description="Whose new password it is for. Null for a new person.")
+    created_at: datetime
+    expires_at: datetime
+
+
+class InvitationList(BaseModel):
+    invitations: list[InvitationView]
+
+
+class OfferView(BaseModel):
+    """What a link is for."""
+
+    organisation: OrganisationView
+    role: Role | None
+    user: str | None
+
+
+Slug = Annotated[
+    str,
+    BeforeValidator(_user_name),
+    Field(pattern=r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", min_length=2, max_length=32),
+]
+OrganisationName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
+
+
+class NewCustomerRequest(_Body):
+    slug: Slug = Field(description="The end of its sign-in address. It can't change later.")
+    name: OrganisationName
+
+
+class CustomerChangeRequest(_Body):
+    name: OrganisationName | None = None
+    suspended: bool | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.name is None and self.suspended is None:
+            raise ValueError("give a name or suspended")
+        return self
+
+
+class CustomerView(BaseModel):
+    slug: str
+    name: str
+    created_at: datetime
+    suspended: bool
+    people: int | None = Field(description="How many have an account. Null after a change.")
+
+
+class CustomerList(BaseModel):
+    organisations: list[CustomerView]
+    why_no_more: str | None = Field(description="Why another one can't be added, if it can't.")
+
+
+class PlatformEntry(BaseModel):
+    seq: int
+    at: datetime
+    actor: str
+    action: str
+    organisation: str | None
+
+
+class PlatformActivity(BaseModel):
+    """Newest first. ``next`` is the ``before`` of the following page, or null at the end."""
+
+    entries: list[PlatformEntry]
+    next: int | None
 
 
 class UserChangeRequest(_Body):

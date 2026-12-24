@@ -244,14 +244,30 @@ class SqlRunStore:
     async def _claim(self, owner: str, lease: timedelta, max_attempts: int) -> RunRecord | None:
         async with self._write_first() as connection:
             now = self._clock()
+            others = runs.alias()
+            running = (
+                select(func.count())
+                .select_from(others)
+                .where(
+                    others.c.organisation_id == runs.c.organisation_id,
+                    others.c.status == "running",
+                    others.c.lease_until > now,
+                )
+                .correlate(runs)
+                .scalar_subquery()
+            )
             # PostgreSQL locks the row it picks and skips rows other claimers hold.
             # SQLite leaves the FOR UPDATE out: there this is the only writer.
             oldest = (
                 select(runs)
-                .where(_is_active, or_(runs.c.status == "queued", runs.c.lease_until <= now))
-                .order_by(runs.c.created_at, runs.c.id)
+                .where(
+                    runs.c.status.in_(("queued", "running")),
+                    or_(runs.c.status == "queued", runs.c.lease_until <= now),
+                )
+                # Whoever has the least running goes first, so that nobody holds up the others.
+                .order_by(running, runs.c.created_at, runs.c.id)
                 .limit(1)
-                .with_for_update(skip_locked=True)
+                .with_for_update(skip_locked=True, of=runs)
             )
             while row := (await connection.execute(oldest)).mappings().first():
                 values: dict[str, Any]

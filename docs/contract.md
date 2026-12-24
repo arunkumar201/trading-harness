@@ -439,6 +439,19 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `DELETE /api/v1/users/{name}` | | 204, and they are signed out |
 | `DELETE /api/v1/users/{name}/sessions` | | 204: signed out everywhere |
 | `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, and signed out |
+| `GET /api/v1/invitations` | | `{"invitations":[{"id","role":Role\|null,"user":str\|null,"created_at","expires_at"}]}`: the links that still work. `user` is set on one for a new password |
+| `POST /api/v1/invitations` | `{"role":Role}` | 201 `{"id","secret","expires_at"}`: a link for one new person. The secret is shown this once |
+| `DELETE /api/v1/invitations/{id}` | | 204: the link stops working |
+| `POST /api/v1/users/{name}/link` | | 201 as above: a link with which they choose a new password. An earlier one stops working |
+| `POST /api/v1/join/look` | `{"secret"}` | `Offer = {"organisation":{"slug","name"},"role":Role\|null,"user":str\|null}`; 404 when the link doesn't work any more. No sign-in needed |
+| `POST /api/v1/join` | `{"secret","name"?,"password"}` | `Offer`. Makes the account, or sets the new password of `user`. Then sign in. 409 when the name is taken, and the link still works |
+| `GET /api/v1/platform/organisations` | | operator: `{"organisations":[Customer],"why_no_more":str\|null}` |
+| `POST /api/v1/platform/organisations` | `{"slug","name"}` | operator: 201 `Customer`; 409 when there may be no more, with the reason, or the slug is taken |
+| `PATCH /api/v1/platform/organisations/{slug}` | `{"name"?,"suspended"?}` | operator: `Customer`. A suspended one can't sign in or trade, and nothing of it is deleted |
+| `POST /api/v1/platform/organisations/{slug}/invitation` | | operator: 201, a link for an admin of it |
+| `GET /api/v1/platform/activity?before=` | | operator: `{"entries":[{"seq","at","actor","action","organisation"}],"next"}`: what was done to the organisations as such |
+
+`Customer = {"slug","name","created_at","suspended":bool,"people":int|null}`.
 
 `SessionView = {"required","authenticated","role":Role|null,"name":str|null,"organisation":{"slug","name"}|null,"operator":bool,"next","setup",
 "seconds_left","idle_seconds_left"}`:
@@ -480,6 +493,15 @@ Organisations keep customers apart on one installation. Every installation start
 - The browser keeps alerts, drawings and settings under `<key>@<organisation>/<name>`, so the next person at a computer doesn't get them.
 - Background work (a backtest, a research run) runs as the organisation that asked for it. How many may wait counts within it.
 - On PostgreSQL row security refuses another organisation's rows as well. The app must not sign in as a superuser, which skips it.
+- The web app builds the link as `/join#<secret>`. A browser sends nothing after the `#`, and the app keeps only a hash. A link works
+  once and for 72 hours, and wrong secrets count as sign-in tries.
+- An operator is whoever signs in with `HARNESS_PASSWORD`, this machine without a login, and a user of the first organisation that
+  `python -m harness_api.auth make-operator` named, who must use an authenticator app. Being an admin is not enough, and other
+  organisations have none. An operator learns how many people an organisation has, and nothing else about it.
+- A second organisation is refused with 409 unless `MORE_ORGANISATIONS=true`, the database is PostgreSQL, the app's own login there
+  is no superuser and every customer's table has row security. With several, the app doesn't start when one of the last three fails.
+- Chat messages and backtests a minute are counted for each person. The next backtest or research run is that of the organisation with
+  the fewest running.
 - In code: every table is a `Tenant` or in `SHARED` (`harness_api/tenancy.py`), which adds the filter to every query.
 
 Passwords and codes:

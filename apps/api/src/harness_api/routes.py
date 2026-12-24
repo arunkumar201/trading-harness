@@ -35,7 +35,7 @@ from harness_api.auth.roles import (
 )
 from harness_api.auth.streams import while_allowed
 from harness_api.billing import Meter
-from harness_api.context import Caller, Role
+from harness_api.context import FIRST_ORGANISATION, Caller, Role
 from harness_api.data_status import daily_status
 from harness_api.db import is_database_down, is_up
 from harness_api.errors import describe
@@ -212,11 +212,12 @@ async def save_watchlist(app: App, request: Request, body: schemas.WatchlistRequ
 
 @api.get("/services", response_model=schemas.ServicesView, tags=["services"], dependencies=[VIEWER])
 async def services(app: App, who: Who) -> Response:
-    is_admin = who.role is Role.ADMIN
+    # These are settings of the server, which a later customer can't reach.
+    shows_setup = who.role is Role.ADMIN and who.organisation_id == FIRST_ORGANISATION
     return json_response(
         {
             "services": [
-                {**s.model_dump(), "setup": setup_hint(s.name) if is_admin else None}
+                {**s.model_dump(), "setup": setup_hint(s.name) if shows_setup else None}
                 for s in await app.registry.statuses()
             ],
             "chat": {

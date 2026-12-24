@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import signal
 from collections.abc import Coroutine, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -34,6 +35,7 @@ from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alert
 from harness_api.audit import Audit
 from harness_api.auth import Logins
 from harness_api.auth.account import OwnAccount
+from harness_api.auth.invitations import Invitations
 from harness_api.backtest_runs import BacktestRuns, backtest_tools
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
 from harness_api.billing import Billing, Meter, SampleBilling
@@ -58,7 +60,7 @@ from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
-from harness_api.organisations import Organisations
+from harness_api.organisations import NotKeptApart, Organisations
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
 from harness_api.preferences import LayoutStore, WatchlistStore
 from harness_api.quotes import LivePrices
@@ -98,6 +100,8 @@ class Services:
     audit: Audit
     logins: Logins
     account: OwnAccount
+    organisations: Organisations
+    invitations: Invitations
     billing: Billing
     limits: RateLimits
     relay: OutboxRelay | None
@@ -198,6 +202,7 @@ async def build_services(
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
+    organisations = Organisations(sessions, audit, allow_more=settings.more_organisations)
     billing = Billing(
         sessions,
         audit,
@@ -310,7 +315,7 @@ async def build_services(
         alerts = AlertsByOrganisation(
             await asyncio.to_thread(alerts_of, FIRST_ORGANISATION),
             alerts_of,
-            Organisations(sessions).active,
+            organisations.active,
         )
         registry.register(MeteredAlerts(alerts, billing))
         billing.active_alerts = alerts.active
@@ -369,6 +374,8 @@ async def build_services(
         audit=audit,
         logins=logins,
         account=OwnAccount(sessions, audit, logins),
+        organisations=organisations,
+        invitations=Invitations(sessions, audit, logins),
         billing=billing,
         limits=limits,
         relay=relay,
@@ -417,6 +424,7 @@ async def _start(services: Services, trading: bool) -> None:
         set_caller(Caller())  # the app itself, whoever ran in this task before
         if services.settings.auto_migrate:
             await migrate(services.engine)
+        await services.organisations.check()
         if not trading:
             return
         await services.paper.recover()
@@ -431,6 +439,10 @@ async def _start(services: Services, trading: bool) -> None:
             except SQLAlchemyError as error:
                 if not is_database_down(error):
                     log.exception("start_failed")
+            except NotKeptApart:
+                log.exception("organisations_not_kept_apart")
+                signal.raise_signal(signal.SIGTERM)  # better down than open
+                return
             except Exception:
                 log.exception("start_failed")
             else:

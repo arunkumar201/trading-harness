@@ -93,7 +93,9 @@ class Caller:
 
     @property
     def rate_key(self) -> str:
-        return f"{self.kind}:{self.client}"
+        """Colleagues behind one address each have their own, and so does each organisation."""
+        who = self.user_id or f"{self.kind}:{self.client}"
+        return f"{self.organisation_id}:{who}"
 
 
 _SYSTEM = Caller()

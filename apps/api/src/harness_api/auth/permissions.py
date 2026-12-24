@@ -147,6 +147,25 @@ PERMISSIONS: tuple[Permission, ...] = (
         recent_login=True,
     ),
     Permission(
+        "users.invite",
+        "Administration",
+        "Make and withdraw links to join, or to choose a new password",
+        _A,
+        (
+            "POST /invitations",
+            "DELETE /invitations/{invitation_id}",
+            "POST /users/{name}/link",
+        ),
+        recent_login=True,
+    ),
+    Permission(
+        "invitations.read",
+        "Administration",
+        "See which links still work",
+        _A,
+        ("GET /invitations",),
+    ),
+    Permission(
         "billing.read",
         "Administration",
         "See the plan and what is used of it",

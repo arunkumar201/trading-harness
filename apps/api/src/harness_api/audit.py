@@ -274,7 +274,7 @@ def _is_kind(kind: Kind) -> ColumnElement[bool]:
         "orders": starts("order", "draft"),
         "safety": starts("trading", "limits"),
         "people": or_(
-            starts("user", "session"),
+            starts("user", "session", "invitation"),
             AuditRow.action.in_((*_ABOUT_ONESELF, "account.refused", "account.sign_out")),
         ),
     }

@@ -299,6 +299,25 @@ class UserRow(Tenant, Base):
     """Runs the platform. Only someone in the first organisation can be one."""
 
 
+class InvitationRow(Tenant, Base):
+    """A link that lets one person in, see ``harness_api.auth.invitations``."""
+
+    __tablename__ = "invitations"
+    __table_args__ = (
+        CheckConstraint("(role IS NULL) <> (user_id IS NULL)", name="ck_invitations_for"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    secret_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[str | None] = mapped_column(String(16))  # of the new person
+    user_id: Mapped[str | None] = mapped_column(String(32))  # or who gets a new password
+    made_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    used_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
 class RecoveryCodeRow(Base):
     """One of the codes that stand in for a lost phone. Only its hash is kept, and it works once."""
 

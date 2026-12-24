@@ -58,6 +58,8 @@ COOKIE = "harness_session"
 STEP_COOKIE = "harness_login_step"
 SESSION_PATH = "/api/v1/session"
 CODE_PATH = f"{SESSION_PATH}/code"
+LINK_PATHS = ("/api/v1/join/look", "/api/v1/join")
+"""For whoever has an invitation link, and no account yet."""
 STEP_MINUTES = 5
 """How long the second step may take after the password."""
 IDLE_HEADER = "x-user-idle"
@@ -517,7 +519,7 @@ class Logins:
                 organisation=organisation.name,
                 slug=organisation.slug,
                 # The password from the settings is the way in when nobody else can manage things.
-                operator=user.operator if user else True,
+                operator=organisation.id == FIRST_ORGANISATION and (user is None or user.operator),
                 step=self._step_of(user) if user else None,
             )
 
@@ -676,7 +678,7 @@ class Access:
         reading = not socket and scope["method"] in SAFE_METHODS
         if not reading:
             self._check_origin(scope, headers, needed=socket or cookie is not None)
-        if route_path(scope) in (SESSION_PATH, CODE_PATH):
+        if route_path(scope) in (SESSION_PATH, CODE_PATH, *LINK_PATHS):
             return Caller("anonymous", client)
         # Screens ask for news all the time. Only a person at the screen puts off the idle end.
         touch = IDLE_HEADER not in headers

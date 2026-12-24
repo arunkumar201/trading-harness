@@ -453,6 +453,7 @@ async def serve(
         if settings.auto_migrate:
             await migrate(engine)
         sessions = create_sessions(engine)
+        await Organisations(sessions).check()
         relay = None
         if settings.redis_url is not None:
             relay = OutboxRelay(sessions, RedisBus.from_url(settings.redis_url.get_secret_value()))

@@ -114,9 +114,18 @@ class Users:
             return {str(user): count for user, count in (await session.execute(query)).all()}
 
     async def add(
-        self, name: str, role: Role, password: str, *, temporary: bool = False
+        self,
+        name: str,
+        role: Role,
+        password: str,
+        *,
+        temporary: bool = False,
+        by_link: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> UserRow:
-        """``temporary``: someone else chose the password, so the user must change it first."""
+        """``temporary``: someone else chose the password, so the user must change it first.
+
+        ``by_link`` uses up the invitation, in the transaction that makes the account.
+        """
         now = datetime.now(UTC)
         user = UserRow(
             id=uuid.uuid4().hex,
@@ -131,6 +140,8 @@ class Users:
         )
         try:
             async with self._sessions.begin() as session:
+                if by_link is not None:
+                    await by_link(session)
                 after = _shown(user) | ({"temporary_password": True} if temporary else {})
                 await self._audit.add(session, "user.add", target=name, after=after)
                 values = {c.name: getattr(user, c.name) for c in UserRow.__table__.columns}
@@ -151,6 +162,7 @@ class Users:
         password: str | None = None,
         temporary: bool = False,
         disabled: bool | None = None,
+        by_link: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> UserRow:
         """A new role counts from the next request.
 
@@ -158,7 +170,9 @@ class Users:
         """
         new_hash = await self.new_hash(name, password) if password is not None else None
         async with self._sessions.begin() as session:
-            before = await self._must_get(session, name)
+            if by_link is not None:
+                await by_link(session)
+            before = await self._must_get(session, name, by_link=by_link is not None)
             shown = _shown(before)
             after: dict[str, Any] = dict(shown)
             values: dict[str, Any] = {}
@@ -246,7 +260,32 @@ class Users:
         )
         return now == user.password_hash
 
-    async def _must_get(self, session: AsyncSession, name: str) -> UserRow:
+    async def may_change(self, name: str) -> UserRow:
+        """The user, when the caller may change them."""
+        async with self._sessions() as session:
+            return await self._must_get(session, name)
+
+    async def name_of(self, user_id: str) -> str | None:
+        async with self._sessions() as session:
+            found: str | None = await session.scalar(
+                select(UserRow.name).where(UserRow.id == user_id)
+            )
+        return found
+
+    async def set_operator(self, name: str, operator: bool) -> UserRow:
+        """Only from the command line. Someone in the first organisation, who then needs two-step
+        sign-in."""
+        async with self._sessions.begin() as session:
+            user = await self._must_get(session, name)
+            await self._audit.add(session, "user.operator", target=name, after={"on": operator})
+            await session.execute(
+                update(UserRow).where(UserRow.id == user.id).values(operator=operator)
+            )
+        return await self._changed(name)
+
+    async def _must_get(
+        self, session: AsyncSession, name: str, *, by_link: bool = False
+    ) -> UserRow:
         """The user, held until commit so that nobody else changes the same one meanwhile."""
         user: UserRow | None = await session.scalar(
             select(UserRow).where(UserRow.name == name).with_for_update()
@@ -254,7 +293,7 @@ class Users:
         if user is None:
             raise _unknown()
         who = caller()
-        if user.operator and not who.operator and who.kind != "system":
+        if user.operator and not (who.operator or by_link or who.kind == "system"):
             raise ApiError(403, "forbidden", "Only an operator can change an operator's account.")
         return user
 

@@ -1,10 +1,15 @@
-"""For whoever runs the server. Both ask for a name and a password.
+"""For whoever runs the server. The first two ask for a name and a password.
 
     python -m harness_api.auth create-admin
     python -m harness_api.auth reset
+    python -m harness_api.auth make-operator
+    python -m harness_api.auth end-operator
 
 ``reset`` is for someone who can't get in and has no admin to ask. It turns the account on, takes
 its two-step sign-in off and sets a temporary password.
+
+An operator manages the organisations on this server, and must use an authenticator app. It gives
+no access to what is in them. These two ask for the name alone, of someone in the first one.
 """
 
 from __future__ import annotations
@@ -53,11 +58,28 @@ async def reset(settings: Settings, name: str, password: str) -> str:
         return (await users.reset_two_step(asked.name)).name
 
 
+_OPERATOR = {"make-operator": True, "end-operator": False}
+
+
+async def set_operator(settings: Settings, name: str, operator: bool) -> str:
+    async with _users(settings) as users:
+        done = (await users.set_operator(name.strip().lower(), operator)).name
+    return f"{done} is an operator now." if operator else f"{done} is no operator any more."
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m harness_api.auth")
-    parser.add_argument("command", choices=["create-admin", "reset"])
-    making = parser.parse_args().command == "create-admin"
+    parser.add_argument("command", choices=["create-admin", "reset", *_OPERATOR])
+    command = parser.parse_args().command
+    making = command == "create-admin"
     name = input("Name: ")
+    if command in _OPERATOR:
+        try:
+            print(asyncio.run(set_operator(Settings(), name, _OPERATOR[command])))
+        except ApiError as error:
+            print(error.message)
+            return 1
+        return 0
     # Typed and not an argument, so it is in no shell history and no process list.
     password = getpass.getpass("Password, 12 characters or more: ")
     if getpass.getpass("The same password again: ") != password:

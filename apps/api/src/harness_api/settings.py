@@ -73,6 +73,8 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3100",
     ]
     web_dist_dir: Path | None = None
+    # Whether an operator may add organisations. Not before an outside test of their isolation.
+    more_organisations: bool = False
     code_version: str = Field(default="dev", max_length=64)
     chat_per_minute: int = Field(default=20, ge=1)
     backtests_per_minute: int = Field(default=10, ge=1)
