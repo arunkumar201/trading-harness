@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 import structlog
-from harness.brokers import practice_brokers
+from harness.brokers import all_brokers
 from harness.connectors import MarketConnector
 from harness.market import (
     BhavcopyProvider,
@@ -371,7 +371,7 @@ async def build_services(
     brokers = BrokerConnections(
         sessions,
         audit,
-        practice_brokers(provider, overrides.clock),
+        all_brokers(provider, overrides.clock),
         settings.broker_tokens_secret,
         clock=overrides.clock,
     )
