@@ -79,7 +79,8 @@ class Refused(Exception):
 
 def customer_tables() -> list[Table]:
     """Every table with a customer's rows, parents before children."""
-    ours = {m.class_.__tablename__ for m in Base.registry.mappers if issubclass(m.class_, Tenant)}
+    mappers = [m for m in Base.registry.mappers if issubclass(m.class_, Tenant)]
+    ours = {m.class_.__tablename__ for m in mappers}
     found = [table for table in Base.metadata.sorted_tables if table.name in ours]
     return found + [t for t in research_metadata.sorted_tables if t.name in ELSEWHERE]
 
@@ -194,7 +195,7 @@ class CustomerFile:
         with acting_as(Caller(organisation_id=row.id)):
             async with self._sessions.begin() as session:
                 await _allow_changes(session, True)
-                codes = RecoveryCodeRow.__table__
+                codes: Any = RecoveryCodeRow.__table__
                 people = select(UserRow.id).where(UserRow.organisation_id == row.id)
                 await session.execute(delete(codes).where(codes.c.user_id.in_(people)))
                 for table in reversed(customer_tables()):

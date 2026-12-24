@@ -108,20 +108,23 @@ class StatusView(BaseModel):
     data: list[DataFreshness]
 
 
+GuideKey = Literal[
+    "admin",
+    "admins_two_step",
+    "people",
+    "limits",
+    "prices",
+    "model",
+    "two_step",
+    "watchlist",
+    "question",
+    "backtest",
+    "order",
+]
+
+
 class GuideStep(BaseModel):
-    key: Literal[
-        "admin",
-        "admins_two_step",
-        "people",
-        "limits",
-        "prices",
-        "model",
-        "two_step",
-        "watchlist",
-        "question",
-        "backtest",
-        "order",
-    ]
+    key: GuideKey
     done: bool = Field(description="From the app's own data. Nobody ticks it.")
 
 

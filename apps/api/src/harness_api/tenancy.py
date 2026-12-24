@@ -107,7 +107,7 @@ class TenantSession(Session):
 
 def _opened(cls: Any) -> bool:
     purpose = _across.get()
-    return bool(purpose) and cls.__tablename__ in OPENS[purpose]
+    return purpose != "" and cls.__tablename__ in OPENS[purpose]
 
 
 @event.listens_for(TenantSession, "do_orm_execute")
@@ -125,6 +125,7 @@ def _only_ours(state: ORMExecuteState) -> None:
 
 
 def _tenants(parent: type) -> Iterator[Any]:
+    cls: Any
     for cls in parent.__subclasses__():
         if hasattr(cls, "__tablename__"):
             yield cls
