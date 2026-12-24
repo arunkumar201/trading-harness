@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import httpx
 import pytest
-from api_support import PROVIDER, Connect, until
+from api_support import PROVIDER, Client, Connect, until
 from harness_api.market.channel import QuoteReader, QuoteSender
 from harness_api.market.channel import connect as redis_at
 from harness_api.quotes import LivePrices
@@ -199,6 +199,121 @@ async def test_live_prices_need_a_login(connect: Connect) -> None:
     async with connect(live_sample_ticks_per_second=40, harness_api_token="t" * 32) as client:
         for path in ("quotes?symbols=A", "stream?symbols=A", f"bars/{SYMBOL}?interval=5m"):
             assert (await client.get(f"/api/v1/market/{path}")).status_code == 401
+
+
+STREAM = "/api/v1/market/stream"
+
+
+class Reader:
+    """A browser on the price stream that can stop reading, so the server's send waits for it."""
+
+    def __init__(self, client: Client) -> None:
+        self.status = 0
+        self.reading = asyncio.Event()
+        self.reading.set()
+        self._got: asyncio.Queue[bytes] = asyncio.Queue()
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.4"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": STREAM,
+            "raw_path": STREAM.encode(),
+            "root_path": "",
+            "query_string": f"symbols={SYMBOL}".encode(),
+            "headers": [(b"host", b"localhost")],
+            "client": ("127.0.0.1", 5000),
+            "server": ("localhost", 80),
+        }
+        assert isinstance(client._transport, httpx.ASGITransport)
+        self.task = asyncio.ensure_future(client._transport.app(scope, self._stay, self._send))
+
+    async def _stay(self) -> dict[str, Any]:
+        return await asyncio.get_running_loop().create_future()
+
+    async def _send(self, message: Any) -> None:
+        if message["type"] == "http.response.start":
+            self.status = message["status"]
+        elif message["body"]:
+            self._got.put_nowait(message["body"])
+            await self.reading.wait()
+
+    async def price(self) -> float:
+        async with asyncio.timeout(10):
+            return shown(await self._got.get())[SYMBOL][0]
+
+
+async def test_a_slow_client_skips_to_the_newest_and_a_fast_one_gets_every_change(
+    connect: Connect,
+) -> None:
+    async with connect() as client:
+        desk = Desk()
+        client.services.live = desk.live
+        desk.play(tick("10:00:01", 101))
+        slow, fast = Reader(client), Reader(client)
+        try:
+            assert await slow.price() == await fast.price() == 101
+            assert slow.status == fast.status == 200
+            slow.reading.clear()
+            desk.play(tick("10:00:02", 102))
+            assert await slow.price() == await fast.price() == 102  # and now slow is stuck
+            for second in range(3, 9):
+                desk.play(tick(f"10:00:0{second}", 100 + second))
+                assert await fast.price() == 100 + second
+            slow.reading.set()
+            assert await slow.price() == 108
+        finally:
+            for reader in (slow, fast):
+                reader.task.cancel()
+            await asyncio.gather(slow.task, fast.task, return_exceptions=True)
+        assert desk.feed.hub.subscribers == 0
+
+
+# Without a live feed the stream ends in a 404, so a request that got past the check ends too.
+@pytest.mark.parametrize(
+    ("origins", "status"),
+    [
+        ([], 404),  # what a browser sends to its own site, and what a script sends
+        (["http://localhost"], 404),
+        (["http://localhost:3100"], 404),  # in CORS_ORIGINS
+        (["http://evil.example"], 403),
+        (["http://localhost.evil.example"], 403),
+        (["null"], 403),
+        (["http://localhost", "http://evil.example"], 403),
+    ],
+)
+@pytest.mark.parametrize("password", [None, "correct horse battery"])
+async def test_the_stream_refuses_another_site(
+    connect: Connect, origins: list[str], status: int, password: str | None
+) -> None:
+    async with connect(harness_password=password) as client:
+        if password:
+            own = {"Origin": "http://localhost"}
+            sent = await client.post("/api/v1/session", json={"password": password}, headers=own)
+            assert sent.status_code == 204
+        headers = [("Origin", origin) for origin in origins]
+        reply = await client.get(STREAM, params={"symbols": SYMBOL}, headers=headers)
+        assert reply.status_code == status
+
+
+async def test_a_stream_takes_at_most_500_symbols(connect: Connect) -> None:
+    async with connect() as client:
+        desk = Desk()
+        client.services.live = desk.live
+        asked: list[str] = []
+
+        async def once(names: frozenset[InstrumentId]) -> AsyncGenerator[bytes]:
+            asked.extend(names)
+            yield b": done\n\n"
+
+        desk.live.events = once  # type: ignore[method-assign, assignment]  # the real one never ends
+        names = [SYMBOL, *(f"X{n}" for n in range(499))]
+        most = await client.get(STREAM, params={"symbols": ",".join([*names, SYMBOL])})
+        assert (most.status_code, asked) == (200, [FIRST])
+        reply = await client.get(STREAM, params={"symbols": ",".join([*names, "X499"])})
+        assert (reply.status_code, reply.json()["error"]["code"]) == (422, "invalid_request")
+        assert "at most 500" in reply.json()["error"]["message"]
 
 
 def message(sender: QuoteSender, *quotes: Quote, stale: Sequence[InstrumentId] = ()) -> str:

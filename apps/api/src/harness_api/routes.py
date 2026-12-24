@@ -374,6 +374,7 @@ def _live(app: Services) -> LivePrices:
 
 
 Symbols = Annotated[str, Query(min_length=1, max_length=10_000)]
+_STREAM_SYMBOLS = 500
 
 
 @api.get(
@@ -398,6 +399,8 @@ async def quotes(app: App, symbols: Symbols) -> Response:
 async def quote_stream(app: App, request: Request, symbols: Symbols) -> Response:
     """Live prices: all of ``symbols`` first, then each change."""
     live = _live(app)
+    if len(set(symbols.split(","))) > _STREAM_SYMBOLS:
+        raise ApiError(422, "invalid_request", f"Ask for at most {_STREAM_SYMBOLS} stocks at once.")
     return _event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
 
 

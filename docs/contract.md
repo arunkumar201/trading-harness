@@ -75,7 +75,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below |
 | `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |
-| `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
+| `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed. More than 500 symbols is 422 |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
@@ -587,7 +587,8 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 - In Docker, nginx also answers by itself in the same error shape: 429 `too_many_requests` over
   `WEB_REQUESTS_PER_SECOND` from one address, 413 for a body over 1 MB, and 503 `unavailable` while the API starts.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
-  So does every WebSocket handshake, with or without a cookie, unless it brings the token.
+  So does every WebSocket handshake, with or without a cookie, unless it brings the token. `/market/stream` refuses a foreign
+  `Origin` with 403 too, but works without one, because a browser sends none when a page reads from its own site.
 - Changing limits or users, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
 

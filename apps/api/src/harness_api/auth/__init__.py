@@ -70,6 +70,8 @@ OPEN_PATHS = frozenset(
 """They answer before anyone has signed in, and never look at who asks."""
 STEP_MINUTES = 5
 """How long the second step may take after the password."""
+PRICE_STREAM_PATH = "/api/v1/market/stream"
+"""A read that stays open, so no other site's page may hold one."""
 IDLE_HEADER = "x-user-idle"
 """The web app sends it with calls that it makes while nobody touches the screen."""
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -744,6 +746,9 @@ class Access:
         reading = not socket and scope["method"] in SAFE_METHODS
         if not reading:
             self._check_origin(scope, headers, needed=socket or cookie is not None)
+        elif route_path(scope) == PRICE_STREAM_PATH:
+            # A browser leaves Origin out when a page reads from its own site.
+            self._check_origin(scope, headers, needed=False)
         if route_path(scope) in OPEN_PATHS:
             return Caller("anonymous", client)
         # Screens ask for news all the time. Only a person at the screen puts off the idle end.
