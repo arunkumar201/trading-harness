@@ -23,7 +23,7 @@ import { Switch } from "@/components/ui/switch";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 
-import { Section } from "./section";
+import { Section } from "@/components/section";
 
 export function CompanyPage() {
   const refusal = useRefusal("admin", "Setting up the company sign-in");

@@ -112,7 +112,8 @@ test("a session that ended goes back to the same page after a new sign-in", asyn
   await page.getByRole("menuitem", { name: "Where you’re signed in" }).click();
   await expect(page.getByText("This browser")).toBeVisible();
   await stack.command("expire");
-  await page.getByRole("link", { name: "What each role can do" }).click();
+  await page.getByRole("button", { name: /Signed in as/ }).click();
+  await page.getByRole("menuitem", { name: "What each role can do" }).click();
   await expect(page.getByText(/Your session ended/)).toBeVisible();
   await expect(page).toHaveURL(/reason=ended.*next=%2Faccount%2Froles/);
   await signIn(page);
@@ -248,11 +249,12 @@ test("two-step sign-in: set up, signed in with a code, then with a recovery code
   await expect(banner(third)).toContainText("asha, admin");
 
   await third.goto("/account/sessions");
-  await expect(third.getByRole("listitem")).toHaveCount(3);
+  const browsers = third.getByRole("list", { name: "Signed-in browsers" }).getByRole("listitem");
+  await expect(browsers).toHaveCount(3);
   await third.getByRole("button", { name: "Sign out everywhere else" }).click();
   await expect(third.getByText("2 other sessions ended.")).toBeVisible();
   await expect(phone.getByText(/Your session ended/)).toBeVisible();
-  await expect(third.getByRole("listitem")).toHaveCount(1);
+  await expect(browsers).toHaveCount(1);
 });
 
 test.describe("when the workspace asks for two-step sign-in", () => {
@@ -385,7 +387,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByRole("button", { name: "Stop trading" })).toBeVisible();
       await page.getByRole("button", { name: /Signed in as asha/ }).click();
       await expect(page.getByRole("menuitem", { name: "Users" })).toBeVisible();
-      await page.getByRole("menuitem", { name: "Password and sign-in" }).click();
+      await page.getByRole("menuitem", { name: "Settings & Account" }).click();
       for (const [path, text] of [
         ["/account", "Two-step sign-in"],
         ["/account/sessions", "This browser"],

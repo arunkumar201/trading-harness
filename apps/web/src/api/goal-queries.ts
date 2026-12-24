@@ -58,6 +58,10 @@ function useGoalChange<Input, Output>(change: (api: HarnessApi, input: Input) =>
 
 export const useCreateGoal = () =>
   useGoalChange<NewGoal, GoalList>((api, goal) => api.createGoal(goal));
+export const useUpdateGoal = () =>
+  useGoalChange<{ id: string; goal: NewGoal }, GoalList>((api, { id, goal }) =>
+    api.updateGoal(id, goal),
+  );
 export const usePauseGoal = () =>
   useGoalChange<{ id: string; paused: boolean }, GoalList>((api, { id, paused }) =>
     api.pauseGoal(id, paused),

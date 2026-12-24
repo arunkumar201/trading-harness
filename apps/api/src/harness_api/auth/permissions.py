@@ -54,12 +54,14 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "chat.use",
         "Markets and research",
-        "Ask the assistant, and rename and delete your chats",
+        "Ask the assistant, add files to a question, and rename and delete your chats",
         _T,
         (
             "POST /chat",
             "PATCH /chat/conversations/{conversation_id}",
             "DELETE /chat/conversations/{conversation_id}",
+            "POST /chat/attachments",
+            "DELETE /chat/attachments/{attachment_id}",
         ),
     ),
     Permission(
@@ -84,6 +86,7 @@ PERMISSIONS: tuple[Permission, ...] = (
         _T,
         (
             "POST /goals",
+            "PUT /goals/{goal_id}",
             "PATCH /goals/{goal_id}",
             "DELETE /goals/{goal_id}",
             "POST /goals/{goal_id}/runs",

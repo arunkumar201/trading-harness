@@ -4,7 +4,7 @@ import { useServices } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 
 import { HistoryMenu } from "./history-menu";
-import { ModeName, ModeNote } from "./mode-note";
+import { ModeNote } from "./mode-note";
 import { useChatStore } from "./store";
 import { Thread } from "./thread";
 import { useAssistantView } from "./url-params";
@@ -19,7 +19,6 @@ export function ChatPanel() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-1 border-b px-2 py-1">
-        <ModeName className="min-w-0 flex-1 px-1" />
         <Button
           size="xs"
           variant="ghost"

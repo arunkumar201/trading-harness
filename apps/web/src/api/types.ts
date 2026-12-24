@@ -580,6 +580,16 @@ export type AiUsage = From<
 >;
 
 /** `report` is there only once the run is done. */
+/** What a run would do. Nothing has started. */
+export interface ResearchPlan {
+  symbol: string;
+  question: string;
+  steps: { name: string; title: string; does: string; sources: string[]; optional: boolean }[];
+  reviewer: string;
+  gaps: string[];
+  cost: string;
+}
+
 export interface ResearchAnswer {
   run_id: string;
   status: ResearchStatus;
@@ -1357,11 +1367,13 @@ export type ChatToolCall = From<
   { result: ToolResult | null }
 >;
 
+export type ChatAttachment = From<"ChatAttachment", "id" | "name" | "media_type" | "size">;
+
 export type ChatMessage = From<
   "ChatMessage",
   "id" | "role" | "content" | "created_at",
   { tool_calls: ChatToolCall[] }
->;
+> & { attachments?: ChatAttachment[] | undefined };
 
 export type ConversationSummary = From<
   "ConversationSummary",
@@ -1427,13 +1439,13 @@ export type GoalRun = From<
 /** One run with what it wrote. The steps are as in a chat, so a suggestion waits on the same card. */
 export type GoalReport = GoalRun & From<"GoalReport", "report", { tool_calls: ChatToolCall[] }>;
 
-/** `at` is the time in India, and `weekday` 0 is Monday. Null: every day. */
+/** `at` is the time in India, and `weekdays` 0 is Monday. Empty: every day. */
 export type Goal = From<
   "GoalView",
-  "id" | "text" | "at" | "weekday" | "ends_on" | "created_at" | "state" | "next_run_at",
+  "id" | "text" | "at" | "weekdays" | "ends_on" | "created_at" | "state" | "next_run_at",
   { newest_run: GoalRun | null }
 >;
 
 export type GoalList = From<"GoalList", "most_active", { goals: Goal[] }>;
 
-export type NewGoal = From<"GoalRequest", "text" | "at" | "weekday" | "ends_on">;
+export type NewGoal = From<"GoalRequest", "text" | "at" | "weekdays" | "ends_on">;

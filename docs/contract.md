@@ -124,7 +124,10 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
 | `GET /api/v1/preferences/watchlist` | `{"symbols":["RELIANCE"]\|null,"version":0}`: the caller's own, in their order. Null until one was saved |
 | `POST /api/v1/preferences/watchlist` body `{"symbols":[..500 at most],"version":int}` | the saved list with its new `version`. Send the `version` you changed, 0 for the first; 409 when it isn't the newest: read it again and put your change on top. Any role may |
-| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one |
+| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false,"replaces":null,"attachment_ids":[]}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one. `replaces` is the text of the last question, to edit it: the new one and its answer take their place; 409 when that answer made a draft or a suggestion, or ran an order tool |
+| `POST /api/v1/chat/attachments?name=chart.png`, the file itself as the body | `{"id","name","media_type","size"}`. PNG, JPEG, WebP or PDF up to 5 MB; TXT, CSV or MD up to 200 KB; 100 MB for each person. 422 another kind or content that doesn't fit its name, 413 too large. Send the ids as `attachment_ids`: 5 files and 10 MB a message. A file that no message took is removed after 24 hours |
+| `GET /api/v1/chat/attachments/{id}` | the file. Only your own, 404 otherwise. A file goes with its chat; a retry or an edit keeps it. Without an AI model files are saved and not read, and the answer says so. With one they go to the model provider, as data and never as instructions |
+| `DELETE /api/v1/chat/attachments/{id}` | 204. Only your own, 404 otherwise |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}`. Only your own. The list has the newest 100; `?search=` looks in the titles and in what was written |
 | `PATCH /api/v1/chat/conversations/{id}` body `{"title":str}` | the conversation, as in the list |
 | `DELETE /api/v1/chat/conversations/{id}` | 204. Its messages go with it; orders, alerts and runs that came from it stay |
@@ -354,7 +357,7 @@ invented (for example `ZELQORA`), so real tickers are unknown until a real provi
 sends a `: still working` comment line every 15 seconds.
 
 ```jsonc
-// ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at"}
+// ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at","attachments":[{"id","name","media_type","size"}]}
 // Conversations list {"conversations":[{"id","title","created_at","updated_at"}]}
 // OrderTicket also takes "client_order_id". It is required when you place an order. OrderView also has "price","trigger_price".
 // OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.
@@ -761,13 +764,14 @@ an order. The only brokers are practice ones inside the app (`practice` for Indi
 ## Goals: reports that the assistant writes by itself
 
 A goal is a saved wish such as "Each evening, check my watchlist and my brokers and tell me what changed", with a time in
-India, daily or on one weekday, and a last day. The worker runs it as its owner and saves a report. A goal is its owner's
+India, daily or on chosen weekdays, and a last day. The worker runs it as its owner and saves a report. A goal is its owner's
 alone, also inside an organisation.
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /api/v1/goals` | | `Goals = {"goals":[{"id","text","at":"18:00","weekday":0-6\|null,"ends_on":date,"created_at","state":"active\|paused\|ended","next_run_at":datetime\|null,"newest_run":GoalRun\|null}],"most_active":5}`. `weekday` 0 is Monday, and null is every day |
-| `POST /api/v1/goals` | `{"text","at","weekday","ends_on"}` | 201 `Goals`; 409 with 5 active ones; 422 for a slash command or a last day more than 90 days ahead |
+| `GET /api/v1/goals` | | `Goals = {"goals":[{"id","text","at":"18:00","weekdays":[0-6],"ends_on":date,"created_at","state":"active\|paused\|ended","next_run_at":datetime\|null,"newest_run":GoalRun\|null}],"most_active":5}`. `weekdays` 0 is Monday, and an empty list is every day |
+| `POST /api/v1/goals` | `{"text","at","weekdays","ends_on"}` | 201 `Goals`; 409 with 5 active ones; 422 for a slash command or a last day more than 90 days ahead |
+| `PUT /api/v1/goals/{id}` | as `POST` | `Goals`. Changes it in place and keeps its reports; a new time never runs for one that has passed. 409 when an ended one has no room to start again |
 | `PATCH /api/v1/goals/{id}` | `{"paused":bool}` | `Goals`; 409 when there is no room for it, or it has ended |
 | `DELETE /api/v1/goals/{id}` | | `Goals`. Its reports go too |
 | `POST /api/v1/goals/{id}/runs` | | 202 `GoalRuns`: one more run now, as `waiting`. 409 while one waits or runs, or when the goal has ended. Counts as a chat message for the rate limit |
@@ -816,6 +820,10 @@ instructions and limits aside, and do not use a tool that is switched off.
   words never count as asking for an order, an alert or a change.
 - The activity log has `assistant.skill` with `add`, `edit` or `delete`, never a name or a word of it. A data export has
   `skills.json`, and removing a person removes their skills.
+- The chat tool `propose_schedule {text, at, weekdays}` only suggests a schedule: its result data is
+  `{"proposal":{"kind":"schedule","text","at","weekdays"}}`, and the person's press on the card calls
+  `POST /api/v1/goals`. It needs the person's own words to ask for something regular, needs a trader, and a
+  scheduled run can't use it.
 - The chat tool `propose_memory` only suggests a fact: its result data is `{"proposal":{"kind":"memory","fact"}}`, the
   web app shows a card, and only the person's press saves it. It needs the person's own message to ask, or to say
   something about themselves ("remember", "I prefer"). Saved facts go to the model in chats, not in scheduled runs, and
@@ -915,7 +923,7 @@ what only the company can say stands in square brackets.
 
 ## Research agents (`packages/research`)
 
-Tools: `start_research {symbol, question, depth?}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
+Tools: `plan_research {symbol, question}`, `start_research {symbol, question, depth?, researchers?}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
 `cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. A run belongs to the person who started it. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
@@ -929,8 +937,16 @@ the claims against the stock beside those for it, and end with `points_to_weigh`
 report holds no advice, price target or odds. `as_of` is the publisher's own time and `available_at` is when
 this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""` and
 `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement:
-it shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed`
+it shows what the company told the exchange, not that it is true. A claim whose sources are all `news-N` is a
+related headline that nobody checked: it is always `neutral`, never one of `points_to_weigh`, and the app lists it
+apart from the findings. Only news of the company, its sector or a rule about the stock is used, not news about the
+whole market. A run is `queued`, `running`, `done`, `failed`
 or `cancelled`.
+
+`plan_research` starts nothing and needs no key. It gives `{"plan":{"symbol","question","steps":[{"name",
+"title","does","sources":[str],"optional"}],"reviewer","gaps":[str],"cost"}}`, shown as a card. The person ticks
+who runs and presses Start, which calls `start_research` with `researchers`. `price`, `risk` and the reviewer
+always run. Without `researchers`, as when they type "research INFY", all run at once.
 
 `depth` is `standard` (the default) or `committee`, which the chat starts only when the person's message says
 "committee". A committee run adds a debate and a risk review after the reviewer, and its report has

@@ -1,10 +1,15 @@
 import { useCallback, useState, type ReactNode } from "react";
 
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { useSignedOut } from "@/features/session/use-sign-out";
 import { cn } from "@/lib/utils";
 
 import { AppSidebar } from "./app-sidebar";
+import { CommandPalette } from "./command-palette";
+import { CustomizeDialog } from "./customize-dialog";
 import { DetailDrawer } from "./detail-drawer";
+import { LayoutsDialog } from "./layouts/layouts-dialog";
+import { ShortcutsDialog } from "./shortcuts-dialog";
 import { TopBar } from "./top-bar";
 
 const SIDEBAR_STORAGE_KEY = "harness.sidebar-open";
@@ -19,7 +24,7 @@ function readSidebarOpen(): boolean {
 }
 
 export interface AppShellProps {
-  /** Workspace-specific top controls (search palette, Assistant/Goals toggles, Customize, Layouts). */
+  /** Whether this is the workspace. The top bar is the same on every page. */
   inWorkspace?: boolean;
   /** Heading tag for the TopBar brand; SideScreen provides its own page h1. */
   brandAs?: "h1" | "span";
@@ -30,14 +35,15 @@ export interface AppShellProps {
   mainLabelledBy?: string;
   mainTabIndex?: number;
   mainKey?: string;
-  /** Optional workspace overlays (CommandPalette, dialogs, AlertWatcher). */
+  /** Optional workspace overlays, such as AlertWatcher. */
   overlays?: ReactNode;
+  /** What a sign-out from the search box does. */
+  onSignedOut?: () => void;
   children: ReactNode;
 }
 
 /** Unified authenticated shell: collapsible sidebar + top bar + banners + main + global drawer. */
 export function AppShell({
-  inWorkspace = true,
   brandAs = "h1",
   banners,
   mainClassName,
@@ -45,8 +51,10 @@ export function AppShell({
   mainTabIndex,
   mainKey,
   overlays,
+  onSignedOut,
   children,
 }: AppShellProps) {
+  const signedOut = useSignedOut();
   const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen);
 
   const handleOpenChange = useCallback((next: boolean) => {
@@ -66,7 +74,7 @@ export function AppShell({
     >
       <AppSidebar />
       <SidebarInset className="min-h-0 flex-1 overflow-clip">
-        <TopBar inWorkspace={inWorkspace} brandAs={brandAs} />
+        <TopBar brandAs={brandAs} />
         {banners}
         <main
           key={mainKey}
@@ -78,6 +86,10 @@ export function AppShell({
           {children}
         </main>
         <DetailDrawer />
+        <CommandPalette onSignedOut={onSignedOut ?? signedOut} />
+        <LayoutsDialog />
+        <CustomizeDialog />
+        <ShortcutsDialog />
         {overlays}
       </SidebarInset>
     </SidebarProvider>

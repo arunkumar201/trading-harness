@@ -36,6 +36,11 @@ export class Transport {
     this.fetch = fetchFn;
   }
 
+  /** The full address, for an image or a link that the browser fetches by itself. */
+  url(path: string): string {
+    return this.baseUrl + path;
+  }
+
   async json<T>(path: string, decode: Decode<T>, options: RequestOptions = {}): Promise<T> {
     const { status, body } = await this.text(path, options);
     const data = parseJson(body, status);
@@ -163,9 +168,14 @@ function init(
       Accept: accept,
       // Screens refresh by themselves. That must not keep an empty desk signed in.
       ...(isIdle() ? { "X-User-Idle": "1" } : {}),
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      // A file goes as it is. Everything else is JSON.
+      ...(body === undefined
+        ? {}
+        : {
+            "Content-Type": body instanceof Blob ? "application/octet-stream" : "application/json",
+          }),
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(body === undefined ? {} : { body: body instanceof Blob ? body : JSON.stringify(body) }),
     ...(signal ? { signal } : {}),
   };
 }

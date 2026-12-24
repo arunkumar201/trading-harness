@@ -46,7 +46,14 @@ BODIES: dict[str, dict[str, Any]] = {
     "POST /alert-targets/{channel}/test": {},
     "POST /brokers/{broker}/connect": {},
     "POST /brokers/{broker}/callback": {"state": "x", "code": "x"},
+    "PUT /goals/{goal_id}": {
+        "text": "Check it",
+        "at": "18:00",
+        "weekdays": [],
+        "ends_on": "2099-01-01",
+    },
     "PATCH /goals/{goal_id}": {"paused": True},
+    "PUT /assistant/skills/{skill_id}": {"name": "x", "description": "x", "body": "x"},
     "POST /goals/{goal_id}/runs": {},
 }
 
@@ -111,9 +118,14 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     login = await post("/brokers/practice/connect", {})
     await post("/brokers/practice/callback", {"state": login["state"], "code": "practice"})
     today = client.services.goals._clock().date().isoformat()
-    goal = {"text": f"{MARK} my watchlist", "at": "18:00", "weekday": None, "ends_on": today}
+    goal = {"text": f"{MARK} my watchlist", "at": "18:00", "weekdays": [], "ends_on": today}
     goals = (await post("/goals", goal))["goals"]
     sessions = (await client.get(f"{V1}/account/sessions")).json()["sessions"]
+    skill = {"name": MARK, "description": MARK, "body": MARK}
+    skills = (await post("/assistant/skills", skill))["skills"]
+    facts = (await post("/assistant/memory", {"fact": MARK}))["facts"]
+    files = f"{V1}/chat/attachments?name={MARK}.txt"
+    attachment = (await client.post(files, content=MARK.encode())).json()
     addresses = {
         "conversation_id": chat["conversation"]["id"],
         "run_id": (await post("/research/backtests", {"strategy": "momentum"}))["id"],
@@ -126,8 +138,11 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "name": PERSON,
         "channel": "telegram",
         "goal_id": goals[0]["id"],
+        "attachment_id": attachment["id"],
         "broker": "practice",
         "key_id": key["id"],
+        "skill_id": skills[0]["id"],
+        "fact_id": facts[0]["id"],
     }
     tools = {
         "alert_id": alert["alert"]["id"],
