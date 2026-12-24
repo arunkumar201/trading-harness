@@ -279,7 +279,7 @@ async def test_a_backtest_from_a_tool_is_saved_too(client: Client) -> None:
     result = await client.post("/api/v1/tools/run_backtest", json={"arguments": {}})
     run_id = result.json()["data"]["run_id"]
     assert (await client.get(f"/api/v1/research/backtests/{run_id}")).status_code == 200
-    # It has no risk limits, unlike a run from the panel, so the list and the answer say which it is.
+    # It has no risk limits, unlike a run from the panel, so list and answer say which it is.
     (run,) = (await client.get("/api/v1/research/backtests")).json()["runs"]
     assert run["engine"] == "quick"
     assert result.json()["summary"].startswith("Quick estimate without risk limits.")

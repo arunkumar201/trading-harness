@@ -397,9 +397,9 @@ def _backtest(request: Request, results: Results) -> str:
     lines = [f"- {tidy(run.summary)}" for run in runs]
     spec = runs[0].data["spec"]
     setup = (
-        "The Backtests panel runs the full test: it sends each order through the risk limits of the "
-        "paper account, which refuse orders and can stop trading, so **its return differs from this "
-        f"one**. Settings: the top {spec['top_n']} stocks by the last {spec['lookback']} sessions, "
+        "The Backtests panel runs the full test: it sends each order through the risk limits of "
+        "the paper account, which refuse orders and can stop trading, so **its return differs "
+        f"from this one**. Settings: the top {spec['top_n']} stocks by the last {spec['lookback']} sessions, "
         f"changed every {spec['rebalance_days']} sessions, after Indian charges. Past results say "
         "nothing sure about the future."
     )
