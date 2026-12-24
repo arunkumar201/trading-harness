@@ -12,6 +12,9 @@ import type {
   BacktestSpec,
   BacktestStarted,
   BarSeries,
+  Broker,
+  BrokerLogin,
+  BrokerPortfolio,
   Billing,
   ChatEvent,
   CompanyAnswer,
@@ -28,6 +31,9 @@ import type {
   FeedState,
   ForecastHistory,
   ForecastRankings,
+  GoalList,
+  GoalReport,
+  GoalRun,
   GuideData,
   ImpactsData,
   InstrumentList,
@@ -36,6 +42,9 @@ import type {
   LimitSet,
   MarketOverview,
   MarketRegime,
+  NewGoal,
+  McpKeys,
+  NewMcpKey,
   NewLink,
   NewUser,
   Offer,
@@ -200,6 +209,20 @@ export interface HarnessApi {
   deleteConversation(id: string): Promise<void>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
 
+  /** What the assistant looks at by itself for this person. Every run of one only reads. */
+  listGoals(options?: CallOptions): Promise<GoalList>;
+  /** Rejects with status 409 when as many run as one person may have. */
+  createGoal(goal: NewGoal): Promise<GoalList>;
+  /** Pauses it, or takes it up again. */
+  pauseGoal(id: string, paused: boolean): Promise<GoalList>;
+  /** For good, with its reports. */
+  deleteGoal(id: string): Promise<GoalList>;
+  /** One more run now. Resolves to the runs, with the new one waiting. */
+  runGoal(id: string): Promise<GoalRun[]>;
+  /** Newest first. */
+  listGoalRuns(id: string, options?: CallOptions): Promise<GoalRun[]>;
+  getGoalReport(id: string, run: string, options?: CallOptions): Promise<GoalReport>;
+
   getSession(options?: CallOptions): Promise<Session>;
   /**
    * Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it.
@@ -293,6 +316,22 @@ export interface HarnessApi {
   removeAlertTarget(channel: AlertTarget["channel"]): Promise<AlertTarget[]>;
   /** Rejects with the reason when the message did not arrive. */
   testAlertTarget(channel: AlertTarget["channel"]): Promise<void>;
+
+  // The person's own brokers, to read only. Nothing here places an order.
+  listBrokers(options?: CallOptions): Promise<Broker[]>;
+  /** Begins a login. Rejects with code "fresh_login_required" when the sign-in is too old. */
+  connectBroker(broker: string): Promise<BrokerLogin>;
+  /** What the login sent back. Status 409 means it ran out or was used. */
+  finishBrokerLogin(broker: string, login: { state: string; code: string }): Promise<Broker[]>;
+  disconnectBroker(broker: string): Promise<Broker[]>;
+  /** Status 409 means today's login has ended. */
+  getBrokerPortfolio(broker: string, options?: CallOptions): Promise<BrokerPortfolio>;
+
+  // Keys for the person's own assistant, which can only read with one.
+  listMcpKeys(options?: CallOptions): Promise<McpKeys>;
+  /** Rejects with code "fresh_login_required" when the sign-in is too old. */
+  createMcpKey(name: string): Promise<NewMcpKey>;
+  removeMcpKey(id: string): Promise<McpKeys>;
 
   getBilling(options?: CallOptions): Promise<Billing>;
   /** The answer still has the old plan while the billing provider has to confirm the change. */

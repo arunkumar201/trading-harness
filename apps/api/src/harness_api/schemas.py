@@ -1317,3 +1317,102 @@ class CustomerPlanRequest(_Body):
 
 class PlanRequest(_Body):
     plan: PlanKey
+
+
+class BrokerView(BaseModel):
+    id: str
+    title: str
+    sample: bool = Field(description="A practice broker inside this app, with made-up figures.")
+    markets: list[str]
+    currencies: list[str]
+    notice: str = Field(description="What to read before connecting.")
+    state: Literal["not_connected", "waiting", "connected", "login_needed"] = Field(
+        description="`login_needed`: connected, but the broker's login for today has ended."
+    )
+    account_label: str | None
+    connected_at: datetime | None
+    expires_at: datetime | None = Field(description="When today's login ends.")
+
+
+class BrokerList(BaseModel):
+    brokers: list[BrokerView]
+
+
+class BrokerLogin(BaseModel):
+    state: str = Field(description="Send it back with what the login returns. Works once.")
+    login_url: str | None = Field(
+        description="The broker's own login page, or null when the app shows the login itself."
+    )
+
+
+class BrokerCallbackRequest(_Body):
+    state: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=1, max_length=1024)
+
+
+class McpKeyView(BaseModel):
+    id: str
+    name: str
+    created_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None
+
+
+class McpKeyList(BaseModel):
+    path: str = Field(description="Where an assistant connects, on the address of this app.")
+    keys: list[McpKeyView]
+
+
+class NewMcpKey(McpKeyView):
+    path: str
+    key: str = Field(description="Shown this once.")
+
+
+class McpKeyRequest(_Body):
+    name: str = Field(min_length=1, max_length=60, description="Which assistant it is for.")
+
+
+class GoalRunView(BaseModel):
+    id: str
+    scheduled: bool = Field(description="By the clock, and not because someone asked for it now.")
+    status: Literal["waiting", "running", "done", "failed"]
+    error: str | None = Field(description="Why it failed.")
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class GoalRunList(BaseModel):
+    runs: list[GoalRunView]
+
+
+class GoalReport(GoalRunView):
+    report: str = Field(description="Markdown. Of a failed run, what it had written until then.")
+    tool_calls: list[ChatToolCall]
+
+
+class GoalView(BaseModel):
+    id: str
+    text: str
+    at: str = Field(description="India time, such as `18:00`.")
+    weekday: int | None = Field(description="0 is Monday. Null: every day.")
+    ends_on: date = Field(description="The last day it runs.")
+    created_at: datetime
+    state: Literal["active", "paused", "ended"]
+    next_run_at: datetime | None
+    newest_run: GoalRunView | None
+
+
+class GoalList(BaseModel):
+    goals: list[GoalView]
+    most_active: int = Field(description="How many one person can have running at once.")
+
+
+class GoalRequest(_Body):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+    at: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", description="India time.")
+    weekday: int | None = Field(ge=0, le=6, description="0 is Monday. Null: every day.")
+    ends_on: date = Field(description="At most 90 days from today.")
+
+
+class PauseGoalRequest(_Body):
+    paused: bool

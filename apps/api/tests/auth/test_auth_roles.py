@@ -79,12 +79,17 @@ OWN_ACCOUNT = {
     "POST /api/v1/account/close",
 }
 # What a viewer writes that isn't about their login: the stocks they watch, how their own screen is
-# arranged, and closing the guide.
+# arranged, closing the guide, and ending what is their own.
 VIEWER_WRITES = {
     "POST /api/v1/preferences/watchlist",
     "POST /api/v1/preferences/workspace",
     "POST /api/v1/guide",
+    # Ending what is their own: whoever is made a viewer must still be able to.
+    "DELETE /api/v1/brokers/{broker}",
+    "DELETE /api/v1/mcp-keys/{key_id}",
 }
+# Opens with a person's own key and no session, and only reads: tested in test_mcp.py.
+MCP = "POST /api/v1/mcp"
 RUN_TOOL = "POST /api/v1/tools/{name}"
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
 
@@ -180,7 +185,7 @@ def test_no_write_but_their_own_preferences_is_open_to_a_viewer() -> None:
     writes = {
         name: roles_in(checks)
         for name, checks in routes().items()
-        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} | operators_only()
+        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL, MCP} | operators_only()
         and not name.startswith(("GET ", "HEAD "))
     }
     assert len(writes) > 10
@@ -221,6 +226,8 @@ def test_what_needs_a_recent_login() -> None:
         "PATCH /api/v1/alert-targets/{channel}",
         "DELETE /api/v1/alert-targets/{channel}",
         "POST /api/v1/alert-targets/{channel}/test",
+        "POST /api/v1/brokers/{broker}/connect",
+        "POST /api/v1/mcp-keys",
     }
 
 
@@ -234,7 +241,7 @@ async def test_every_write_checks_session_role_and_origin(connect: Connect) -> N
         stranger = client_for(client)
         for name in routes():
             method, path = name.split(" ")
-            if name in PUBLIC or method in ("GET", "HEAD"):
+            if name in PUBLIC | {MCP} or method in ("GET", "HEAD"):
                 continue
             path = re.sub(r"{\w+}", "x", path)
             assert code(await stranger.request(method, path, headers=OWN)) == (401, "unauthorized")
@@ -255,7 +262,9 @@ async def test_every_route_asks_each_role(connect: Connect) -> None:
         asked = 0
         for name, found in routes().items():
             method, path = name.split(" ")
-            if not (needed := roles_in(found)) or name == RUN_TOOL or require_operator in found:
+            if not (needed := roles_in(found)) or name in {RUN_TOOL, MCP}:
+                continue
+            if require_operator in found:
                 continue
             path = re.sub(r"{\w+}", "nobody-0", path)
             for role in Role:
@@ -371,6 +380,7 @@ READS: dict[str, dict[str, Any]] = {
     "list_alerts": {},
     "list_notifications": {},
     "get_stock_forecast": {"symbol": "ZELQORA"},
+    "get_broker_holdings": {},
     "get_forecast_rankings": {},
 }
 WRITES: dict[str, dict[str, Any]] = {

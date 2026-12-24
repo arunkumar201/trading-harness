@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/command";
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat, useAssistantView } from "@/features/chat";
+import { useGoalsView } from "@/features/goals";
 import { navigate } from "@/lib/route";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
@@ -216,6 +217,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const canSignOut = useSession().data?.required;
   const isAdmin = useIsAdmin();
   const openAssistant = useAssistantView().open;
+  const openGoals = useGoalsView().open;
   const actions: [string, () => void][] = [
     [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
     [`Sell ${labelOf(symbol)}`, () => openTicket({ symbol, side: "SELL" })],
@@ -223,6 +225,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       ? [`Remove ${labelOf(symbol)} from the watchlist`, () => removeFromWatchlist(symbol)]
       : [`Add ${labelOf(symbol)} to the watchlist`, () => addToWatchlist(symbol)],
     ["Open the assistant", openAssistant],
+    ["Open Goals", openGoals],
     ...[...PANELS, ...(isAdmin ? [["admin", "Admin"] as const] : [])].map(
       ([id, title]): [string, () => void] => [
         `Open ${title}`,

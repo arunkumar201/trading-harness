@@ -95,7 +95,7 @@ export function AssistantPage() {
 }
 
 /** "Open chart" and the like lead back to the workspace, to the panel that was asked for. */
-function useLeaveForPanels(close: () => void) {
+export function useLeaveForPanels(close: () => void) {
   const [, setPanel] = useQueryState("panel", PANEL_PARAM);
   useEffect(
     () =>

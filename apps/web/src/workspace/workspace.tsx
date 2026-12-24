@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { AlertWatcher } from "@/features/alerts";
 import { AssistantPage, useAssistantView } from "@/features/chat";
+import { GoalsPage, useGoalsView } from "@/features/goals";
 import { GuideBar } from "@/features/guide";
 import { AccountFigures, StopBar } from "@/features/trading";
 
@@ -29,6 +30,7 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   useDensity();
   useShortcuts();
   const assistant = useAssistantView();
+  const goals = useGoalsView();
   if (!isReady) return null;
   return (
     // Clipped and not hidden: a hidden overflow still scrolls when something inside gets focus.
@@ -39,7 +41,15 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
       <StopBar />
       <GuideBar />
       <main className="min-h-0 flex-1">
-        {assistant.isOpen ? <AssistantPage /> : wide ? <DesktopLayout /> : <NarrowLayout />}
+        {assistant.isOpen ? (
+          <AssistantPage />
+        ) : goals.isOpen ? (
+          <GoalsPage />
+        ) : wide ? (
+          <DesktopLayout />
+        ) : (
+          <NarrowLayout />
+        )}
       </main>
       <CommandPalette onSignedOut={onSignedOut} />
       <LayoutsDialog />

@@ -66,6 +66,10 @@ export const keys = {
   billing: ["billing"],
   customerPlan: (slug: string) => ["organisations", slug, "plan"] as const,
   alertTargets: ["alert-targets"],
+  brokers: ["brokers"],
+  // Not under "brokers", which is asked again every minute.
+  brokerPortfolio: (broker: string) => ["broker-portfolio", broker] as const,
+  mcpKeys: ["mcp-keys"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -196,6 +200,34 @@ export const useAlertTargets = () => {
   return useQuery({
     queryKey: keys.alertTargets,
     queryFn: ({ signal }) => api.listAlertTargets({ signal }),
+  });
+};
+
+/** The brokers a person can connect. Asked again, because each login ends in the early morning. */
+export const useBrokers = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.brokers,
+    queryFn: ({ signal }) => api.listBrokers({ signal }),
+    refetchInterval: MINUTE,
+  });
+};
+
+/** What the person holds at one connected broker. */
+export const useBrokerPortfolio = (broker: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.brokerPortfolio(broker),
+    queryFn: ({ signal }) => api.getBrokerPortfolio(broker, { signal }),
+  });
+};
+
+/** The keys for the person's own assistants. A viewer may not ask. */
+export const useMcpKeys = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.mcpKeys,
+    queryFn: ({ signal }) => api.listMcpKeys({ signal }),
   });
 };
 
