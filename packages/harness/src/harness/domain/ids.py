@@ -1,7 +1,12 @@
-"""One name for an instrument across every provider: ``NSE:RELIANCE``, ``BSE:500325``."""
+"""One name for an instrument across every provider: ``NSE:RELIANCE``, ``BSE:500325``.
+
+US names such as ``NYSE:HARBYLUX`` are refused unless ``US_SAMPLE_MARKET=true`` is set in the
+environment, so with the market closed no list, search or chart can hold one.
+"""
 
 from __future__ import annotations
 
+import os
 import re
 from typing import Any
 
@@ -9,8 +14,16 @@ from pydantic import GetCoreSchemaHandler
 from pydantic_core import CoreSchema, core_schema
 
 EXCHANGES = ("NSE", "BSE")
-_PATTERN = re.compile(r"(NSE|BSE):[A-Z0-9&_-]{1,32}")
+"""The exchanges that are always open to the app."""
+US_EXCHANGES = ("NYSE", "NASDAQ")
+"""Made-up shares only, and closed unless :func:`us_market_open`."""
+_PATTERN = re.compile(r"(NSE|BSE|NYSE|NASDAQ):[A-Z0-9&_-]{1,32}")
 _SUFFIX = {"NSE": ".NS", "BSE": ".BO"}
+
+
+def us_market_open() -> bool:
+    """True when the setting ``US_SAMPLE_MARKET`` is ``true``. Anything else leaves it closed."""
+    return os.environ.get("US_SAMPLE_MARKET", "").strip().lower() == "true"
 
 
 class InstrumentId(str):
@@ -22,7 +35,8 @@ class InstrumentId(str):
         if isinstance(text, InstrumentId):
             return text
         value = text.strip().upper()
-        if not _PATTERN.fullmatch(value):
+        found = _PATTERN.fullmatch(value)
+        if not found or (found[1] in US_EXCHANGES and not us_market_open()):
             raise ValueError(f"An instrument id looks like NSE:RELIANCE, not {text!r}.")
         return super().__new__(cls, value)
 
@@ -52,6 +66,8 @@ class InstrumentId(str):
 
     def suffixed(self) -> str:
         """The ``RELIANCE.NS`` / ``500325.BO`` form that Yahoo and Vibe-Trading loaders use."""
+        if self.exchange not in _SUFFIX:
+            raise ValueError(f"{self} has no such form: only NSE and BSE instruments do.")
         return self.symbol + _SUFFIX[self.exchange]
 
     @classmethod
@@ -80,4 +96,4 @@ def company_of(symbol: str) -> str:
     return symbol.rpartition(":")[2]
 
 
-__all__ = ["EXCHANGES", "InstrumentId", "company_of"]
+__all__ = ["EXCHANGES", "US_EXCHANGES", "InstrumentId", "company_of", "us_market_open"]
