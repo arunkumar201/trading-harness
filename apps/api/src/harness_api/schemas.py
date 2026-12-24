@@ -108,20 +108,23 @@ class StatusView(BaseModel):
     data: list[DataFreshness]
 
 
+GuideKey = Literal[
+    "admin",
+    "admins_two_step",
+    "people",
+    "limits",
+    "prices",
+    "model",
+    "two_step",
+    "watchlist",
+    "question",
+    "backtest",
+    "order",
+]
+
+
 class GuideStep(BaseModel):
-    key: Literal[
-        "admin",
-        "admins_two_step",
-        "people",
-        "limits",
-        "prices",
-        "model",
-        "two_step",
-        "watchlist",
-        "question",
-        "backtest",
-        "order",
-    ]
+    key: GuideKey
     done: bool = Field(description="From the app's own data. Nobody ticks it.")
 
 
@@ -1202,9 +1205,9 @@ class CustomerPlanRequest(_Body):
     plan: PlanKey | None = Field(default=None, description="Left out: the plan stays.")
     limits: dict[Meter, Annotated[int, Field(ge=0, le=10**12)] | None] | None = Field(
         default=None,
-        description="Every limit of this customer's own: it replaces all that were set. Null for one "
-        "is no limit, and one that isn't here is the plan's. `ai_cost` is in millionths of a US "
-        "dollar.",
+        description="Every limit of this customer's own: it replaces all that were set. Null for "
+        "one is no limit, and one that isn't here is the plan's. `ai_cost` is in millionths of a "
+        "US dollar.",
     )
 
     @model_validator(mode="after")

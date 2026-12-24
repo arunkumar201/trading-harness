@@ -25,10 +25,10 @@ docker compose exec -T prometheus promtool query instant http://localhost:9090 '
 | [RedisNearlyFull](redis-nearly-full.md) | Redis is over 85% full |
 | [JobsFailing](jobs-failing.md) | A background job failed for good |
 | [BackupLate](backup-late.md) | The newest backup is older than 26 hours, or there is none |
-| [BackupArchiveFailing](backup-late.md) | PostgreSQL can't archive its changes |
-| [BackupCopyLate](backup-late.md) | No copy to the other place for 6 hours |
+| [BackupArchiveFailing](backup-archive-failing.md) | PostgreSQL can't archive its changes |
+| [BackupCopyLate](backup-copy-late.md) | No copy to the other place for 6 hours |
 | [BooksDiffer](books-differ.md) | The paper account doesn't match its trades |
-| [AccountsNotReady](books-differ.md#accountsnotready) | Accounts of later organisations take no orders |
+| [AccountsNotReady](accounts-not-ready.md) | Accounts of later organisations take no orders |
 | [OutboxLate](outbox-late.md) | Order events wait over 30 seconds |
 
 ## Not watched yet

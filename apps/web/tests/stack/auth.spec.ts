@@ -27,13 +27,15 @@ async function newComputer(browser: Browser, url: string): Promise<Page> {
   const context = await browser.newContext({
     baseURL: url,
     viewport: { width: 1440, height: 900 },
+    // Or the checker can measure a color halfway through its change.
+    reducedMotion: "reduce",
   });
   return context.newPage();
 }
 
 /** The first admin, made through the setup screen and signed in. */
-async function makeAdmin(page: Page, name = "asha") {
-  await page.goto("/");
+async function makeAdmin(page: Page, name = "asha", address = "/") {
+  await page.goto(address);
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Make the first admin account" })).toBeVisible();
   await page.getByLabel("Name").fill(name);
@@ -63,7 +65,7 @@ test("first run: makes the first admin, and from then on everyone signs in", asy
   await page.goto("/account/roles");
   await expect(page).toHaveURL(/\/sign-in\?next=%2Faccount%2Froles$/);
   await expect(page.getByLabel("Name")).toBeFocused();
-  await makeAdmin(page);
+  await makeAdmin(page, "asha", "/account/roles");
   await expect(page).toHaveURL(`${stack.url}/account/roles`);
   await page.getByRole("button", { name: /Signed in as asha/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();

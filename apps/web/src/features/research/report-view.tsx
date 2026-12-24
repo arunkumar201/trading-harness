@@ -128,7 +128,7 @@ function Report({ report }: { report: ResearchReport }) {
         </Section>
       )}
       {/* Side by side where there is room, and both always there, so neither stands alone. */}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))] gap-3">
         <Section title="For the stock">
           <Claims label="Claims for the stock" claims={claimsOn("for")} {...shared} />
         </Section>

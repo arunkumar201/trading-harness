@@ -21,15 +21,14 @@ export function Join({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const api = useApi();
   const [secret] = useState(() => location.hash.slice(1));
   const [offer, setOffer] = useState<Offer | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState(
+    secret ? null : "This address has no link in it. Open the whole link that you were sent.",
+  );
 
   useEffect(() => {
     // Out of the address, so that it stays in no history and no screenshot.
     if (location.hash) history.replaceState(history.state, "", location.pathname);
-    if (!secret) {
-      setProblem("This address has no link in it. Open the whole link that you were sent.");
-      return;
-    }
+    if (!secret) return;
     let here = true;
     api.lookAtLink(secret).then(
       (found) => here && setOffer(found),

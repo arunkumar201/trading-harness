@@ -1,4 +1,5 @@
 import type { ServicesData, StatusData, StatusPart } from "../types";
+import { isoDate } from "./market/session";
 
 export const SAMPLE_SERVICES: ServicesData = {
   services: [
@@ -70,7 +71,7 @@ const STATE: Record<ServicesData["services"][number]["health"], StatusPart["stat
   not_configured: "off",
 };
 
-export const sampleStatus = (session: string, now: number): StatusData => ({
+export const sampleStatus = (session: number, now: number): StatusData => ({
   overall: "limited",
   checked_at: new Date(now).toISOString(),
   parts: SAMPLE_SERVICES.services.map(({ name, title, health, detail }) => ({
@@ -84,7 +85,7 @@ export const sampleStatus = (session: string, now: number): StatusData => ({
       key: "daily",
       title: "Daily prices",
       state: "sample",
-      as_of: session,
+      as_of: isoDate(session),
       at: null,
       detail: "Made-up prices for trying the app. They are no real market prices.",
     },

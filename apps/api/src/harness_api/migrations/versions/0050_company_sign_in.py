@@ -1,7 +1,7 @@
 """E-mail addresses on accounts, and signing in with a company's own provider (OpenID Connect).
 
-A session now says how it was opened. One that a company's provider opened counts as a recent sign-in
-only from the moment that the provider says the person proved who they are (``proved_at``).
+A session now says how it was opened. One that a company's provider opened counts as a recent
+sign-in only from the moment that the provider says the person proved who they are (``proved_at``).
 
 ``company_login`` holds each organisation's provider, ``company_identities`` who is who there, and
 ``company_login_steps`` the sign-ins that are on their way: only a hash of the browser's ticket.
@@ -26,9 +26,13 @@ _MOMENT = sa.DateTime(timezone=True)
 _NEW = ("company_login", "company_identities", "company_login_steps")
 
 
-def _organisation(**options: bool) -> sa.Column[str]:
+def _organisation(primary_key: bool = False) -> sa.Column[str]:
     return sa.Column(
-        "organisation_id", sa.String(32), nullable=False, server_default="default", **options
+        "organisation_id",
+        sa.String(32),
+        primary_key=primary_key,
+        nullable=False,
+        server_default="default",
     )
 
 

@@ -1,8 +1,8 @@
 """Puts the monthly AI budget of an organisation in front of every call to the model.
 
 It hangs on the model itself, so the chat, the research and whatever comes later all pass it. A call
-is charged the most it can cost before it is made and the real cost after, so calls made side by side
-can't pass the budget together, and a call that was cut off stays counted.
+is charged the most it can cost before it is made and the real cost after, so calls made side by
+side can't pass the budget together, and a call that was cut off stays counted.
 """
 
 from __future__ import annotations

@@ -53,7 +53,44 @@ NO_PRICES = {
     "GET /api/v1/preferences/watchlist",  # names of stocks, without a price
     "POST /api/v1/preferences/watchlist",
     "POST /api/v1/research/backtests/{run_id}/cancel",  # a run that ends has no report
+    "GET /api/v1/session/ways",
+    "POST /api/v1/session/forgot",
+    "POST /api/v1/session/company",
+    "POST /api/v1/session/company/finish",
+    "GET /api/v1/company-sign-in",
+    "POST /api/v1/company-sign-in",
+    "DELETE /api/v1/company-sign-in",
+    "POST /api/v1/account/close",
+    "GET /api/v1/invitations",
+    "POST /api/v1/invitations",
+    "DELETE /api/v1/invitations/{invitation_id}",
+    "POST /api/v1/users/{name}/link",
+    "POST /api/v1/join/look",
+    "POST /api/v1/join",
+    "GET /api/v1/billing",  # what the plan allows and how much is used
+    "POST /api/v1/billing/plan",
+    "GET /api/v1/platform/organisations",
+    "POST /api/v1/platform/organisations",
+    "PATCH /api/v1/platform/organisations/{slug}",
+    "POST /api/v1/platform/organisations/{slug}/invitation",
+    "GET /api/v1/platform/organisations/{slug}/plan",
+    "PUT /api/v1/platform/organisations/{slug}/plan",
+    "GET /api/v1/platform/activity",
+    "GET /api/v1/alert-targets",
+    "PUT /api/v1/alert-targets/email",
+    "POST /api/v1/alert-targets/email/confirm",
+    "PUT /api/v1/alert-targets/webhook",
+    "PUT /api/v1/alert-targets/telegram",
+    "PATCH /api/v1/alert-targets/{channel}",
+    "DELETE /api/v1/alert-targets/{channel}",
+    "POST /api/v1/alert-targets/{channel}/test",
+    "GET /api/v1/status",  # says of each kind of data whether it is a sample: test_trust.py
+    "GET /api/v1/guide",
+    "POST /api/v1/guide",
 }
+# ZIP files. An account made with sample prices says so in its id, a backtest and a forecast in a
+# field, and the README explains it.
+FILES = {"POST /api/v1/account/export", "POST /api/v1/admin/export"}
 # Chat passes on tool results. Its own words are covered in test_chat.py.
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
 # These need a live feed, which this app runs without. test_quotes.py checks that they are marked.
@@ -193,7 +230,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         for path, methods in app.openapi()["paths"].items()
         for method in methods
     }
-    known = checked | NO_PRICES | CHAT | LIVE
+    known = checked | NO_PRICES | FILES | CHAT | LIVE
     assert routes == known, "say here whether a new endpoint shows prices"
 
 

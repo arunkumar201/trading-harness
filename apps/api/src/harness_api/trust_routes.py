@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Request
 from starlette.responses import Response
 
@@ -26,7 +28,9 @@ from harness_api.status_page import status_view
 
 api = APIRouter(prefix="/api/v1", responses=api_errors, dependencies=api_dependencies)
 PERSON = Depends(require_person)
-_ZIP = {200: {"content": {"application/zip": {}}, "description": "A ZIP file of JSON files."}}
+_ZIP: dict[int | str, dict[str, Any]] = {
+    200: {"content": {"application/zip": {}}, "description": "A ZIP file of JSON files."}
+}
 
 
 @api.get("/status", response_model=schemas.StatusView, tags=["services"], dependencies=[VIEWER])

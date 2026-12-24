@@ -324,7 +324,7 @@ tests:
           - exp_labels: { job: backup, severity: critical }
             exp_annotations:
               summary: "PostgreSQL can't archive its newest changes, so its disk fills up"
-              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-archive-failing.md
   - name: the archive failed once and works again
     interval: 1m
     input_series:
@@ -344,7 +344,7 @@ tests:
           - exp_labels: { job: backup, severity: warning }
             exp_annotations:
               summary: "The backups were not copied to the other place for 6 hours"
-              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-copy-late.md
   - name: no other place is set
     interval: 1m
     input_series:
@@ -384,7 +384,15 @@ tests:
           - exp_labels: { job: core, severity: critical }
             exp_annotations:
               summary: "1 accounts of other organisations take no orders"
-              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/books-differ.md
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/accounts-not-ready.md
+  - name: every account takes orders
+    interval: 1m
+    input_series:
+      - { series: 'core_accounts_not_ready{job="core"}', values: 0x20 }
+    alert_rule_test:
+      - alertname: AccountsNotReady
+        eval_time: 5m
+        exp_alerts: []
   - name: order events wait for 45 seconds
     interval: 1m
     input_series:

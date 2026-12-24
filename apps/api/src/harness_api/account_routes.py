@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from starlette.datastructures import Headers
@@ -353,13 +353,14 @@ async def add_user(app: App, body: schemas.NewUserRequest) -> Response:
 )
 async def change_user(app: App, name: Id, body: schemas.UserChangeRequest) -> Response:
     before = await app.logins.users.find(name)
+    email: dict[str, Any] = {"email": body.email} if "email" in body.model_fields_set else {}
     changed = await app.logins.users.change(
         name,
         role=body.role,
         password=body.password.get_secret_value() if body.password else None,
         temporary=body.temporary,
         disabled=body.disabled,
-        **({"email": body.email} if "email" in body.model_fields_set else {}),
+        **email,
     )
     if before is not None and before.email and before.email != changed.email:
         await app.tell_old_address(before.email, changed.name)

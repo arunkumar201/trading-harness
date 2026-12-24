@@ -24,7 +24,7 @@ BOOKS = f"""
     INSERT INTO organisations (id, slug, name, created_at) VALUES ('ORG', 'ORG', 'Name', {NOW});
     INSERT INTO accounts (id, name, created_at, organisation_id)
         VALUES ('org-ORG-synthetic', 'Paper', {NOW}, 'ORG');
-    INSERT INTO ledger_entries (id, account_id, seq, kind, trading_date, realised_pnl, created_at,
+    INSERT INTO ledger_entries (id, account_id, sequence, kind, session, shares, at,
         organisation_id) VALUES ('l-ORG', 'org-ORG-synthetic', 1, 'OPENING', '2026-12-23', 0,
         {NOW}, 'ORG');
     INSERT INTO ledger_lines (entry_id, ledger_account, amount, organisation_id)
@@ -85,7 +85,7 @@ async def test_out_away_and_back(
     await customers.delete("bbb")
     assert await rows(engine, "aaa") == before["aaa"]
     assert not any(each[0] for each in (await rows(engine, "bbb")).values())
-    with pytest.raises(Exception, match="append-only|may not|cannot"):  # nobody else may
+    with pytest.raises(Exception, match=r"append-only|may not|cannot"):  # nobody else may
         await run_for("aaa", engine, "DELETE FROM ledger_lines")
 
     assert await customers.restore(file) == "bbb"
@@ -108,7 +108,9 @@ async def test_only_a_closed_one_goes_and_only_after_a_while(
     patient = CustomerFile(create_sessions(engine), Audit("test"), tmp_path / "monitoring.db")
     with pytest.raises(Refused, match="90 days"):
         await patient.delete("bbb")
-    assert await run_for("bbb", engine, "SELECT count(*) FROM users") == 1
+    # These statements run as a superuser, whom row security doesn't hold back.
+    people = "SELECT count(*) FROM users WHERE organisation_id = 'bbb'"
+    assert await run_for("bbb", engine, people) == 1
 
 
 async def test_a_file_with_a_row_of_another_customer_is_refused_whole(

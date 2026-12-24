@@ -5,8 +5,9 @@ the in-app inbox belongs in the process that serves the browser. A lock beside t
 makes sure of it: with a second process on the same file, one checks and sends, and the other
 answers its tools and waits.
 
-Each organisation has a file and a service of its own (``AlertsByOrganisation``), so a rule, a firing
-or a message can't reach another one. Where its messages go is its own too (``alert_targets``).
+Each organisation has a file and a service of its own (``AlertsByOrganisation``), so a rule, a
+firing or a message can't reach another one. Where its messages go is its own too
+(``alert_targets``).
 """
 
 from __future__ import annotations
@@ -306,7 +307,7 @@ class AlertsByOrganisation:
                 for organisation in wanted - self._others.keys():
                     with acting_as(Caller(organisation_id=organisation)):
                         await self.ours()
-                # Another process may have changed them, and one that couldn't be read is tried again.
+                # Another process may have changed them. One that couldn't be read is tried again.
                 for organisation, alerts in (
                     (FIRST_ORGANISATION, self.first),
                     *self._others.items(),

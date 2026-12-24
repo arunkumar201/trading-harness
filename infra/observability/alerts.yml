@@ -82,7 +82,7 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: PostgreSQL can't archive its newest changes, so its disk fills up
-          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-archive-failing.md
       # Not there unless BACKUP_COPY_TO is set.
       - alert: BackupCopyLate
         expr: time() - backup_copy_last_success_timestamp_seconds > 6 * 3600
@@ -90,7 +90,7 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: The backups were not copied to the other place for 6 hours
-          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-copy-late.md
   - name: trading
     rules:
       - alert: CoreDown
@@ -133,7 +133,7 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: "{{ $value }} accounts of other organisations take no orders"
-          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/books-differ.md
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/accounts-not-ready.md
       - alert: OutboxLate
         expr: outbox_lag_seconds > 30
         for: 1m

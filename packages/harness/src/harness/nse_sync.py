@@ -43,11 +43,12 @@ def load_session(day: date, paths: DataPaths | None = None, fetch: Fetch | None 
         new.parent.mkdir(parents=True)
         if file.exists():
             shutil.copyfile(file, new)
-        written = storage.write_eod(rows, paths=beside)
+        written: int = storage.write_eod(rows, paths=beside)
         file.parent.mkdir(parents=True, exist_ok=True)
         os.replace(new, file)
     return written
 
 
 def _year_file(paths: DataPaths, day: date) -> Path:
-    return paths.eod_equity / f"year={day.year}" / "data.parquet"
+    folder: Path = paths.eod_equity
+    return folder / f"year={day.year}" / "data.parquet"

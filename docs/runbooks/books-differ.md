@@ -24,10 +24,3 @@ backup first: `scripts/backup.sh`.
 2. Put the wrong row right, or [restore](restore.md) to the minute before it.
 3. `docker compose restart core`, and run the first check again. It must print no difference.
 4. Allow trading in the app.
-
-## AccountsNotReady
-
-The same for the account of an organisation after the first one, or its account could not be opened. The others go on. The log of
-`core` has `account_stopped` with the account, and the log of `api` has `account_not_ready` with the organisation. Run the first check with
-that account, `org-<id>-synthetic` or `org-<id>-bhavcopy`. Until it is right, `/readyz` says `degraded`, and `deploy.sh` takes
-that as a failed release.

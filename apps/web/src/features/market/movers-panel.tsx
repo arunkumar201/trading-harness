@@ -148,8 +148,7 @@ function Sectors({ sectors }: { sectors: MarketOverview["sectors"] }) {
             className="grid h-(--row) w-full grid-cols-[minmax(0,1fr)_4rem_4.75rem] items-center gap-x-2 px-3 text-left text-xs outline-none hover:bg-accent focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
           >
             <span className="truncate">
-              <span className="sr-only">Show the stocks of </span>
-              {sector}
+              <span className="sr-only">Show the stocks of</span> {sector}
             </span>
             <Bar share={largest ? change_pct / largest : 0} />
             <ChangePct value={change_pct} className="justify-self-end" />

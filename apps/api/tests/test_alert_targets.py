@@ -1,4 +1,4 @@
-"""Where the alerts of an organisation go: set by its admin, for it alone, and never readable again."""
+"""Where the alerts of an organisation go: set by its admin, for it alone, never readable again."""
 
 from __future__ import annotations
 

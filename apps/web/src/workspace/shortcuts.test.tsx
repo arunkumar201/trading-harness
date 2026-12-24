@@ -52,7 +52,8 @@ it("fills the ticket with S, but not while someone types or single keys are off"
   useIntents.subscribe(({ ticket }) => {
     if (ticket) asked.push(ticket);
   });
-  await user.click(screen.getByRole("textbox", { name: "Quantity" }));
+  // Not with a click: jsdom puts everything in one spot, where the panels take it for a drag of a divider.
+  act(() => screen.getByRole("textbox", { name: "Quantity" }).focus());
   await user.keyboard("s");
   expect(asked).toEqual([]);
   act(() => (document.activeElement as HTMLElement | null)?.blur());

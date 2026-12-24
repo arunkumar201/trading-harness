@@ -151,6 +151,7 @@ async def test_recovery_goes_back_to_the_earlier_state_by_itself(
         "state": "ready",
         "books": "ok",
         "limits_version": 1,
+        "accounts_not_ready": 0,
     }
     assert await state_of(engine) == ("ACTIVE", None)
     assert (await core.place("two"))["status"] == "OPEN"

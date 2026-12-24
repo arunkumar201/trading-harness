@@ -68,8 +68,8 @@ class Settings(BaseSettings):
     # Who sells the plans. none: this server belongs to one company and nothing is limited.
     # sample: a new organisation starts on a trial, plans can be chosen, and nothing is charged.
     billing_provider: Literal["none", "sample"] = "none"
-    # Encrypts where the alerts of each organisation go: webhooks and bot tokens. Without it none can
-    # be set up in the app.
+    # Encrypts where the alerts of each organisation go: webhooks and bot tokens. Without it none
+    # can be set up in the app.
     alert_targets_secret: SecretStr | None = None
     # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
     two_step_secret: SecretStr | None = None

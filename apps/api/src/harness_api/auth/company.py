@@ -115,7 +115,7 @@ class CompanyLogin:
             sealed = before.sealed_secret if before is not None else None
             if wanted.secret is not None:
                 sealed = self._seal.close(wanted.secret, organisation)
-            elif sealed is not None and (moved or before.client_id != wanted.client_id):
+            elif before is not None and sealed and (moved or before.client_id != wanted.client_id):
                 # Else an admin who can't read the secret could have it sent somewhere else.
                 raise ApiError(
                     422,

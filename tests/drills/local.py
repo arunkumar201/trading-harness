@@ -286,7 +286,7 @@ class LocalStack(Stack):
             "PATH": os.environ["PATH"],
             "DATABASE_URL": f"postgresql://{address}:{self._ports['postgres']}/harness",
         }
-        subprocess.run(  # noqa: S603
+        subprocess.run(
             [sys.executable, "-m", "harness_api.migrations"],
             env=migrate,
             cwd=self._folder,
