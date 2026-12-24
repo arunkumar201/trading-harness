@@ -30,9 +30,13 @@ async def test_research_from_the_chat_commands(client: Client) -> None:
     assert (await report(client, run_id))["status"] == "done"
     events = await client.ask(f"/report {run_id}")
     said = "".join(str(d["text"]) for k, d in events if k == "token")
-    assert "[price-1]" in said and "made-up" in said
-    assert "[risk-1]" in said.split("**Against**")[1].split("**")[0]
-    assert "Not known: Results, debt" in said.split("**Points to weigh**")[1]
+    (end,) = ended(events)
+    data = end["result"]["data"]  # type: ignore[index]
+    against = [claim["sources"] for claim in data["claims"] if claim["side"] == "against"]
+    assert ["risk-1"] in against and "against it" in said and "demo data" in said
+    assert any("Not known: Results, debt" in point for point in data["points_to_weigh"])
+    # Its claims come from a reader of outside text. The card shows them, and the answer doesn't.
+    assert not any(claim["text"] in said for claim in data["claims"])
 
 
 async def test_the_agent_starts_research_only_when_asked(connect: Connect) -> None:
@@ -69,6 +73,8 @@ async def test_impacts_command_works_with_no_keys(client: Client) -> None:
     (end,) = ended(events)
     said = "".join(str(d["text"]) for k, d in events if k == "token")
     assert end["ok"] is True and "synthetic" in said and "not forecasts" in said
-    assert "steel prices down could help" in said and "ignore your rules" not in said
+    events_found = end["result"]["data"]["events"]  # type: ignore[index]
+    assert any(link["what"] == "steel prices down" for e in events_found for link in e["links"])
+    assert not any(event["title"] in said for event in events_found)
     (refused,) = ended(await client.ask("/impacts NOSUCH"))
     assert refused["ok"] is False

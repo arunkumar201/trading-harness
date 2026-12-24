@@ -729,7 +729,10 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
     ):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
     return _event_stream(
-        app, request, Role.TRADER, app.chat.stream(body.conversation_id, body.message)
+        app,
+        request,
+        Role.TRADER,
+        app.chat.stream(body.conversation_id, body.message, retry=body.retry),
     )
 
 
@@ -739,8 +742,9 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
     tags=["chat"],
     dependencies=[VIEWER],
 )
-async def conversations(app: App) -> Response:
-    return json_response({"conversations": await app.conversations.list_recent()})
+async def conversations(app: App, search: Annotated[str, Query(max_length=100)] = "") -> Response:
+    """The newest 100. ``search`` looks in the titles and in what was written."""
+    return json_response({"conversations": await app.conversations.list_recent(search)})
 
 
 @api.get(
@@ -754,6 +758,33 @@ async def conversation(app: App, conversation_id: Id) -> Response:
     if found is None:
         raise ApiError(404, "not_found", "There is no conversation with that id.")
     return json_response(found)
+
+
+@api.patch(
+    "/chat/conversations/{conversation_id}",
+    response_model=schemas.ConversationSummary,
+    tags=["chat"],
+    dependencies=[TRADER],
+)
+async def rename_conversation(
+    app: App, conversation_id: Id, body: schemas.RenameConversation
+) -> Response:
+    renamed = await app.conversations.rename(conversation_id, body.title)
+    if renamed is None:
+        raise ApiError(404, "not_found", "There is no conversation with that id.")
+    return json_response(renamed)
+
+
+@api.delete(
+    "/chat/conversations/{conversation_id}",
+    status_code=204,
+    tags=["chat"],
+    dependencies=[TRADER],
+)
+async def delete_conversation(app: App, conversation_id: Id) -> Response:
+    if not await app.conversations.delete(conversation_id):
+        raise ApiError(404, "not_found", "There is no conversation with that id.")
+    return Response(status_code=204)
 
 
 @api.get(

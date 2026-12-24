@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from harness.research import BacktestReport
-from sqlalchemy import insert, select, update
+from sqlalchemy import delete, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.context import caller
@@ -26,6 +26,15 @@ async def _own[R: (ConversationRow, BacktestRow)](
 ) -> R | None:
     row = await session.get(table, row_id)
     return row if row is not None and row.owner_id == caller().owner else None
+
+
+def _summary(row: ConversationRow) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "title": row.title,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }
 
 
 class ConversationStore:
@@ -86,24 +95,63 @@ class ConversationStore:
             rows = (await session.execute(query)).all()
         return [(role, content) for role, content in reversed(rows) if content]
 
-    async def list_recent(self, limit: int = 50) -> list[dict[str, Any]]:
-        query = (
-            select(ConversationRow)
-            .where(ConversationRow.owner_id == caller().owner)
-            .order_by(ConversationRow.updated_at.desc())
-            .limit(limit)
+    async def rename(self, conversation_id: str, title: str) -> dict[str, Any] | None:
+        async with self._sessions.begin() as session:
+            row = await _own(session, ConversationRow, conversation_id)
+            if row is None:
+                return None
+            row.title = title
+            return _summary(row)
+
+    async def delete(self, conversation_id: str) -> bool:
+        """Its messages go with it. Orders, alerts and runs that came from it stay."""
+        async with self._sessions.begin() as session:
+            if await _own(session, ConversationRow, conversation_id) is None:
+                return False
+            await session.execute(
+                delete(ConversationRow).where(ConversationRow.id == conversation_id)
+            )
+        return True
+
+    async def drop_last_turn(self, conversation_id: str, question: str) -> None:
+        """Forget the last question and its answer, for a retry. Leaves another question alone."""
+        newest = (
+            select(MessageRow.seq, MessageRow.content)
+            .where(MessageRow.conversation_id == conversation_id, MessageRow.role == "user")
+            .order_by(MessageRow.seq.desc())
+            .limit(1)
         )
+        async with self._sessions.begin() as session:
+            row = (await session.execute(newest)).first()
+            if row is None or row.content != question:
+                return
+            await session.execute(
+                delete(MessageRow).where(
+                    MessageRow.conversation_id == conversation_id, MessageRow.seq >= row.seq
+                )
+            )
+
+    async def list_recent(self, search: str = "", limit: int = 100) -> list[dict[str, Any]]:
+        """Newest first. ``search`` looks in the titles and in what was written."""
+        query = select(ConversationRow).where(ConversationRow.owner_id == caller().owner)
+        if words := search.strip():
+            query = query.where(
+                or_(
+                    ConversationRow.title.icontains(words, autoescape=True),
+                    ConversationRow.id.in_(
+                        select(MessageRow.conversation_id)
+                        .join(ConversationRow, ConversationRow.id == MessageRow.conversation_id)
+                        .where(
+                            ConversationRow.owner_id == caller().owner,
+                            MessageRow.content.icontains(words, autoescape=True),
+                        )
+                    ),
+                )
+            )
+        query = query.order_by(ConversationRow.updated_at.desc()).limit(limit)
         async with self._sessions() as session:
             rows = (await session.scalars(query)).all()
-        return [
-            {
-                "id": row.id,
-                "title": row.title,
-                "created_at": row.created_at,
-                "updated_at": row.updated_at,
-            }
-            for row in rows
-        ]
+        return [_summary(row) for row in rows]
 
     async def get(self, conversation_id: str) -> dict[str, Any] | None:
         query = (

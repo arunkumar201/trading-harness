@@ -96,8 +96,10 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
-| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
-| `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}`. Only your own |
+| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one |
+| `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}`. Only your own. The list has the newest 100; `?search=` looks in the titles and in what was written |
+| `PATCH /api/v1/chat/conversations/{id}` body `{"title":str}` | the conversation, as in the list |
+| `DELETE /api/v1/chat/conversations/{id}` | 204. Its messages go with it; orders, alerts and runs that came from it stay |
 
 ```jsonc
 // Event
@@ -241,11 +243,25 @@ Chat stream. Each line is `event: <type>` and `data: <json>`:
 One answer stops at `CHAT_MAX_STEPS` rounds of tools, `CHAT_MAX_TOKENS` or `CHAT_TOTAL_TIMEOUT_SECONDS`. The
 first two end with an answer from what was found and a sentence saying so, the last with an `error`.
 
-With no Gemini key the chat runs in `commands` mode: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
+An answer that the person stopped, or left, is saved with a sentence that says so. In both modes a `summary` in the
+stream and in a saved chat has plain dates and rupees and no ids. The model gets the tool's own words.
+
+With no Gemini key the chat runs in `commands` mode. Plain questions work there: fixed rules
+(`harness_api/chat/understand.py`) pick the tools, and the answer is worded from their data (`chat/script.py`). What the
+rules can't place gets an answer that says so and names `GEMINI_API_KEY`. Text from outside is never repeated in such an
+answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
 With a key, the app reads the finished answer once more. When it gives a chance in percent that no tool result, question or
 earlier message holds, or leaves out the track record of a forecast, the app adds a sentence that says so.
+`propose_alert {symbol, condition, level}` and `propose_watchlist_change {action, symbols}` change nothing. Their data is
+`{"proposal":{"kind":"alert","symbol","alert":{"name","instrument_id","trigger"}}}` or
+`{"proposal":{"kind":"watchlist","action":"add"|"remove","symbols"}}`. The web app shows a card, and the person's press calls
+`create_alert` with `alert`, or changes the watchlist in the browser. The chat may use them only when the person's own
+message is about an alert or the watchlist, and it can never call `create_alert` itself.
+
+A tool in the chat needs the same role as in `POST /tools/{name}`.
+
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.
 
 Slash commands work in both modes. `/buy X 10 limit 1500` and `/cancel ID` also exist. Demo symbols are

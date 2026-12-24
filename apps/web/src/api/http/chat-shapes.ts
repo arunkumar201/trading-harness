@@ -19,8 +19,15 @@ export const toolResult = object<ToolResult>({
   synthetic: flag,
 });
 
+export const conversationSummary = object<ConversationSummary>({
+  id: text,
+  title: text,
+  created_at: text,
+  updated_at: text,
+});
+
 export const conversationList = object<{ conversations: ConversationSummary[] }>({
-  conversations: list(object({ id: text, title: text, created_at: text, updated_at: text })),
+  conversations: list(conversationSummary),
 });
 
 export const conversation = object<Conversation>({

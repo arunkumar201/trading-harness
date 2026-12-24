@@ -249,6 +249,8 @@ WRITES: dict[str, dict[str, Any]] = {
     "delete_alert": {},
     "mark_notifications_read": {},
     "list_audit_log": {},
+    "propose_alert": {},
+    "propose_watchlist_change": {},
 }
 
 

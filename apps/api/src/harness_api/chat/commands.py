@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Sequence
 
 from harness.tools import ToolRegistry, ToolResult
-from harness_research.guard import strip_links
-from harness_research.mapping import COULD, LinkedEvent
 
+from harness_api.chat.plain import tidy
+from harness_api.chat.script import answer, draft_words, footer
 from harness_api.chat.turn import Call, Turn
 
 HELP = """Commands you can use:
@@ -66,15 +67,13 @@ def is_command(message: str) -> bool:
     return message.startswith("/") and message[1:].split(maxsplit=1)[:1] != []
 
 
-async def run_command(turn: Turn) -> None:
+async def run_command(turn: Turn, earlier: Sequence[str] = ()) -> None:
+    """``earlier`` is the text of the chat so far, oldest first."""
     if plain := _PLAIN_QUOTE.fullmatch(turn.message.strip()):
         await _call(turn, "get_quote", {"symbol": plain[1].upper()})
         return
     if not is_command(turn.message):
-        turn.say(
-            "Free-text chat needs a Gemini key (`GEMINI_API_KEY`), and none is set. "
-            "Commands work without it.\n\n" + HELP
-        )
+        await answer(turn, earlier)
         return
     name, _, rest = turn.message[1:].strip().partition(" ")
     name, rest = name.lower(), rest.strip()
@@ -116,7 +115,7 @@ async def run_command(turn: Turn) -> None:
         else:
             turn.say("Which run? For example `/report ID`.")
     elif name == "impacts":
-        await _impacts(turn, rest.split()[0] if rest else None)
+        await _call(turn, "get_event_impacts", {"symbol": rest.split()[0]} if rest else {})
     elif name == "stop":
         if rest:
             await _call(turn, "cancel_research", {"run_id": rest.split()[0]})
@@ -138,45 +137,21 @@ async def run_command(turn: Turn) -> None:
 
 
 async def _report(turn: Turn, run_id: str) -> None:
+    """The claims were written by a model that read strangers' text, so only the card shows them."""
     (outcome,) = await turn.run_all(
         [Call(uuid.uuid4().hex, "get_research_report", {"run_id": run_id})]
     )
     if not isinstance(outcome, ToolResult):
         turn.say(str(outcome))
         return
+    sides = [claim["side"] for claim in outcome.data.get("claims", [])]
     parts = [describe(outcome)]
-    for side, heading in (("for", "For"), ("against", "Against"), ("neutral", "Other facts")):
-        lines = [
-            f"- {claim['text']} [{', '.join(claim['sources'])}] "
-            f"({'opinion, ' if claim['opinion'] else ''}{claim['confidence']} confidence)"
-            for claim in outcome.data.get("claims", [])
-            if claim["side"] == side
-        ]
-        if lines:
-            parts.append("\n".join([f"**{heading}**", "", *lines]))
-    if points := outcome.data.get("points_to_weigh"):
-        parts.append("\n".join(["**Points to weigh**", "", *(f"- {point}" for point in points)]))
+    if sides:
+        parts.append(
+            f"It has {sides.count('for')} points for the stock, {sides.count('against')} against "
+            f"it and {sides.count('neutral')} other facts. The card lists them with their sources."
+        )
     turn.say("\n\n".join(parts))
-
-
-async def _impacts(turn: Turn, symbol: str | None) -> None:
-    arguments = {"symbol": symbol} if symbol else {}
-    (outcome,) = await turn.run_all([Call(uuid.uuid4().hex, "get_event_impacts", arguments)])
-    if not isinstance(outcome, ToolResult):
-        turn.say(str(outcome))
-        return
-    lines = []
-    for event in map(LinkedEvent.model_validate, outcome.data["events"]):
-        lines.append(f"- {strip_links(event.title)} ({strip_links(event.source)})")
-        for link in event.links:
-            stocks = ", ".join(link.stocks)
-            if more := link.stocks_total - len(link.stocks):
-                stocks += f" and {more} more"
-            if link.stocks_without_prices:
-                others = ", ".join(link.stocks_without_prices)
-                stocks += f"{'; ' if stocks else ''}{others} (no prices here)"
-            lines.append(f"  - {link.what} {COULD[link.direction]} {stocks}: {link.reason}")
-    turn.say("\n\n".join(filter(None, [describe(outcome), "\n".join(lines)])))
 
 
 async def _order(turn: Turn, side: str) -> None:
@@ -201,11 +176,12 @@ async def _call(turn: Turn, tool: str, arguments: dict[str, object]) -> None:
 
 
 def describe(result: ToolResult) -> str:
-    origin = f"Source: {result.source}" + (f", as of {result.as_of}" if result.as_of else "")
-    demo = " This is synthetic demo data." if result.synthetic else ""
-    return f"{result.summary}\n\n{origin}.{demo}"
+    """The app shows the source of each step, so the words only say how old the figures are."""
+    drafted = "draft" in result.data
+    said = draft_words(result) if drafted else tidy(result.summary)
+    return "\n\n".join(part for part in (said, footer([result])) if part)
 
 
 async def _services(registry: ToolRegistry) -> str:
-    lines = [f"- **{s.title}**: {s.health.value}. {s.detail}" for s in await registry.statuses()]
+    lines = [f"- **{s.title}**: {tidy(s.detail)}" for s in await registry.statuses()]
     return "\n".join(["Connected services:", "", *lines, "", "Live trading is off."])

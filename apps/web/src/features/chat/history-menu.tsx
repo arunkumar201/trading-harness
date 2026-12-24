@@ -8,13 +8,21 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { formatDateTime } from "@/lib/format";
 
 import { useChatStore } from "./store";
 
-export function HistoryMenu({ onOpen }: { onOpen: (id: string) => void }) {
+interface HistoryMenuProps {
+  onOpen: (id: string) => void;
+  onShowAll: () => void;
+}
+
+const SHOWN = 8;
+
+export function HistoryMenu({ onOpen, onShowAll }: HistoryMenuProps) {
   const [open, setOpen] = useState(false);
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -26,6 +34,8 @@ export function HistoryMenu({ onOpen }: { onOpen: (id: string) => void }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-80 w-64">
         <Conversations onOpen={onOpen} />
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onShowAll}>Search and manage all chats</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -44,7 +54,7 @@ function Conversations({ onOpen }: { onOpen: (id: string) => void }) {
   }
   if (!data.length)
     return <p className="px-2 py-1.5 text-muted-foreground">No earlier chats yet.</p>;
-  return data.map((item) => (
+  return data.slice(0, SHOWN).map((item) => (
     <DropdownMenuItem
       key={item.id}
       onSelect={() => onOpen(item.id)}

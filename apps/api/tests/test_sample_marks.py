@@ -27,6 +27,8 @@ NO_PRICES = {
     "GET /api/v1/intelligence/impacts",  # marks its own headlines and stocks: test_api.py
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
+    "PATCH /api/v1/chat/conversations/{conversation_id}",
+    "DELETE /api/v1/chat/conversations/{conversation_id}",
     "GET /api/v1/audit",  # who did what; a price in it is one a person typed, not a market price
     "GET /api/v1/users",
     "POST /api/v1/users",
@@ -58,6 +60,9 @@ NO_PRICE_TOOLS = {
     "get_forecast_scorecard",
     "list_model_states",
     "list_audit_log",
+    # The level is the person's own.
+    "propose_alert",
+    "propose_watchlist_change",
 }
 TOOLS: dict[str, dict[str, Any]] = {
     "list_instruments": {},

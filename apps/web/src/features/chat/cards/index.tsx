@@ -1,0 +1,240 @@
+import { lazy, Suspense, useMemo, type ReactNode } from "react";
+
+import { liveAnalysis } from "@/api/http/analysis-shapes";
+import { researchRuns } from "@/api/http/analyst-shapes";
+import type { Decode } from "@/api/http/decode";
+import { stockForecasts } from "@/api/http/forecast-shapes";
+import {
+  announcementsData,
+  eventsData,
+  impactsData,
+  marketOverview,
+  marketRegime,
+} from "@/api/http/market-shapes";
+import { accountSnapshot } from "@/api/http/paper-shapes";
+import { backtestRun } from "@/api/http/research-shapes";
+import { serverAlerts } from "@/api/http/tool-shapes";
+import { ErrorBoundary } from "@/components/error-boundary";
+import { labelOf, toKey } from "@/lib/instrument";
+import { useIntents } from "@/workspace/preferences";
+
+import type { ToolCallView } from "../store";
+import { baseName } from "../tool-info";
+import type { ChartProps } from "./chart";
+import { MarketView, RegimeView } from "./market";
+import { AnnouncementsView, EventsView, ImpactsView, StockNewsView } from "./news";
+import { ResultCard } from "./parts";
+import { measures, priceHistory, quoteView, scanRows, stockNews } from "./shapes";
+import { AnalysisView, CompareView, ForecastView, QuoteView, ScanView } from "./stock";
+import {
+  AccountView,
+  AlertsView,
+  BacktestView,
+  MeasuresView,
+  ResearchRunsView,
+  ResearchView,
+} from "./work";
+
+const CardChart = lazy(() => import("./chart"));
+
+const Chart = (props: ChartProps) => (
+  <Suspense fallback={<div className="h-52" />}>
+    <CardChart {...props} />
+  </Suspense>
+);
+
+/** The data in the shape a card needs, or null: then the step and the words have to do. */
+function read<T>(tool: ToolCallView, decode: Decode<T>, part?: string): T | null {
+  try {
+    return decode(part ? tool.result?.data[part] : tool.result?.data, "data");
+  } catch {
+    return null;
+  }
+}
+
+interface Drawn {
+  title: string;
+  body: ReactNode;
+}
+
+const STRATEGY = {
+  momentum: "momentum",
+  mean_reversion: "mean reversion",
+  equal_weight: "equal weight",
+};
+
+/** The table or chart for one result. Null for a tool without one, or data that can't be read. */
+function draw(tool: ToolCallView): Drawn | null {
+  switch (baseName(tool.name)) {
+    case "get_market_overview": {
+      const data = read(tool, marketOverview);
+      return data && { title: "The market", body: <MarketView data={data} /> };
+    }
+    case "get_market_regime": {
+      const data = read(tool, marketRegime);
+      return data && { title: "State of the market", body: <RegimeView data={data} /> };
+    }
+    case "get_quote": {
+      const data = read(tool, quoteView);
+      if (data)
+        return { title: `Price of ${labelOf(data.symbol)}`, body: <QuoteView data={data} /> };
+      return drawPrices(tool);
+    }
+    case "get_price_history":
+      return drawPrices(tool);
+    case "get_live_analysis": {
+      const data = read(tool, liveAnalysis)?.analysis;
+      if (!data) return null;
+      return {
+        title: `Technical reading of ${labelOf(toKey(data.instrument))}`,
+        body: <AnalysisView data={data} />,
+      };
+    }
+    case "scan_live_analysis": {
+      const rows = read(tool, scanRows)?.rows;
+      return rows?.length ? { title: "By technical score", body: <ScanView rows={rows} /> } : null;
+    }
+    case "get_stock_forecast": {
+      const data = read(tool, stockForecasts);
+      return data?.forecasts.length
+        ? { title: `Forecasts for ${labelOf(data.symbol)}`, body: <ForecastView data={data} /> }
+        : null;
+    }
+    case "run_backtest": {
+      const run = read({ ...tool, result: tool.result && withRunId(tool.result) }, backtestRun);
+      if (!run) return null;
+      const { report } = run;
+      return {
+        title: `Backtest of ${STRATEGY[report.spec.strategy]}`,
+        body: (
+          <>
+            <BacktestView metrics={report.metrics} report={report} />
+            <div className="border-t">
+              <Chart kind="equity" points={report.equity} />
+            </div>
+          </>
+        ),
+      };
+    }
+    case "get_paper_account": {
+      const data = read(tool, accountSnapshot);
+      return data && { title: "Your paper account", body: <AccountView data={data} /> };
+    }
+    case "get_paper_performance": {
+      const data = read(tool, measures);
+      return data && { title: "How the account did", body: <MeasuresView data={data} /> };
+    }
+    case "start_research":
+    case "get_research_report": {
+      const id = tool.result?.data["run_id"];
+      if (typeof id !== "string") return null;
+      const about = tool.result?.data["symbol"] ?? tool.arguments["symbol"];
+      const title = typeof about === "string" ? `Research on ${labelOf(toKey(about))}` : "Research";
+      return { title, body: <ResearchView id={id} /> };
+    }
+    case "list_research_runs": {
+      const runs = read(tool, researchRuns)?.runs;
+      return runs?.length ? { title: "Your research", body: <Runs runs={runs} /> } : null;
+    }
+    case "list_alerts": {
+      const alerts = read(tool, serverAlerts)?.alerts;
+      return alerts?.length ? { title: "Alerts", body: <AlertsView alerts={alerts} /> } : null;
+    }
+    case "get_stock_news": {
+      const data = read(tool, stockNews);
+      return data?.news.length
+        ? { title: `News for ${labelOf(data.symbol)}`, body: <StockNewsView data={data} /> }
+        : null;
+    }
+    case "get_company_announcements": {
+      const data = read(tool, announcementsData);
+      return data?.announcements.length
+        ? {
+            title: `Announcements of ${labelOf(data.symbol)}`,
+            body: <AnnouncementsView data={data.announcements} />,
+          }
+        : null;
+    }
+    case "get_event_impacts": {
+      const events = read(tool, impactsEvents, "events");
+      return events?.length
+        ? {
+            title: "Headlines and the stocks they could touch",
+            body: <ImpactsView data={events} />,
+          }
+        : null;
+    }
+    case "get_world_events": {
+      const events = read(tool, worldEvents, "events");
+      return events?.length ? { title: "World news", body: <EventsView data={events} /> } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+const META = { source: "", as_of: null, synthetic: false, stocks_synthetic: false, detail: "" };
+/** The tools send the events alone. The route behind the news panel sends more around the same ones. */
+const impactsEvents: Decode<ReturnType<typeof impactsData>["events"]> = (events, path) =>
+  impactsData({ events, note: "", meta: META }, path).events;
+const worldEvents: Decode<ReturnType<typeof eventsData>["events"]> = (events, path) =>
+  eventsData({ events, meta: { ...META, health: "ok" } }, path).events;
+
+/** The tool gives the report with its `run_id` beside it. The route gives `{ id, report }`. */
+const withRunId = (result: NonNullable<ToolCallView["result"]>) => ({
+  ...result,
+  data: {
+    id: result.data["run_id"] ?? result.data["id"],
+    created_at: "",
+    report: result.data["report"] ?? result.data,
+  },
+});
+
+function drawPrices(tool: ToolCallView): Drawn | null {
+  const data = read(tool, priceHistory);
+  if (!data || data.bars.length < 2) return null;
+  return {
+    title: `Prices of ${labelOf(toKey(data.symbol))}`,
+    body: <Chart kind="price" points={data.bars} />,
+  };
+}
+
+function Runs({ runs }: { runs: ReturnType<typeof researchRuns>["runs"] }) {
+  const openResearch = useIntents((state) => state.openResearch);
+  return <ResearchRunsView runs={runs} onOpen={openResearch} />;
+}
+
+/** Tables and charts under an answer. Stocks that were looked at together stand in one table. */
+export function ResultCards({ tools }: { tools: readonly ToolCallView[] }) {
+  const cards = useMemo(() => {
+    const done = tools.filter(({ state }) => state === "done");
+    const readings = done.filter(({ name }) => baseName(name) === "get_live_analysis");
+    const compared = readings.flatMap((tool) => read(tool, liveAnalysis)?.analysis ?? []);
+    const isComparison = compared.length > 1;
+    const drawn = (isComparison ? done.filter((tool) => !readings.includes(tool)) : done).flatMap(
+      (tool) => {
+        const card = draw(tool);
+        return card
+          ? [{ ...card, id: tool.call_id, synthetic: tool.result?.synthetic ?? false }]
+          : [];
+      },
+    );
+    if (!isComparison) return drawn;
+    return [
+      {
+        id: "compare",
+        title: "Side by side",
+        synthetic: compared.some(({ synthetic }) => synthetic),
+        body: <CompareView rows={compared} />,
+      },
+      ...drawn,
+    ];
+  }, [tools]);
+  return cards.map(({ id, title, synthetic, body }) => (
+    <ErrorBoundary key={id} name={title}>
+      <ResultCard title={title} synthetic={synthetic}>
+        {body}
+      </ResultCard>
+    </ErrorBoundary>
+  ));
+}

@@ -14,7 +14,13 @@ import {
   useChatStore,
 } from "./store";
 import type { MessageView, ToolCallView } from "./store";
-import { changesAccount, changesBacktests, mayHaveTraded, resultDraft } from "./tool-info";
+import {
+  changesAccount,
+  changesBacktests,
+  mayHaveTraded,
+  resultDraft,
+  resultProposal,
+} from "./tool-info";
 
 export interface Backend {
   api: HarnessApi;
@@ -37,7 +43,7 @@ let current: Run | null = null;
 let loading = 0;
 
 /** Sends a message. Returns false when there is nothing to send or an answer is still coming. */
-export function sendMessage(backend: Backend, input: string): boolean {
+export function sendMessage(backend: Backend, input: string, retry = false): boolean {
   const text = input.trim();
   if (!text || current) return false;
   loading += 1;
@@ -55,7 +61,7 @@ export function sendMessage(backend: Backend, input: string): boolean {
     running: true,
     announcement: "",
   }));
-  void consume(run, backend.api, text);
+  void consume(run, backend.api, text, retry);
   return true;
 }
 
@@ -66,7 +72,7 @@ export function stopAnswer(): void {
   run.controller.abort();
 }
 
-/** Sends the question of a failed answer again, in place of the first try. */
+/** Sends the question of an answer again. The new answer takes the place of the first, also in the kept chat. */
 export function retryAnswer(backend: Backend, answerId: string): void {
   if (current) return;
   const { messages } = useChatStore.getState();
@@ -74,7 +80,7 @@ export function retryAnswer(backend: Backend, answerId: string): void {
   const question = messages[at - 1];
   if (question?.role !== "user") return;
   useChatStore.setState({ messages: messages.toSpliced(at - 1, 2) });
-  sendMessage(backend, question.content);
+  sendMessage(backend, question.content, true);
 }
 
 /**
@@ -140,11 +146,19 @@ function newMessage(
   return { id: localId(), role, content, tools: [], state, error: null, mayHaveTraded: false };
 }
 
-async function consume(run: Run, api: HarnessApi, message: string): Promise<void> {
+async function consume(
+  run: Run,
+  api: HarnessApi,
+  message: string,
+  isRetry: boolean,
+): Promise<void> {
   try {
     const { conversationId: conversation_id } = useChatStore.getState();
     const { signal } = run.controller;
-    for await (const event of api.streamChat({ conversation_id, message }, { signal })) {
+    // With no chat yet, the first try never reached the backend.
+    const retry = isRetry && conversation_id !== null ? { retry: true } : {};
+    const question = { conversation_id, message, ...retry };
+    for await (const event of api.streamChat(question, { signal })) {
       if (current !== run) return;
       if (event.type === "done") return finish(run, "done", null);
       if (event.type === "error") return finish(run, "failed", event.message);
@@ -243,7 +257,11 @@ function announce(answer: MessageView | undefined): string {
   if (answer.state === "failed") return `The answer failed. ${answer.error ?? ""}`;
   if (answer.state === "stopped") return "Answer stopped.";
   const summaries = answer.tools.map((tool) => tool.result?.summary ?? tool.error ?? "");
-  const drafted = answer.tools.some(resultDraft) ? " An order draft waits for you to confirm." : "";
+  const drafted = answer.tools.some(resultDraft)
+    ? " An order draft waits for you to confirm."
+    : answer.tools.some(resultProposal)
+      ? " A suggested change waits for you to confirm."
+      : "";
   return `Answer: ${answer.content || summaries.join(" ")}${drafted}`.replace(/[*`#|]/g, "");
 }
 

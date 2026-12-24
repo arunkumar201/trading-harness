@@ -1,4 +1,4 @@
-import { ApiError, type CallOptions } from "../client";
+import { ApiError, type CallOptions, type ChatQuestion } from "../client";
 import type { ChatEvent, RequestBody } from "../types";
 import { chatEvent } from "./chat-shapes";
 import { abortError, decoded, parseJson } from "./errors";
@@ -15,7 +15,7 @@ const CUT_SHORT = "The answer stopped before it was finished. Try again.";
  */
 export async function* streamChat(
   transport: Transport,
-  { conversation_id, message }: { conversation_id: string | null; message: string },
+  question: ChatQuestion,
   { signal }: CallOptions = {},
 ): AsyncGenerator<ChatEvent, void, undefined> {
   if (signal?.aborted) throw abortError();
@@ -31,7 +31,7 @@ export async function* streamChat(
   try {
     const body = await transport.stream("/api/v1/chat", {
       method: "POST",
-      body: { conversation_id, message } satisfies RequestBody<"ChatRequest">,
+      body: { ...question, retry: question.retry ?? false } satisfies RequestBody<"ChatRequest">,
       signal: connection.signal,
     });
     started = true;

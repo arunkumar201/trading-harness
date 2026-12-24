@@ -119,11 +119,12 @@ export interface HarnessApi {
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
 
-  streamChat(
-    request: { conversation_id: string | null; message: string },
-    options?: CallOptions,
-  ): AsyncIterable<ChatEvent>;
-  listConversations(options?: CallOptions): Promise<ConversationSummary[]>;
+  streamChat(request: ChatQuestion, options?: CallOptions): AsyncIterable<ChatEvent>;
+  /** Newest first. `search` looks in the names and in what was written. */
+  listConversations(options?: CallOptions & { search?: string }): Promise<ConversationSummary[]>;
+  renameConversation(id: string, title: string): Promise<ConversationSummary>;
+  /** For good. Orders, alerts and runs that came from it stay. */
+  deleteConversation(id: string): Promise<void>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
 
   getSession(options?: CallOptions): Promise<Session>;
@@ -143,6 +144,13 @@ export interface HarnessApi {
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;
+}
+
+export interface ChatQuestion {
+  conversation_id: string | null;
+  message: string;
+  /** Answers the last question of the chat again, in place of its first answer. */
+  retry?: boolean;
 }
 
 export class ApiError extends Error {

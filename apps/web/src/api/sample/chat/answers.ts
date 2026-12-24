@@ -1,5 +1,5 @@
 import type { HarnessApi } from "../../client";
-import type { AccountSnapshot, BacktestSpec, OrderDraft, ToolResult } from "../../types";
+import type { AccountSnapshot, BacktestSpec, NewAlert, OrderDraft, ToolResult } from "../../types";
 import {
   formatDateTime,
   formatInr,
@@ -8,7 +8,9 @@ import {
   formatQuantity,
   formatSignedInr,
 } from "@/lib/format";
+import { triggerText } from "@/lib/alert-trigger";
 import { recordText } from "@/lib/forecast-words";
+import { toInstrumentId } from "@/lib/instrument";
 import { orderName } from "@/lib/order-words";
 import { SAMPLE_SOURCE } from "../meta";
 import { changePct } from "../market/views";
@@ -33,9 +35,10 @@ export type ChatBackend = Pick<
   | "runBacktest"
   | "getAccount"
   | "cancelOrder"
+  | "listInstruments"
 > & { draftOrder: (order: OrderDraft["ticket"]) => Promise<OrderDraft> };
 
-const FREE_CHAT = `Free chat needs the backend with a Gemini key. Here I answer commands only:\n\n${HELP}`;
+const FREE_CHAT = `No AI model is connected to this sample, so I can only answer simple questions and commands. The backend answers more, and with a Gemini key it talks freely.\n\n${HELP}`;
 
 const CHAT_BACKTEST: Omit<BacktestSpec, "strategy"> = {
   symbols: null,
@@ -89,6 +92,9 @@ export async function answer(
       return { tool: newsTool(api) };
     case "order":
       return { tool: orderTool(api, command) };
+    case "alert":
+    case "watchlist":
+      return { tool: proposalTool(command) };
     case "cancel":
       return { tool: cancelTool(api, command.id) };
   }
@@ -232,6 +238,46 @@ const orderTool = (
     };
   },
 });
+
+/** Suggests a change and makes none. The person confirms it on its card. */
+const proposalTool = (command: Extract<Command, { kind: "alert" | "watchlist" }>): ToolAnswer => {
+  if (command.kind === "watchlist") {
+    const { action, symbols } = command;
+    return {
+      name: "propose_watchlist_change",
+      arguments: { action },
+      run: async () => ({
+        result: result(
+          "A suggested change of the watchlist.",
+          { proposal: { kind: "watchlist", action, symbols } },
+          null,
+          "Your request",
+        ),
+        text: "Nothing is changed yet. Check the card and press the button to change your watchlist.",
+      }),
+    };
+  }
+  const { symbol, side, level } = command;
+  const trigger = { kind: "price_level", side, level } as const;
+  const alert: NewAlert = {
+    name: `${symbol}, ${triggerText(trigger)}`.slice(0, 80),
+    instrument_id: toInstrumentId(symbol),
+    trigger,
+  };
+  return {
+    name: "propose_alert",
+    arguments: { symbol },
+    run: async () => ({
+      result: result(
+        "A suggested alert.",
+        { proposal: { kind: "alert", symbol, alert } },
+        null,
+        "Your request",
+      ),
+      text: "Nothing is set yet. Check the alert on the card and press Set alert.",
+    }),
+  };
+};
 
 const cancelTool = (api: ChatBackend, id: string): ToolAnswer => ({
   name: "cancel_paper_order",

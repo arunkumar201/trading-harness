@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 import { AlertWatcher } from "@/features/alerts";
+import { AssistantPage, useAssistantView } from "@/features/chat";
 
 import { CommandPalette } from "./command-palette";
 import { DesktopLayout } from "./desktop-layout";
@@ -15,11 +16,14 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const wide = useMediaQuery("(min-width: 1024px)");
   const isReady = useUrlSync(wide);
   useEffect(followOtherTabs, []);
+  const assistant = useAssistantView();
   if (!isReady) return null;
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <TopBar />
-      <main className="min-h-0 flex-1">{wide ? <DesktopLayout /> : <NarrowLayout />}</main>
+      <main className="min-h-0 flex-1">
+        {assistant.isOpen ? <AssistantPage /> : wide ? <DesktopLayout /> : <NarrowLayout />}
+      </main>
       <CommandPalette onSignedOut={onSignedOut} />
       <LayoutsDialog />
       <AlertWatcher />
