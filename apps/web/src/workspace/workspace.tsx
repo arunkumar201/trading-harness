@@ -1,12 +1,14 @@
 import { useEffect } from "react";
 
 import { AlertWatcher } from "@/features/alerts";
+import { InstructionsPage } from "@/features/assistant-settings";
 import { AssistantPage, useAssistantView } from "@/features/chat";
 import { GoalsPage, useGoalsView } from "@/features/goals";
 import { GuideBar } from "@/features/guide";
 import { AccountFigures, StopBar } from "@/features/trading";
 
 import { AppShell } from "./app-shell";
+import { AssistantNav } from "./assistant-nav";
 import { CommandPalette } from "./command-palette";
 import { CustomizeDialog } from "./customize-dialog";
 import { useDensity } from "./density";
@@ -54,10 +56,19 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
         </>
       }
     >
-      {assistant.isOpen ? (
-        <AssistantPage />
-      ) : goals.isOpen ? (
-        <GoalsPage />
+      {assistant.isOpen || goals.isOpen ? (
+        <div className="flex h-full min-h-0 flex-col">
+          <AssistantNav />
+          <div className="min-h-0 flex-1">
+            {goals.isOpen ? (
+              <GoalsPage />
+            ) : assistant.page === "instructions" ? (
+              <InstructionsPage />
+            ) : (
+              <AssistantPage />
+            )}
+          </div>
+        </div>
       ) : wide ? (
         <DesktopLayout />
       ) : (

@@ -196,6 +196,13 @@ export type McpKeys = From<"McpKeyList", "path", { keys: McpKey[] }>;
 /** The only answer with the key itself. */
 export type NewMcpKey = McpKey & From<"NewMcpKey", "path" | "key">;
 
+export type AssistantSettings = From<
+  "AssistantSettingsView",
+  "instructions" | "max_steps" | "max_tokens" | "most_steps" | "most_tokens" | "model"
+>;
+/** What is sent to be saved. */
+export type AssistantWishes = Pick<AssistantSettings, "instructions" | "max_steps" | "max_tokens">;
+
 // Market -----------------------------------------------------------------------------------------
 
 export type Instrument = From<"Instrument", "symbol" | "name" | "sector" | "exchange" | "isin">;
