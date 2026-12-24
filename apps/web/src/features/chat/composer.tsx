@@ -14,6 +14,7 @@ import { WaitingFiles } from "./attachment-list";
 import { fillCommand, matchCommands, type Command } from "./commands";
 import { addFiles, clearFiles, ONLY_FILES, ready, uploading, useFiles } from "./files";
 import { MessageQueue } from "./message-queue";
+import { MicButton } from "./mic-button";
 import { ModeName } from "./mode-note";
 import { queueMessage, stopAnswer } from "./run";
 import { optionId, SlashMenu } from "./slash-menu";
@@ -183,6 +184,12 @@ export function Composer({ onSend }: ComposerProps) {
             >
               <PaperclipIcon aria-hidden />
             </Button>
+            <MicButton
+              onWords={(words) =>
+                // Read when the words arrive: the person may have typed meanwhile.
+                change([useChatStore.getState().draft.trimEnd(), words].filter(Boolean).join(" "))
+              }
+            />
             <ModeName className="max-w-48" />
             <span className="ml-auto truncate text-2xs text-muted-foreground @max-md:hidden">
               {running ? "Enter sends it after this answer" : "Shift+Enter for a new line"}
