@@ -14,7 +14,8 @@ It only takes an organisation that was closed at least ``CLOSED_DATA_DAYS`` ago,
 address again, and is for good. Its rows in the activity log stay, because no row of that log can go
 without breaking the check of all others. ``restore`` brings an organisation back suspended, on a
 server of the same version that doesn't have it. Not in the file: open sessions, unused links,
-waiting jobs, unsent events and where alerts are sent. The activity log is, for reading,
+waiting jobs, unsent events, where alerts are sent,
+broker connections and keys for assistants. The activity log is, for reading,
 and isn't put back.
 """
 
@@ -65,6 +66,8 @@ _LEFT_OUT = frozenset(
         "jobs",
         "outbox",
         "alert_targets",
+        "broker_connections",
+        "mcp_keys",
     }
 )
 # A number over the rows of all customers. The order is kept and the numbers are new.

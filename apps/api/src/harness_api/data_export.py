@@ -5,7 +5,7 @@ the public prices, news and forecasts that every organisation sees.
 
 Two more rules decide what goes in. A secret never does: no password hash, authenticator secret,
 recovery code or session key. And nobody gets another person's private work: chats, backtests,
-research and order drafts are only in the download of whoever made them, for an admin too.
+research, goals and order drafts are only in the download of whoever made them, for an admin too.
 """
 
 from __future__ import annotations
@@ -30,16 +30,20 @@ from harness_api.db import (
     AuditRow,
     BacktestRow,
     Base,
+    BrokerConnectionRow,
     ConversationRow,
     CustomerLimitRow,
     DailyPriceDayRow,
     DomainEventRow,
     FillRow,
     ForecastRow,
+    GoalRow,
+    GoalRunRow,
     LayoutRow,
     LedgerEntryRow,
     LedgerLineRow,
     LoginSessionRow,
+    McpKeyRow,
     MessageRow,
     ModelRow,
     OrderDraftRow,
@@ -54,6 +58,7 @@ from harness_api.db import (
     UsageRow,
     UserRow,
     WatchlistRow,
+    WorkspaceRow,
     WorldEventImpactRow,
     WorldEventRow,
 )
@@ -92,11 +97,15 @@ Made {at} IST for {who}.
 profile.json        your login: name, e-mail address, role and dates
 sessions.json       where you are signed in now
 watchlist.json      the stocks you watch
+workspace.json      your other watchlists, saved screens, and how you arranged the workspace
 layouts.json        the screens you saved
 chats.json          your conversations with the assistant, every message
 backtests.json      your finished backtests, with their full reports
 research.json       your research runs and their reports
 order_drafts.json   orders that the chat prepared for you
+goals.json          the goals you set, with the report of every run
+brokers.json        the brokers you connected, without their login tokens
+assistant_keys.json the keys you made for your own assistant, without the keys themselves
 activity.json       what the activity log says about you: sign-ins, orders and changes
 
 Times are in UTC. Each file is JSON, which opens in a text editor and can be read by other programs.
@@ -131,8 +140,8 @@ server with several customers the numbers have gaps, where the entries are anoth
 
 Not in here:
 - passwords, two-step sign-in secrets and sessions
-- chats, backtests, research and order drafts. They are private to whoever made them, for an admin
-  too. Each person downloads their own under Account, Your data
+- chats, backtests, research, goals and order drafts. They are private to whoever made them, for an
+  admin too. Each person downloads their own under Account, Your data
 - market prices, which belong to the exchange or the supplier they came from
 
 This is a copy to read or to move elsewhere. It is not a backup: it can't be loaded back.
@@ -186,12 +195,17 @@ class DataExport:
         async with self._sessions() as session:
             user = await session.get(UserRow, mine) if mine else None
             watched = await session.get(WatchlistRow, mine)
+            workspace = await session.get(WorkspaceRow, mine)
         await archive.one("profile.json", _profile(user) if user else {"login": "owner"})
         await archive.one(
             "watchlist.json",
             {"symbols": watched.symbols, "updated_at": watched.updated_at}
             if watched
             else {"symbols": None},
+        )
+        await archive.one(
+            "workspace.json",
+            _columns(workspace, "workspace", "updated_at") if workspace else {"workspace": None},
         )
         of_session = LoginSessionRow.user_id == mine if mine else LoginSessionRow.user_id.is_(None)
         await archive.rows(
@@ -236,6 +250,21 @@ class DataExport:
                 lambda row: _all_columns(row, without=("owner_id",)),
             ),
         )
+        await archive.rows("goals.json", self._goals(who.owner))
+        await archive.rows(
+            "brokers.json",
+            self._read(
+                select(BrokerConnectionRow).where(BrokerConnectionRow.owner_id == who.owner),
+                lambda row: _columns(row, "broker", "account_label", "connected_at", "expires_at"),
+            ),
+        )
+        await archive.rows(
+            "assistant_keys.json",
+            self._read(
+                select(McpKeyRow).where(McpKeyRow.owner_id == who.owner),
+                lambda row: _columns(row, "id", "name", "created_at", "expires_at", "last_used_at"),
+            ),
+        )
         about = select(AuditRow).where(concerns(who.user)).order_by(AuditRow.seq)
         if user is not None:  # someone else may have had the name before
             about = about.where(AuditRow.at >= user.created_at)
@@ -268,6 +297,23 @@ class DataExport:
                     **_columns(chat, "id", "title", "created_at", "updated_at"),
                     "messages": [
                         _columns(m, "role", "content", "tool_calls", "created_at") for m in found
+                    ],
+                }
+                session.expunge_all()
+
+    async def _goals(self, owner: str) -> AsyncIterator[dict[str, Any]]:
+        async with self._sessions() as session:
+            query = select(GoalRow).where(GoalRow.owner_id == owner).order_by(GoalRow.created_at)
+            for goal in (await session.scalars(query)).all():
+                found = await session.scalars(
+                    select(GoalRunRow)
+                    .where(GoalRunRow.goal_id == goal.id)
+                    .order_by(GoalRunRow.created_at)
+                )
+                yield {
+                    **_all_columns(goal, without=("owner_id", "user_id", "organisation_id")),
+                    "runs": [
+                        _all_columns(r, without=("goal_id", "organisation_id")) for r in found
                     ],
                 }
                 session.expunge_all()
@@ -312,6 +358,7 @@ class DataExport:
                 ("chats", ConversationRow.owner_id),
                 ("backtests", BacktestRow.owner_id),
                 ("order_drafts", OrderDraftRow.owner_id),
+                ("goals", GoalRow.owner_id),
                 ("research", research.c.requested_by),
             ):
                 counted = select(owner, func.count()).group_by(owner)

@@ -52,6 +52,8 @@ NO_PRICES = {
     "DELETE /api/v1/preferences/layouts",
     "GET /api/v1/preferences/watchlist",  # names of stocks, without a price
     "POST /api/v1/preferences/watchlist",
+    "GET /api/v1/preferences/workspace",  # an arrangement, names of stocks and saved filters
+    "POST /api/v1/preferences/workspace",
     "POST /api/v1/research/backtests/{run_id}/cancel",  # a run that ends has no report
     "GET /api/v1/session/ways",
     "POST /api/v1/session/forgot",
@@ -84,6 +86,20 @@ NO_PRICES = {
     "PATCH /api/v1/alert-targets/{channel}",
     "DELETE /api/v1/alert-targets/{channel}",
     "POST /api/v1/alert-targets/{channel}/test",
+    "GET /api/v1/brokers",  # says of each broker whether it is a sample: test_brokers.py
+    "POST /api/v1/brokers/{broker}/connect",
+    "POST /api/v1/brokers/{broker}/callback",
+    "DELETE /api/v1/brokers/{broker}",
+    "GET /api/v1/brokers/{broker}/portfolio",
+    "GET /api/v1/mcp-keys",
+    "POST /api/v1/mcp-keys",
+    "DELETE /api/v1/mcp-keys/{key_id}",
+    "GET /api/v1/goals",
+    "POST /api/v1/goals",
+    "PATCH /api/v1/goals/{goal_id}",
+    "DELETE /api/v1/goals/{goal_id}",
+    "POST /api/v1/goals/{goal_id}/runs",
+    "GET /api/v1/goals/{goal_id}/runs",
     "GET /api/v1/status",  # says of each kind of data whether it is a sample: test_trust.py
     "GET /api/v1/guide",
     "POST /api/v1/guide",
@@ -91,8 +107,13 @@ NO_PRICES = {
 # ZIP files. An account made with sample prices says so in its id, a backtest and a forecast in a
 # field, and the README explains it.
 FILES = {"POST /api/v1/account/export", "POST /api/v1/admin/export"}
-# Chat passes on tool results. Its own words are covered in test_chat.py.
-CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
+# Chat passes on tool results, and so does the report of a goal. Its own words are covered in
+# test_chat.py and test_goals.py.
+CHAT = {
+    "POST /api/v1/chat",
+    "GET /api/v1/chat/conversations/{conversation_id}",
+    "GET /api/v1/goals/{goal_id}/runs/{run_id}",
+}
 # These need a live feed, which this app runs without. test_quotes.py checks that they are marked.
 LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 
@@ -136,6 +157,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_event_impacts": {},
     "get_company_announcements": {"symbol": SYMBOL},
     "get_stock_forecast": {"symbol": SYMBOL},
+    "get_forecast_rankings": {},
 }
 
 
@@ -232,7 +254,8 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
 
 async def test_every_tool_is_known_here(client: Client) -> None:
     tools = {t["name"] for t in (await client.get("/api/v1/tools")).json()["tools"]}
-    others = {"cancel_paper_order", "get_backtest"}  # they need an id; both are tested here
+    # The first two need an id and are tested here. The last needs a broker: test_brokers.py
+    others = {"cancel_paper_order", "get_backtest", "get_broker_holdings"}
     assert tools == TOOLS.keys() | NO_PRICE_TOOLS | others, "say here if a new tool shows prices"
 
 

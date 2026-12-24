@@ -210,7 +210,7 @@ test("chat: answers a command and keeps the conversation", async ({ page }) => {
   await expect(chat.getByRole("log")).toContainText("synthetic demo data");
   await checkAccessibility(page);
   await page.reload();
-  await chat.getByRole("button", { name: "History" }).click();
+  await chat.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("menuitem", { name: /price ZELQORA/ }).click();
   await expect(chat.getByRole("log")).toContainText("synthetic demo data");
 });

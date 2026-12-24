@@ -1,9 +1,38 @@
 import type { ForecastModel } from "@/api/types";
-import { chanceRange, formatChance } from "@/lib/forecast-words";
+import { chanceRange, formatChance, formatReturn, sessionsText } from "@/lib/forecast-words";
 import { formatDate, formatQuantity } from "@/lib/format";
 
+/** From before its first forecast. It fills no gap in the record, so it stands apart from it. */
+function Test({
+  test: { sessions, net_per_period, low, high, failed_checks },
+  horizon,
+}: {
+  test: NonNullable<ForecastModel["test"]>;
+  horizon: number;
+}) {
+  // Money that is not used earns nothing, so a model without a single pick made exactly 0.
+  const pickedNothing = net_per_period === 0 && low === 0 && high === 0;
+  return (
+    <p className="mt-1 text-xs text-muted-foreground">
+      Before its first forecast it was tested on {formatQuantity(sessions)} past sessions that it
+      had not seen.
+      {pickedNothing && " In all of them it found no stock worth buying after costs."}
+      {!pickedNothing &&
+        net_per_period !== null &&
+        ` Its picks made ${formatReturn(net_per_period)} over ${sessionsText(horizon)} after costs${
+          low !== null && high !== null
+            ? `, or somewhere from ${formatReturn(low)} to ${formatReturn(high)} with 90% confidence`
+            : ""
+        }.`}{" "}
+      {failed_checks > 0
+        ? `It failed ${failed_checks} of the checks for approval.`
+        : "It passed every check for approval."}
+    </p>
+  );
+}
+
 /** Whether the model's chances fit what happened. */
-export function Calibration({ model }: { model: ForecastModel }) {
+export function Calibration({ model, horizon }: { model: ForecastModel; horizon: number }) {
   const { calibration, since, sessions, right, finished, waiting, without_result, late } =
     model.track_record;
   return (
@@ -23,6 +52,7 @@ export function Calibration({ model }: { model: ForecastModel }) {
         {without_result > 0 && ` ${formatQuantity(without_result)} ended without a result.`}
         {late > 0 && ` ${formatQuantity(late)} were made too late to count.`}
       </p>
+      {model.test && <Test test={model.test} horizon={horizon} />}
       {calibration.length > 0 && (
         <table className="data-table -mx-2.5 mt-1 w-[calc(100%+1.25rem)]!">
           <caption className="px-2.5 pb-1 text-left text-xs text-muted-foreground">

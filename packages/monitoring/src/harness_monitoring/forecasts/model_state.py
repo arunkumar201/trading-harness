@@ -271,6 +271,8 @@ class ModelWatch:
         return saved
 
     def _warn(self, change: StateChange) -> None:
+        if not self._channels:  # whoever runs the app decides on models, not this inbox
+            return
         key = change.key
         self._outbox.enqueue(
             dedupe_key=f"model_state:{change.seq}",
