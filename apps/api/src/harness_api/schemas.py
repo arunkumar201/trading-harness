@@ -467,12 +467,25 @@ class TrackRecord(BaseModel):
     calibration: list[CalibrationGroup]
 
 
+class ModelTest(BaseModel):
+    """What the model did on past sessions that it was not trained on, before its first forecast."""
+
+    sessions: int
+    net_per_period: float | None = Field(
+        description="What its picks made on average over one horizon, after costs."
+    )
+    low: float | None = Field(description="The low end of that average, with 90% confidence.")
+    high: float | None
+    failed_checks: int = Field(description="Of those that it must all pass to be approved.")
+
+
 class ForecastModel(BaseModel):
     id: str
     stage: Literal["candidate", "shadow", "active", "retired"]
     approved: bool = Field(description="It passed every check of its test report.")
     trained_until: date
     synthetic: bool
+    test: ModelTest | None = Field(description="Null when its results were not kept.")
     track_record: TrackRecord
 
 

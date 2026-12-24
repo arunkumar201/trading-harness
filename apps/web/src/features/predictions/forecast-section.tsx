@@ -138,7 +138,7 @@ function Forecast({ forecast, model }: { forecast: ForecastView; model: Forecast
       {forecast.late && <p className="text-xs">Made after the next open, so it is not live.</p>}
       <div>
         <More title="Track record in detail">
-          <Calibration model={model} />
+          <Calibration model={model} horizon={forecast.horizon} />
         </More>
         <More title="Past forecasts for this stock">
           <PastForecasts symbol={forecast.symbol} horizon={forecast.horizon} />

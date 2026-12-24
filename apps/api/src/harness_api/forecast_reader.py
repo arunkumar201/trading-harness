@@ -276,6 +276,7 @@ class ForecastReader:
                 "approved": row.approved,
                 "trained_until": row.train_end,
                 "synthetic": row.is_sample,
+                "test": _test(row.scores),
                 "track_record": (await self._score(row.id)).record,
             }
         )
@@ -387,6 +388,21 @@ def _rank(payloads: Sequence[str], most: int) -> Any:
         allow_experimental=True,
     )
     return package.rank(forecasts, forecasts[0].spec, open_limits)
+
+
+def _test(scores: dict[str, Any]) -> dict[str, Any] | None:
+    sessions = scores.get("test_sessions")
+    if not sessions:
+        return None
+    # "lightgbm" is the model itself. The others in there are the simple rules it has to beat.
+    picks = (scores.get("comparison") or {}).get("lightgbm", {}).get("net_per_period") or {}
+    return {
+        "sessions": sessions,
+        "net_per_period": picks.get("mean"),
+        "low": picks.get("low"),
+        "high": picks.get("high"),
+        "failed_checks": len(scores.get("failed_checks", ())),
+    }
 
 
 def _reasons(said: dict[str, Any]) -> list[dict[str, str]] | None:

@@ -38,7 +38,7 @@ _THREADS = 2
 _BY = "the app"
 _AT_ONCE = 2
 """Training takes minutes. The worker has more slots, so other jobs still get their turn."""
-_WAIT = timedelta(seconds=20)
+_WAIT = timedelta(minutes=1)
 
 
 def _train(folder: Path, spec: ForecastSpec, settings: TrainSettings) -> str:

@@ -214,6 +214,7 @@ const model: ForecastModel = {
   approved: true,
   trained_until: "2026-06-30",
   synthetic: true,
+  test: null,
   track_record: {
     finished: 132,
     right: 71,

@@ -78,6 +78,7 @@ const makeModel = ({
   approved: true,
   trained_until: "2026-06-30",
   synthetic: false,
+  test: null,
   ...extra,
   track_record: {
     finished: 132,
@@ -247,6 +248,18 @@ describe("the forecast", () => {
     expect(forecast).toHaveTextContent("Nobody watches this one for you");
   });
 
+  it("tells what the model did in its test, apart from its record", async () => {
+    const test = { sessions: 312, net_per_period: -0.0021, low: -0.006, high: 0.0012 };
+    const { user } = show(withModel(makeModel({ test: { ...test, failed_checks: 9 } })));
+    await user.click(await screen.findByRole("button", { name: "Track record in detail" }));
+    const record = screen.getByRole("region", { name: "Track record of m1" });
+    expect(record).toHaveTextContent("tested on 312 past sessions that it had not seen");
+    expect(record).toHaveTextContent(
+      "Its picks made -0.21% over 5 sessions after costs, or somewhere from -0.60% to +0.12%",
+    );
+    expect(record).toHaveTextContent("It failed 9 of the checks for approval");
+  });
+
   it("offers a forecast for 1, 5, 10 and 20 sessions", async () => {
     const getForecasts = vi.fn(testApi().getForecasts);
     const { user } = show({ getForecasts }, "?ai_experimental=true");
@@ -394,11 +407,13 @@ describe("the technical reading", () => {
     expect(within(part).getByText("Trend").nextElementSibling).toHaveTextContent("Down");
     expect(within(part).getByText("Support").nextElementSibling).toHaveTextContent("None found");
     expect(within(part).getByText("Resistance").nextElementSibling).toHaveTextContent("112.85");
-    expect(within(part).getByRole("list", { name: "Reasons" })).toHaveTextContent("under MA5");
+    expect(within(part).getByRole("list", { name: "Reasons" })).toHaveTextContent(
+      "under the 5-session average",
+    );
     expect(within(part).getByRole("list", { name: "Risks" })).toHaveTextContent("downward");
     const checks = within(within(part).getByRole("list", { name: "Checklist" }));
     expect(checks.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Trend is upFail",
+      "Trend is clearly upFail",
       "RSI is not overboughtPass",
       "Price is above VWAPNot known",
     ]);

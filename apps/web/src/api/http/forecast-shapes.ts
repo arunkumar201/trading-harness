@@ -16,6 +16,15 @@ const model = object<ForecastModel>({
   approved: flag,
   trained_until: text,
   synthetic: flag,
+  test: nullable(
+    object({
+      sessions: number,
+      net_per_period: nullable(number),
+      low: nullable(number),
+      high: nullable(number),
+      failed_checks: number,
+    }),
+  ),
   track_record: object({
     finished: number,
     right: number,

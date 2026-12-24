@@ -2836,6 +2836,8 @@ export interface components {
             trained_until: string;
             /** Synthetic */
             synthetic: boolean;
+            /** @description Null when its results were not kept. */
+            test: components["schemas"]["ModelTest"] | null;
             track_record: components["schemas"]["TrackRecord"];
         };
         /**
@@ -3444,6 +3446,31 @@ export interface components {
             value: number | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * ModelTest
+         * @description What the model did on past sessions that it was not trained on, before its first forecast.
+         */
+        ModelTest: {
+            /** Sessions */
+            sessions: number;
+            /**
+             * Net Per Period
+             * @description What its picks made on average over one horizon, after costs.
+             */
+            net_per_period: number | null;
+            /**
+             * Low
+             * @description The low end of that average, with 90% confidence.
+             */
+            low: number | null;
+            /** High */
+            high: number | null;
+            /**
+             * Failed Checks
+             * @description Of those that it must all pass to be approved.
+             */
+            failed_checks: number;
         };
         /** Mover */
         Mover: {

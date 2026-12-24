@@ -192,6 +192,29 @@ async def test_a_forecast_comes_with_its_track_record(client: Client) -> None:
     assert group["gain_low"] < group["gain_share"] < group["gain_high"]
 
 
+async def test_a_model_shows_its_test_apart_from_its_record(client: Client) -> None:
+    picks = {"mean": -0.002, "low": -0.006, "high": 0.001}
+    scores = {
+        "test_sessions": 312,
+        "comparison": {"lightgbm": {"net_per_period": picks}, "momentum": {}},
+        "failed_checks": ["real_data", "ranks_stocks"],
+    }
+    await model(client, scores=scores)
+    await save(client, say(STOCK, LAST_SESSION, 0.6))
+    (its_model,) = (await get(client, f"/stocks/{STOCK}"))["models"]
+    assert its_model["test"] == {
+        "sessions": 312,
+        "net_per_period": -0.002,
+        "low": -0.006,
+        "high": 0.001,
+        "failed_checks": 2,
+    }
+    assert its_model["track_record"]["finished"] == 0
+    async with client.services.sessions.begin() as session:
+        await session.execute(update(ModelRow).values(scores={}))
+    assert (await get(client, f"/stocks/{STOCK}"))["models"][0]["test"] is None
+
+
 async def test_a_forecast_says_what_weighed_in_it(client: Client) -> None:
     await model(client)
     weighed = (

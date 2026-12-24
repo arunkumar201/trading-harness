@@ -190,6 +190,7 @@ export function sampleForecasts(market: SampleMarket, seed: number) {
       approved: false,
       trained_until: isoDate(at(market.days, from - 1)),
       synthetic: true,
+      test: null,
       track_record: {
         finished: finished.length,
         right,

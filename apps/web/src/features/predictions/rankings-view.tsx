@@ -85,7 +85,7 @@ function About({ rankings }: { rankings: ForecastRankings }) {
       )}
       <More title="Track record in detail">
         <p className="pb-1 text-xs wrap-anywhere text-muted-foreground">Model {model.id}</p>
-        <Calibration model={model} />
+        <Calibration model={model} horizon={horizon} />
       </More>
     </>
   );

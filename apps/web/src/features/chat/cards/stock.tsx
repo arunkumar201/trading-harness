@@ -5,6 +5,7 @@ import { SymbolName } from "@/components/symbol-name";
 import { formatChance, formatReturn, sessionsText, shortRecord } from "@/lib/forecast-words";
 import { formatDate, formatInr, formatPrice, formatQuantity } from "@/lib/format";
 import { toKey } from "@/lib/instrument";
+import { plainReading } from "@/lib/reading-words";
 import { usePreferences } from "@/workspace/preferences";
 
 import { Change, type Column, Note, Stats, Table } from "./parts";
@@ -57,7 +58,7 @@ export function AnalysisView({ data }: { data: LiveAnalysis }) {
       <ul className="grid gap-x-4 gap-y-1 border-t px-3 py-2.5 @lg:grid-cols-2">
         {found.checklist.map(({ check, passed }) => (
           <li key={check} className="flex justify-between gap-2">
-            <span>{check}</span>
+            <span>{plainReading(check)}</span>
             <span
               className={
                 passed === null ? "text-muted-foreground" : passed ? "text-up" : "text-down"

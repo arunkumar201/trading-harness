@@ -216,7 +216,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // ForecastView {"id","symbol","model_id","model_retired":bool,"horizon":5,"as_of":"date","target_day":"date","made_at","late":bool,
 //   "probability":0.57,"probability_target","probability_loss","target":0.03,"loss":0.03,"expected_return","round_trip_cost",
 //   "net_expected_return","reasons":[{"measure":"The price change over 20 sessions","effect":"raised|lowered"}]|null,"breaks_at":106.0,"watched":true,"left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
-// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","track_record":TrackRecord}
+// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","test":ModelTest|null,"track_record":TrackRecord}
+// ModelTest {"sessions":312,"net_per_period":0.001|null,"low":-0.003|null,"high":0.005|null,"failed_checks":9}
 // TrackRecord {"finished":132,"right":71,"right_share":0.54|null,"gain_share":0.52|null,"sessions":14,"since":"date"|null,"needed":100,
 //   "enough":true,"waiting":40,"without_result":1,"late":0,"calibration":[{"low":0.5,"high":0.6,"forecasts":80,"mean_probability",
 //   "gain_share","gain_low","gain_high"}]}
@@ -266,6 +267,8 @@ Forecasts are saved by the worker each evening, and the API only reads them:
 - A track record is of one model. It counts each forecast made in time whose result is known, also those that a limit kept out of
   the ranking. `right`: a gain followed a chance of 50% or more, or none followed a lower one. `gain_share` is how often a gain
   followed at all, so compare `right_share` with it. Many forecasts end on the same day, and `sessions` counts the days.
+- `test` is what the model did on past sessions it was not trained on, before its first forecast: what its picks made on average
+  over one horizon after costs, with 90% confidence, and how many of the checks for approval it failed. It is no track record.
 - `reasons` are the inputs that weighed most in `probability`, strongest first. They say how the model got there, not why the
   price will move. Empty: the model gives every stock the same chance. Null: the forecast didn't keep them.
 - `breaks_at` is the price that would prove the forecast wrong: `loss` against its direction, from the close it starts from. A
