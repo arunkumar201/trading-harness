@@ -2864,14 +2864,14 @@ export interface components {
         };
         /**
          * DailySourceStatus
-         * @description One source of daily prices. A session counts from 08:00 IST the next day.
+         * @description One source of daily files. A session counts from 08:00 IST the next day.
          */
         DailySourceStatus: {
             /**
              * Source
              * @enum {string}
              */
-            source: "sample" | "nse" | "bse";
+            source: "sample" | "nse" | "bse" | "announcements";
             /** Synthetic */
             synthetic: boolean;
             /** Last Complete Session */

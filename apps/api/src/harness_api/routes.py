@@ -36,7 +36,7 @@ from harness_api.auth.roles import (
 from harness_api.auth.streams import while_allowed
 from harness_api.billing import Meter
 from harness_api.context import FIRST_ORGANISATION, Caller, Role
-from harness_api.data_status import daily_status
+from harness_api.data_status import ANNOUNCEMENTS, daily_status
 from harness_api.db import is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
@@ -385,9 +385,10 @@ async def bars(
     dependencies=[VIEWER],
 )
 async def data_status(app: App) -> Response:
-    return json_response(
-        {"sources": await daily_status(app.sessions, app.settings.daily_prices, utc_now())}
-    )
+    sources: list[str] = list(app.settings.daily_prices)
+    if app.settings.announcements_sync:
+        sources.append(ANNOUNCEMENTS)
+    return json_response({"sources": await daily_status(app.sessions, sources, utc_now())})
 
 
 def _live(app: Services) -> LivePrices:

@@ -1223,9 +1223,9 @@ class RejectedPrice(BaseModel):
 
 
 class DailySourceStatus(BaseModel):
-    """One source of daily prices. A session counts from 08:00 IST the next day."""
+    """One source of daily files. A session counts from 08:00 IST the next day."""
 
-    source: Literal["sample", "nse", "bse"]
+    source: Literal["sample", "nse", "bse", "announcements"]
     synthetic: bool
     last_complete_session: date | None
     expected_session: date | None

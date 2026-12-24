@@ -114,6 +114,7 @@ const SOURCE_NAME: Record<DailySource["source"], string> = {
   sample: "sample",
   nse: "NSE",
   bse: "BSE",
+  announcements: "company announcements",
 };
 const GAP_WORD: Record<DailySource["gaps"][number]["status"], string> = {
   waiting: "Not collected yet",
@@ -146,8 +147,17 @@ function CollectedPrices() {
           state={collectedState(one)}
           sample={one.synthetic}
         >
-          <p>The worker saves these. The rest of the app uses the daily prices above.</p>
-          {one.last_complete_session && <p>{formatQuantity(one.rows)} stocks on the last day.</p>}
+          {one.source === "announcements" ? (
+            <p>What companies told NSE. The worker loads it each session evening.</p>
+          ) : (
+            <p>The worker saves these. The rest of the app uses the daily prices above.</p>
+          )}
+          {one.last_complete_session && (
+            <p>
+              {formatQuantity(one.rows)} {one.source === "announcements" ? "rows" : "stocks"} on the
+              last day.
+            </p>
+          )}
           {one.rejected_rows > 0 && (
             <p>
               {one.rejected_rows === 1
@@ -160,9 +170,9 @@ function CollectedPrices() {
             <>
               <p className="text-foreground">
                 {one.gap_count === 1 ? "1 day has" : `${formatQuantity(one.gap_count)} days have`}{" "}
-                no prices.
+                {one.source === "announcements" ? "nothing loaded." : "no prices."}
               </p>
-              <ul aria-label="Days without prices, newest first" className="list-disc pl-4">
+              <ul aria-label="Missing days, newest first" className="list-disc pl-4">
                 {one.gaps.slice(0, GAPS_SHOWN).map(({ day, status, detail }) => (
                   <li key={day}>
                     {formatDate(day)}: {detail ?? GAP_WORD[status]}

@@ -7,8 +7,8 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from harness.market import BhavcopyProvider
-from harness.nse_sync import has_session, load_session
+from harness.market import BhavcopyProvider, ShareAction
+from harness.nse_sync import has_session, load_session, save_actions
 from oq_data.config import DataPaths
 
 MONDAY, TUESDAY = date(2026, 12, 21), date(2026, 12, 22)
@@ -51,4 +51,24 @@ def test_a_file_that_is_no_use_leaves_the_store_as_it_was(
         load_session(TUESDAY, paths, fetch)
     assert has_session(MONDAY, paths)
     assert not has_session(TUESDAY, paths)
+    assert not list(tmp_path.glob("sync-*"))
+
+
+def test_splits_and_bonuses_are_added_corrected_and_started_again(tmp_path: Path) -> None:
+    paths = DataPaths(tmp_path)
+    load_session(MONDAY, paths, nse_file())
+    split, bonus = (ShareAction(symbol="ABC", ex_date=TUESDAY, ratio=r) for r in (5, 2))
+    provider = BhavcopyProvider(paths)
+
+    def stored() -> list[float]:
+        return sorted(a.ratio for a in provider.share_actions(["ABC"], MONDAY, TUESDAY))
+
+    assert save_actions([(split, "split")], paths) == 1
+    assert save_actions([(bonus, "bonus")], paths) == 2
+    assert stored() == [2, 5]
+    corrected = split.model_copy(update={"ratio": 10})
+    assert save_actions([(corrected, "split")], paths) == 2
+    assert stored() == [2, 10]
+    assert save_actions([(split, "split")], paths, replace=True) == 1
+    assert stored() == [5]
     assert not list(tmp_path.glob("sync-*"))

@@ -279,6 +279,19 @@ def _file_day(text: str) -> date | None:
     return None
 
 
+def nse_file_day(blob: bytes) -> date:
+    """The day of an NSE price file that someone saved, read from its first row."""
+    lines = csv.reader(io.StringIO(file_text(blob)))
+    header = [name.strip() for name in next(lines, [])]
+    row = dict(zip(header, (cell.strip() for cell in next(lines, [])), strict=False))
+    if row.get("Src", "NSE") != "NSE":  # BSE uses the same columns
+        raise FileFormatError("This price file is not of NSE.")
+    day = _file_day(row.get(_UDIFF["day"]) or row.get(_LEGACY["day"], ""))
+    if day is None:
+        raise FileFormatError("This is not an NSE daily price file.")
+    return day
+
+
 def file_text(blob: bytes) -> str:
     """The CSV text of a downloaded file, plain, zipped or gzipped."""
     try:

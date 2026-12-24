@@ -1,17 +1,19 @@
-"""Loads one session's NSE file into the price store that ``BhavcopyProvider`` reads."""
+"""Loads NSE's daily files, splits and bonuses into the store that ``BhavcopyProvider`` reads."""
 
 from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pandas as pd
-from oq_data import bhavcopy, storage
+from oq_data import bhavcopy, corporate_actions, storage
 from oq_data.config import DataPaths, get_paths
+
+from harness.market import ShareAction
 
 Fetch = Callable[[str], bytes]
 
@@ -47,6 +49,32 @@ def load_session(day: date, paths: DataPaths | None = None, fetch: Fetch | None 
         file.parent.mkdir(parents=True, exist_ok=True)
         os.replace(new, file)
     return written
+
+
+def save_actions(
+    actions: Iterable[tuple[ShareAction, str]],
+    paths: DataPaths | None = None,
+    *,
+    replace: bool = False,
+) -> int:
+    """Keep these too, each with its type, ``split`` or ``bonus``. Returns how many are stored.
+
+    One for the same stock, day and type takes the place of the old one. ``replace`` forgets all
+    the old ones, for when one was wrong.
+    """
+    paths = paths or get_paths()
+    paths.ensure()
+    rows = [[a.symbol, pd.Timestamp(a.ex_date), kind, a.ratio, 0.0] for a, kind in actions]
+    frame = pd.DataFrame(rows, columns=corporate_actions.ACTION_SCHEMA)
+    old = corporate_actions.load_actions(paths=paths)
+    if len(old) and not replace:
+        frame = pd.concat([old, frame], ignore_index=True)
+    frame = frame.drop_duplicates(["symbol", "ex_date", "action_type"], keep="last")
+    with TemporaryDirectory(dir=paths.root, prefix="sync-") as folder:
+        beside = DataPaths(Path(folder))
+        corporate_actions.save_actions(frame, paths=beside)
+        os.replace(beside.corporate_actions, paths.corporate_actions)
+    return len(frame)
 
 
 def _year_file(paths: DataPaths, day: date) -> Path:

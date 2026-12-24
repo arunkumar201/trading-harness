@@ -136,6 +136,8 @@ class Settings(BaseSettings):
     market_data_dir: Path = Path("data/market")
     # Load each session's NSE file for the app's own prices, when MARKET_PROVIDER is bhavcopy.
     market_sync: bool = True
+    # Load what companies told NSE each session evening. Off until someone has read NSE's terms.
+    announcements_sync: bool = False
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"

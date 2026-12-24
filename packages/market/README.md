@@ -39,6 +39,9 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `asof.py` | Prices, instruments, actions and index members as known at one moment |
 | `list_files.py` | NSE and BSE list files into the master, every row checked |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
+| `providers/nse_actions.py` | Reads splits and bonuses out of NSE's own words |
+| `real_data.py` | The command that loads NSE files you saved: `prices`, `names`, `actions`, `check` |
+| `price_check.py` | Names missing days, gaps, unexplained jumps and missing names |
 | `testing.py` | The checks every daily source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
 | `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |
@@ -81,6 +84,8 @@ the error is raised). `absent` on a day's report names the wanted stocks its fil
 ## List files
 
 Nothing is downloaded: save the day's files yourself (check the exchange's terms first).
+`python -m harness_market.real_data names` does the lines below for NSE and puts the names where the app reads them:
+see `docs/real-data.md`.
 
 ```python
 master = InstrumentMaster.from_csv("master.csv")  # InstrumentMaster([]) the first time
@@ -94,7 +99,7 @@ listing.rejected  # rows that could not be read; those stocks stay as they were
 The app reads `master.csv` for paper orders when `INSTRUMENTS_FILE` names it. Its NSE rows count.
 
 No real file has been read yet, and BSE's header has not been seen at all. No sector comes from
-these files, and no circuit band from BSE's.
+these files (`sectors` reads a list of `Symbol` and `Industry`), and no circuit band from BSE's.
 
 ## What was known on a day
 

@@ -4,7 +4,7 @@ import { flag, list, nullable, number, object, oneOf, text } from "./decode";
 export const dailySources = object({
   sources: list(
     object<DailySource>({
-      source: oneOf(["sample", "nse", "bse"]),
+      source: oneOf(["sample", "nse", "bse", "announcements"]),
       synthetic: flag,
       last_complete_session: nullable(text),
       expected_session: nullable(text),
