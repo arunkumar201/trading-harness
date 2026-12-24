@@ -582,7 +582,7 @@ class MacroValueRow(Base):
     series_id: Mapped[str] = mapped_column(String(40), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     known_at: Mapped[datetime] = mapped_column(UtcDateTime, primary_key=True)
-    value: Mapped[float]
+    value: Mapped[float] = mapped_column(Numeric(20, 4, asdecimal=False))
 
 
 class ModelRow(Base):

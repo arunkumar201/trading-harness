@@ -23,7 +23,7 @@ def upgrade() -> None:
         sa.Column("series_id", sa.String(40), primary_key=True),
         sa.Column("day", sa.Date(), primary_key=True),
         sa.Column("known_at", sa.DateTime(timezone=True), primary_key=True),
-        sa.Column("value", sa.Float(), nullable=False),
+        sa.Column("value", sa.Numeric(20, 4), nullable=False),
     )
     if op.get_bind().dialect.name == "postgresql":
         # The worker adds values and nobody changes one: a correction is a row of its own.

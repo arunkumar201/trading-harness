@@ -96,7 +96,7 @@ class OpenBBClient:
             except ValueError:
                 continue
             if isinstance(value, int | float) and math.isfinite(value) and value is not True:
-                points[day] = Point(day, float(value))
+                points[day] = Point(day, round(float(value), 4))  # as it is stored
         return [points[day] for day in sorted(points)]
 
     async def _get(self, path: str, params: dict[str, str] | None = None) -> Any:

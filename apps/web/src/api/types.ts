@@ -840,6 +840,43 @@ export type AuditEntry = From<
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 
+// Macro series -----------------------------------------------------------------------------------
+
+export type MacroSeries = From<
+  "MacroSeries",
+  | "id"
+  | "title"
+  | "group"
+  | "unit"
+  | "every"
+  | "owner"
+  | "day"
+  | "value"
+  | "previous"
+  | "recent"
+  | "old"
+>;
+
+export type MacroMeta = From<"MacroMeta", "source" | "notice" | "terms_url"> & {
+  /** Only the sample in the browser makes these up. */
+  synthetic: boolean;
+};
+
+export type MacroList = { series: MacroSeries[]; meta: MacroMeta };
+
+/** A hand-written rule about a rise of the series. */
+export type MacroLink = From<
+  "MacroLink",
+  "symbol" | "sector" | "when_up" | "strength" | "reason" | "source_url"
+>;
+
+export type MacroDetail = From<"MacroDetail", "corrected"> & {
+  series: MacroSeries;
+  points: From<"MacroPoint", "date" | "value">[];
+  links: MacroLink[];
+  meta: MacroMeta;
+};
+
 // Collected daily prices -------------------------------------------------------------------------
 
 export type DailySource = From<

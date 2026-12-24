@@ -28,6 +28,8 @@ import type {
   IntegrationTestResult,
   Layout,
   LimitSet,
+  MacroDetail,
+  MacroList,
   MarketOverview,
   MarketRegime,
   NewUser,
@@ -194,6 +196,11 @@ export interface HarnessApi {
   newRecoveryCodes(): Promise<string[]>;
   /** What each role may do. */
   listPermissions(options?: CallOptions): Promise<Permission[]>;
+
+  /** The macro series that an admin chose. Rejects with "integration_off" while OpenBB is off. */
+  getMacroSeries(options?: CallOptions): Promise<MacroList>;
+  /** One of them over the last `days`, with the stocks that rules link it to. */
+  getMacroDetail(id: string, days: number, options?: CallOptions): Promise<MacroDetail>;
 
   /** The daily prices that the backend collects, and how complete they are. */
   getDailySources(options?: CallOptions): Promise<DailySource[]>;

@@ -24,6 +24,7 @@ import {
   testResult,
 } from "./integration-shapes";
 import { layout, layoutList } from "./layout-shapes";
+import { macroDetail, macroList } from "./macro-shapes";
 import {
   announcementFeed,
   announcementsData,
@@ -281,6 +282,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
     signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
+
+    getMacroSeries: ({ signal } = {}) => http.json("/api/v1/macro/series", macroList, { signal }),
+    getMacroDetail: (name, days, { signal } = {}) =>
+      http.json(`/api/v1/macro/series/${id(name)}?days=${days}`, macroDetail, { signal }),
 
     getDailySources: async ({ signal } = {}) =>
       (await http.json("/api/v1/data/status", dailySources, { signal })).sources,
