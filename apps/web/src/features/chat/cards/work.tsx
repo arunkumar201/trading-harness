@@ -20,7 +20,6 @@ import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { triggerText } from "@/lib/alert-trigger";
 import {
-  formatDate,
   formatDateTime,
   formatInr,
   formatPercent,
