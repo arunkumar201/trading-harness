@@ -157,7 +157,7 @@ export async function showTab(page: Page, name: string) {
 }
 
 /** Dark is the usual theme, whatever the device says. So a test of the other one chooses it. */
-export const useTheme = (page: Page, theme: "dark" | "light") =>
+export const chooseTheme = (page: Page, theme: "dark" | "light") =>
   page.addInitScript((value) => {
     const kept = JSON.stringify({ state: { theme: value }, version: 1 });
     if (!localStorage.getItem("harness.preferences")) {

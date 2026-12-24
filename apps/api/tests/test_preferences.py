@@ -51,6 +51,15 @@ async def test_a_layout_made_on_one_computer_opens_on_another(connect: Connect) 
         assert (await second.get(LAYOUTS)).json() == {"layouts": [layout()]}
 
 
+async def test_a_layout_from_before_there_were_sections_can_be_saved(connect: Connect) -> None:
+    old = {name: value for name, value in layout().items() if name != "sections"}
+    async with connect(harness_password=PASSWORD) as client:
+        person = await sign_in(client)
+        assert (await person.post(LAYOUTS, json=old)).json() == old | {"sections": None}
+        crowded = layout(sections={"dock": ["news"] * 51})
+        assert (await person.post(LAYOUTS, json=crowded)).status_code == 422
+
+
 async def test_each_person_sees_and_changes_only_their_own(connect: Connect) -> None:
     async with connect(harness_password=PASSWORD) as client:
         owner = await sign_in(client)

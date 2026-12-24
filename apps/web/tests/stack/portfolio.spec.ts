@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-import { banner, buy, checkAccessibility, open, showTab, signIn, test, useTheme } from "./fixtures";
+import { banner, buy, checkAccessibility, open, showTab, signIn, test, chooseTheme } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -217,7 +217,7 @@ test("a viewer sees the whole account and can change nothing", async ({ page, br
 for (const theme of ["dark", "light"] as const) {
   test(`phone: fits every screen of the account, ${theme}`, async ({ page, stack }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await useTheme(page, theme);
+    await chooseTheme(page, theme);
     await page.goto("/?panel=trade");
     await signIn(page);
     await page.getByRole("textbox", { name: /Quantity/ }).fill("5");
