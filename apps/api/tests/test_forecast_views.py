@@ -434,7 +434,8 @@ async def test_the_service_says_how_far_the_models_are(client: Client) -> None:
         (one,) = (s for s in found if s["name"] == "forecasts")
         return one["health"], one["detail"]
 
-    assert await health() == ("not_configured", "No forecast model is in use yet.")
+    state, detail = await health()
+    assert state == "not_configured" and detail.startswith("No sample model is trained yet")
     await model(client, stage="shadow")
     assert (await health())[0] == "degraded"
     await model(client, "m2")

@@ -69,6 +69,20 @@ async def test_a_migration_that_stops_half_way_can_run_again(database_url: str) 
         await engine.dispose()
 
 
+@pytest.mark.parametrize("released", ["0017", "0018"])
+async def test_a_database_with_only_one_of_two_releases_gets_the_other(
+    database_url: str, released: str
+) -> None:
+    """0017 and 0018 both follow 0016, and 0019 follows the two."""
+    engine = create_engine(database_url)
+    await migrate(engine, released)
+    await migrate(engine)
+    async with engine.connect() as connection:
+        tables = await connection.run_sync(lambda c: inspect(c).get_table_names())
+    await engine.dispose()
+    assert {"integrations", "watchlists", "macro_values"} <= set(tables)
+
+
 @pytest.mark.parametrize("_round", range(5))  # it takes some luck to make them collide
 async def test_processes_that_start_together_migrate_once(database_url: str, _round: int) -> None:
     engines = [create_engine(database_url) for _ in range(4)]

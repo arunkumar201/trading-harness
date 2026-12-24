@@ -162,7 +162,7 @@ async def test_a_plain_order_becomes_a_draft_and_nothing_more(client: Client) ->
     (refused, made) = sorted(ended(events), key=lambda end: end["ok"])
     assert made["result"]["data"]["draft"]["ticket"]["quantity"] == 10
     assert refused["ok"] is False  # none are held to sell
-    assert "not placed" in said(events)
+    assert "Nothing is placed unless you confirm" in said(events)
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
 
 

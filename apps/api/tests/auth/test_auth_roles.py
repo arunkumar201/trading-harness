@@ -63,6 +63,8 @@ OWN_ACCOUNT = {
     "POST /api/v1/account/recovery-codes",
 }
 RUN_TOOL = "POST /api/v1/tools/{name}"
+# The one thing a viewer may save: the stocks on their own watchlist.
+OWN_LIST = "POST /api/v1/preferences/watchlist"
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
 
 
@@ -139,7 +141,8 @@ def test_no_write_is_open_to_a_viewer() -> None:
     writes = [
         roles_in(checks)
         for name, checks in routes().items()
-        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} and not name.startswith(("GET ", "HEAD "))
+        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL, OWN_LIST}
+        and not name.startswith(("GET ", "HEAD "))
     ]
     assert len(writes) > 10
     assert all(Role.VIEWER not in roles for roles in writes)
@@ -191,7 +194,8 @@ async def test_every_write_checks_session_role_and_origin(connect: Connect) -> N
                 foreign = await who["viewer"].request(method, path, headers=FOREIGN)
                 assert code(foreign) == (403, "forbidden") and "another site" in foreign.text
                 continue
-            assert code(await who["viewer"].request(method, path)) == (403, "forbidden"), name
+            if name != OWN_LIST:
+                assert code(await who["viewer"].request(method, path)) == (403, "forbidden"), name
             foreign = await who["admin"].request(method, path, headers=FOREIGN)
             assert code(foreign) == (403, "forbidden")
             assert "another site" in foreign.text

@@ -68,6 +68,23 @@ NO_PRICES = {
     "POST /api/v1/data/backfills/{id}/cancel",
     "GET /api/v1/macro/series",  # real ones or none: the server has no sample of them
     "GET /api/v1/macro/series/{id}",
+    "GET /api/v1/research/options",  # what a run costs, and no price
+    "GET /api/v1/research/runs/{run_id}/events",  # which step it is at
+    "GET /api/v1/admin/ai-usage",
+    "GET /api/v1/factors",
+    # The report of a factor run says so itself: test_vibe_factors.py
+    "GET /api/v1/factor-runs",
+    "POST /api/v1/factor-runs",
+    "GET /api/v1/factor-runs/{run_id}",
+    "POST /api/v1/factor-runs/{run_id}/cancel",
+    # Scores of models, each with ``is_sample``: test_training.py and test_experiments.py
+    "GET /api/v1/admin/models",
+    "GET /api/v1/admin/models/{model_id}",
+    "POST /api/v1/admin/models/trainings",
+    "POST /api/v1/admin/models/trainings/{training_id}/cancel",
+    "POST /api/v1/admin/models/{model_id}/stage",
+    "GET /api/v1/admin/experiments",
+    "GET /api/v1/admin/experiments/{run_id}",
 }
 # Chat passes on tool results. Its own words are covered in test_chat.py.
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
