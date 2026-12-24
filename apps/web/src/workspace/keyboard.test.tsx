@@ -265,3 +265,24 @@ describe("keyboard use", { timeout: 30_000 }, () => {
     }
   });
 });
+
+it("gives the search box the keyboard each time it opens, and starts it empty", async () => {
+  // As in a browser: the closed box stays on the page while it fades out.
+  const styles = window.getComputedStyle.bind(window);
+  vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+    const found = styles(element, pseudo);
+    const state = element.getAttribute("data-state");
+    return element.getAttribute("role") === "dialog"
+      ? new Proxy(found, {
+          get: (target, name) =>
+            name === "animationName" ? state : (Reflect.get(target, name, target) as unknown),
+        })
+      : found;
+  });
+  const { user } = await open();
+  await user.keyboard("{Control>}k{/Control}");
+  await waitFor(() => expect(document.activeElement).toHaveAttribute("data-slot", "command-input"));
+  await user.keyboard("tcs{Escape}{Control>}k{/Control}");
+  await waitFor(() => expect(document.activeElement).toHaveAttribute("data-slot", "command-input"));
+  expect(document.activeElement).toHaveValue("");
+});
