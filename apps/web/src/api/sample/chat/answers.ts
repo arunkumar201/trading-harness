@@ -254,7 +254,7 @@ const proposalTool = (command: Extract<Command, { kind: "alert" | "watchlist" }>
           null,
           "Your request",
         ),
-        text: "Nothing is changed yet. Check the card and press the button to change your watchlist.",
+        text: "Nothing is changed until you press the button on the card.",
       }),
     };
   }
@@ -275,7 +275,7 @@ const proposalTool = (command: Extract<Command, { kind: "alert" | "watchlist" }>
         null,
         "Your request",
       ),
-      text: "Nothing is set yet. Check the alert on the card and press Set alert.",
+      text: "Nothing is set until you press Set alert on the card.",
     }),
   };
 };

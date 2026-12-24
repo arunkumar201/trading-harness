@@ -5,8 +5,10 @@ import { useRefusal } from "@/api/roles";
 import { useCreateAlert, useHasServerAlerts, useServerAlerts } from "@/api/tool-queries";
 import type { ServerAlert } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { triggerText } from "@/lib/alert-trigger";
-import { labelOf } from "@/lib/instrument";
+import { alertName, isTriggerMet, triggerText } from "@/lib/alert-trigger";
+import { formatInr } from "@/lib/format";
+import { labelOf, toKey } from "@/lib/instrument";
+import { useQuoteValue, useWatchSymbols } from "@/live/hooks";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { answerProposal, useProposals, type Proposal } from "./proposal";
@@ -86,12 +88,24 @@ const isSame = (proposal: AlertProposal, kept: ServerAlert): boolean =>
   kept.instrument_id === proposal.alert.instrument_id &&
   triggerText(kept.trigger) === triggerText(proposal.alert.trigger);
 
+/** The price that makes the alert true already, or null. It would tell at once, which nobody means. */
+function useAlreadyTrue(id: string, { symbol, alert }: AlertProposal): string | null {
+  const key = toKey(symbol);
+  const isOpen = useProposals(({ answers }) => !answers[id]);
+  useWatchSymbols(isOpen ? [key] : []);
+  return useQuoteValue(key, (quote) =>
+    quote && isTriggerMet(alert.trigger, quote) ? formatInr(quote.last) : null,
+  );
+}
+
 function AlertCard({ id, proposal }: { id: string; proposal: AlertProposal }) {
   const create = useCreateAlert();
+  const { alert } = proposal;
   const onServer = useHasServerAlerts().data;
   const kept = useServerAlerts().data?.data.alerts.some((alert) => isSame(proposal, alert));
   const refusal = useRefusal("trader", "Setting an alert");
   const openPanel = useIntents((state) => state.openPanel);
+  const priceNow = useAlreadyTrue(id, proposal);
   let blocked: ReactNode = refusal && <p>{refusal}</p>;
   if (!refusal && onServer === false) {
     blocked = (
@@ -104,6 +118,8 @@ function AlertCard({ id, proposal }: { id: string; proposal: AlertProposal }) {
     );
   } else if (!refusal && kept) {
     blocked = <p>You already have this alert, so there is nothing to confirm.</p>;
+  } else if (!refusal && priceNow) {
+    blocked = <p>This is already true: the price is {priceNow} now. Ask for another level.</p>;
   }
   return (
     <Card
@@ -115,7 +131,11 @@ function AlertCard({ id, proposal }: { id: string; proposal: AlertProposal }) {
       busy={create.isPending}
       error={create.error && `The alert is not set. ${errorMessage(create.error)}`}
       onConfirm={() =>
-        create.mutate(proposal.alert, { onSuccess: () => answerProposal(id, "done") })
+        // Named as the Alerts panel names its own, which then doesn't say the rule twice.
+        create.mutate(
+          { ...alert, name: alertName(alert.instrument_id, alert.trigger) },
+          { onSuccess: () => answerProposal(id, "done") },
+        )
       }
     >
       <p>{triggerText(proposal.alert.trigger)}</p>

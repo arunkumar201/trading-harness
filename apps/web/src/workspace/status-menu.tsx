@@ -5,9 +5,12 @@ import { useAccountIsSample, useServices } from "@/api/queries";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useFeedStatus } from "@/live/hooks";
+import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
+import { withPlainDates } from "@/lib/format";
 import { FEED_WORD, HEALTH_WORD } from "@/lib/status-words";
 import { cn } from "@/lib/utils";
+
+import { usePreferences } from "./preferences";
 
 /** What is connected, and whether the prices on screen are live. */
 export function StatusMenu() {
@@ -16,6 +19,8 @@ export function StatusMenu() {
   const detail = useFeedStatus((status) => status.detail);
   const synthetic = useFeedStatus((status) => status.meta?.synthetic ?? false);
   const { data, isError } = useServices();
+  // The feed only connects for a stock that somebody watches, and on a phone most screens watch none.
+  useWatchSymbols([usePreferences((preferences) => preferences.symbol)]);
   const saidBelow = useAccountIsSample();
   const broken = state === "offline" || state === "stopped";
   return (
@@ -49,7 +54,7 @@ export function StatusMenu() {
                     {HEALTH_WORD[service.health]}
                   </span>
                 </p>
-                <p className="text-xs text-muted-foreground">{service.detail}</p>
+                <p className="text-xs text-muted-foreground">{withPlainDates(service.detail)}</p>
               </li>
             ))}
           </ul>

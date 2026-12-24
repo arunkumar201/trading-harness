@@ -1,8 +1,8 @@
 import { ALERT_INTERVALS, type AlertDraft } from "@/api/http/tool-shapes";
 import type { Quote, ServerAlert } from "@/api/types";
-import { isTriggerMet, triggerText } from "@/lib/alert-trigger";
+import { alertName, isTriggerMet } from "@/lib/alert-trigger";
 import { formatInr, formatPercent } from "@/lib/format";
-import { toInstrumentId, toKey } from "@/lib/instrument";
+import { toInstrumentId } from "@/lib/instrument";
 import { selectChangePct } from "@/live/hooks";
 
 import { type AlertChoice, type AlertInput, type AlertProblem, PERCENT, PRICE } from "./alert-form";
@@ -65,8 +65,6 @@ export const SERVER_CHOICES: readonly [Choice, ...Choice[]] = [
   indicator("macd_above", "MACD histogram above", { level: "Histogram", help: MACD_HELP }),
   indicator("macd_below", "MACD histogram below", { level: "Histogram", help: MACD_HELP }),
 ];
-
-const MAX_NAME = 80;
 
 export function startLevel(condition: ServerCondition, quote: Quote | undefined): string {
   if (condition.startsWith("price")) return quote?.last.toFixed(2) ?? "";
@@ -138,7 +136,7 @@ export function readAlert(
   const trigger = readTrigger(condition, input);
   if ("field" in trigger) return trigger;
   const instrument_id = toInstrumentId(symbol);
-  const alert = { name: nameOf(instrument_id, trigger), instrument_id, trigger };
+  const alert = { name: alertName(instrument_id, trigger), instrument_id, trigger };
   if (trigger.kind === "volume_jump" || trigger.kind === "indicator") {
     // Nobody here knows whether it is true now. So the backend waits for it to become true.
     return { ...alert, fire_if_already_true: false };
@@ -154,9 +152,6 @@ export function readAlert(
   return alert;
 }
 
-const nameOf = (instrumentId: string, trigger: ServerAlert["trigger"] | Trigger) =>
-  `${toKey(instrumentId)}, ${triggerText(trigger)}`.slice(0, MAX_NAME);
-
 /** The name somebody gave an alert, or null when it only repeats the rule. */
 export const ownName = ({ name, instrument_id, trigger }: ServerAlert): string | null =>
-  instrument_id && name === nameOf(instrument_id, trigger) ? null : name;
+  instrument_id && name === alertName(instrument_id, trigger) ? null : name;

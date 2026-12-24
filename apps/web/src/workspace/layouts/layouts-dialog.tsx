@@ -1,4 +1,4 @@
-import { DownloadIcon, Trash2Icon } from "lucide-react";
+import { DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 
 import { errorMessage } from "@/api/client";
@@ -8,7 +8,7 @@ import { useDeleteLayout, useLayouts, useSaveLayout } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { Layout } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { downloadText } from "@/lib/download";
+import { cn } from "@/lib/utils";
 
 import { currentLayout } from "./layout";
 import { returnFocus } from "../focus-return";
@@ -193,12 +194,13 @@ function AddFile() {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>Add a layout from a file</Label>
-      <Input
+      {/* The browser's own box for a file looks like nothing else here. The label presses it. */}
+      <input
         id={id}
         type="file"
         accept="application/json,.json"
         disabled={!saved}
+        className="peer sr-only"
         onChange={(event) => {
           const file = event.target.files?.[0];
           // Emptied, so choosing the same file again counts as a change.
@@ -206,6 +208,16 @@ function AddFile() {
           if (file) void add(file);
         }}
       />
+      <Label
+        htmlFor={id}
+        className={cn(
+          buttonVariants({ variant: "outline", size: "sm" }),
+          "cursor-pointer self-start peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50",
+        )}
+      >
+        <UploadIcon aria-hidden />
+        Add a layout from a file
+      </Label>
       <p role="status" className="min-h-4 text-xs text-muted-foreground">
         {message}
       </p>

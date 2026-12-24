@@ -138,9 +138,10 @@ def orders_of(row: AuditRow) -> list[dict[str, Any]]:
     """The paper orders that the change made or changed, as they were after it.
 
     For an order that was only drafted, the draft without an id. Rows from before drafts kept
-    their order when they were thrown away have none.
+    their order when they were thrown away have none. A stop or a change of limits is about the
+    whole account, so the waiting orders that it cancelled are not listed.
     """
-    if row.after is None:
+    if row.after is None or row.action.startswith(("trading.", "limits.")):
         return []
     known = orjson.loads(row.after)
     ticket = known.get("ticket")
