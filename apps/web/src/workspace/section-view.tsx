@@ -130,8 +130,8 @@ function Single({ id }: { id: PanelId & SectionId }) {
       tabIndex={-1}
       className="flex h-full min-h-0 flex-col bg-card outline-none"
     >
-      <div className="flex h-7 shrink-0 items-center justify-between border-b pr-1 pl-3">
-        <h2 className="text-xs font-medium">{title}</h2>
+      <div className="flex h-8 shrink-0 items-center justify-between border-b bg-muted/20 pr-1.5 pl-3">
+        <h2 className="text-xs font-semibold tracking-tight">{title}</h2>
         <SectionMenu id={id} />
       </div>
       <div className="min-h-0 flex-1">

@@ -1,13 +1,19 @@
 import {
   ActivityIcon,
+  BellIcon,
   Building2Icon,
   ChevronDownIcon,
   CircleHelpIcon,
   DatabaseIcon,
+  DownloadIcon,
+  GaugeIcon,
   KeyRoundIcon,
+  LandmarkIcon,
   ListChecksIcon,
+  LogInIcon,
   LogOutIcon,
   MonitorSmartphoneIcon,
+  PlugIcon,
   TableIcon,
   UserRoundPlusIcon,
   UsersIcon,
@@ -15,7 +21,10 @@ import {
 import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
+import { useApi } from "@/api/context";
 import { useSession } from "@/api/queries";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,7 +33,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { navigate, setupAddress } from "@/lib/route";
+import { navigate, setupAddress, signInAddress } from "@/lib/route";
 import { cn } from "@/lib/utils";
 
 import { useSignOut } from "./use-sign-out";
@@ -35,52 +44,112 @@ const HELP = [
   ["/status", "Status", ActivityIcon],
 ] as const;
 
-/** Who is signed in, and the way to their account. The role decides which buttons work. */
+/** Who is signed in (or local/sample mode), and the way to account settings and brokers. */
 export function SignedInAs({
   compact = false,
   className,
 }: {
-  /** On a phone it shows the letter alone, where the bar has no room for more. */
+  /** On a phone it shows the avatar alone, where the bar has no room for more. */
   compact?: boolean;
   className?: string;
 }) {
+  const sample = useApi().kind === "sample";
   const session = useSession().data;
   const signOut = useSignOut();
-  // The sample has a role, so that its buttons work, and nobody who could sign in.
-  if (!session?.role || (!session.authenticated && !session.required)) return null;
-  const { name, role, required, organisation } = session;
-  // An installation with one organisation has no need to name it.
+
+  const required = Boolean(session?.required);
+  const authenticated = Boolean(session?.authenticated);
+  const role = session?.role ?? null;
+  const name = session?.name ?? null;
+  const organisation = session?.organisation ?? null;
   const elsewhere = organisation && organisation.slug !== "default" ? organisation : null;
-  const who = name ?? (required && role === "admin" ? "Owner" : null);
-  const places = [
-    ["/account", "Password and sign-in", KeyRoundIcon],
+
+  const isAuthSession = authenticated && role !== null;
+  const isUnauthenticatedLocked = required && !authenticated;
+  const isAdmin = role === "admin" || (!required && !isUnauthenticatedLocked);
+
+  const who = isAuthSession ? (name ?? (required && role === "admin" ? "Owner" : null)) : null;
+
+  const triggerText = isAuthSession
+    ? who
+      ? `${who}, ${role}`
+      : role
+    : sample
+      ? "Sample mode"
+      : isUnauthenticatedLocked
+        ? "Sign in"
+        : "Local admin";
+
+  const avatarGlyph = isAuthSession
+    ? (who ?? role).slice(0, 1)
+    : sample
+      ? "S"
+      : isUnauthenticatedLocked
+        ? "?"
+        : "L";
+
+  const headerTitle = isAuthSession
+    ? (who ?? "Owner")
+    : sample
+      ? "Sample mode"
+      : isUnauthenticatedLocked
+        ? "Not signed in"
+        : "Local admin";
+
+  const headerSubtitle = isAuthSession
+    ? `Signed in as ${role}${elsewhere ? ` in ${elsewhere.name}` : ""}`
+    : sample
+      ? "Simulated market and paper account."
+      : isUnauthenticatedLocked
+        ? "Sign in to access your workspace."
+        : "No sign-in is set up. Anyone at this computer is an admin.";
+
+  const personalPlaces = [
+    ["/account/brokers", "Brokers", LandmarkIcon],
+    ["/account", "Settings & Account", KeyRoundIcon],
     ["/account/sessions", "Where you’re signed in", MonitorSmartphoneIcon],
+    ["/account/assistants", "Assistants / MCP", PlugIcon],
     ["/account/data", "Your data", DatabaseIcon],
+  ] as const;
+
+  const workspacePlaces = [
     ["/account/roles", "What each role can do", TableIcon],
-    ...(role === "admin" ? [["/account/users", "Users", UsersIcon] as const] : []),
-    ...(session.operator && required
-      ? [["/account/organisations", "Organisations", Building2Icon] as const]
+    ...(isAdmin
+      ? ([
+          ["/account/users", "Users", UsersIcon],
+          ["/account/plan", "Plan and usage", GaugeIcon],
+          ["/account/alerts", "Where alerts go", BellIcon],
+          ["/account/export", "Data export", DownloadIcon],
+        ] as const)
+      : []),
+    ...(session?.operator && required
+      ? ([["/account/organisations", "Organisations", Building2Icon]] as const)
       : []),
   ] as const;
+
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         title="Your account"
         className={cn(
-          "h-8 min-w-0 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+          "flex h-8 min-w-0 items-center rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
           className,
         )}
       >
         <span className="flex min-w-0 items-center gap-1.5">
-          <span
-            aria-hidden
-            className="grid size-6 shrink-0 place-items-center rounded-full bg-secondary font-medium text-secondary-foreground uppercase"
-          >
-            {(who ?? role).slice(0, 1)}
-          </span>
+          <Avatar size="sm" aria-hidden className="size-6 shrink-0">
+            <AvatarFallback
+              className={cn(
+                "text-2xs font-semibold uppercase",
+                sample && "bg-sample-fill text-sample",
+              )}
+            >
+              {avatarGlyph}
+            </AvatarFallback>
+          </Avatar>
           <span className={cn("truncate", compact && "max-sm:sr-only")}>
-            <span className="sr-only">Signed in as </span>
-            {who ? `${who}, ${role}` : role}
+            {isAuthSession && <span className="sr-only">Signed in as </span>}
+            {triggerText}
           </span>
           <ChevronDownIcon
             aria-hidden
@@ -88,33 +157,56 @@ export function SignedInAs({
           />
         </span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-60">
+      <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel className="font-normal">
-          <span className="block font-medium break-all">{who ?? "No sign-in is set up"}</span>
-          <span className="block text-muted-foreground">
-            {who
-              ? `Signed in as ${role}${elsewhere ? ` in ${elsewhere.name}` : ""}`
-              : "Anyone at this computer is an admin."}
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium break-all text-foreground">{headerTitle}</span>
+            {sample && (
+              <Badge variant="sample" className="h-4 px-1.5 text-2xs">
+                Sample
+              </Badge>
+            )}
+            {!sample && !required && (
+              <Badge variant="secondary" className="h-4 px-1.5 text-2xs">
+                Local
+              </Badge>
+            )}
+          </div>
+          <span className="mt-0.5 block text-xs text-muted-foreground">{headerSubtitle}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {session.setup === "open" && (
+        {session?.setup === "open" && (
           <DropdownMenuItem onSelect={() => navigate(setupAddress())}>
             <UserRoundPlusIcon aria-hidden /> Make the first admin
           </DropdownMenuItem>
         )}
-        {places.map(([to, title, Icon]) => (
-          <DropdownMenuItem key={to} onSelect={() => navigate(to)}>
-            <Icon aria-hidden /> {title}
+        {isUnauthenticatedLocked && (
+          <DropdownMenuItem onSelect={() => navigate(signInAddress())}>
+            <LogInIcon aria-hidden /> Sign in
           </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
+        )}
+        {!isUnauthenticatedLocked && (
+          <>
+            {personalPlaces.map(([to, title, Icon]) => (
+              <DropdownMenuItem key={to} onSelect={() => navigate(to)}>
+                <Icon aria-hidden /> {title}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            {workspacePlaces.map(([to, title, Icon]) => (
+              <DropdownMenuItem key={to} onSelect={() => navigate(to)}>
+                <Icon aria-hidden /> {title}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+          </>
+        )}
         {HELP.map(([to, title, Icon]) => (
           <DropdownMenuItem key={to} onSelect={() => navigate(to)}>
             <Icon aria-hidden /> {title}
           </DropdownMenuItem>
         ))}
-        {required && (
+        {required && authenticated && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem

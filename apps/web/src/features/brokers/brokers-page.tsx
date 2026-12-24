@@ -1,7 +1,10 @@
+import { ShieldCheckIcon } from "lucide-react";
+
 import { useBrokers } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { Broker } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 import { BrokerCard } from "./broker-card";
 
@@ -12,7 +15,7 @@ export function BrokersPage() {
   const { data, error, refetch } = useBrokers();
   if (!data) {
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
-    return <LoadingState label="Loading brokers" />;
+    return <LoadingState label="Loading brokers" variant="cards" />;
   }
   const groups = [
     { title: "India", brokers: data.filter(inIndia) },
@@ -20,15 +23,29 @@ export function BrokersPage() {
   ];
   return (
     <div className="grid gap-6">
-      {refusal && <p>{refusal}</p>}
+      <Alert variant="info">
+        <ShieldCheckIcon aria-hidden />
+        <AlertTitle>Read-only — places no real orders</AlertTitle>
+        <AlertDescription>
+          Connect a broker to inspect holdings and cash balances in one place. Order routing is
+          disabled across the harness.
+        </AlertDescription>
+      </Alert>
+      {refusal && (
+        <Alert>
+          <AlertDescription className="text-foreground">{refusal}</AlertDescription>
+        </Alert>
+      )}
       {groups.map(
         ({ title, brokers }) =>
           brokers.length > 0 && (
-            <section key={title} aria-label={title} className="grid min-w-0 gap-3">
-              <h2 className="text-base font-semibold">{title}</h2>
-              {brokers.map((broker) => (
-                <BrokerCard key={broker.id} broker={broker} mayChange={refusal === null} />
-              ))}
+            <section key={title} aria-label={title} className="grid min-w-0 gap-3.5">
+              <h2 className="text-base font-semibold tracking-tight text-foreground">{title}</h2>
+              <div className="grid gap-4">
+                {brokers.map((broker) => (
+                  <BrokerCard key={broker.id} broker={broker} mayChange={refusal === null} />
+                ))}
+              </div>
             </section>
           ),
       )}

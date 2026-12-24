@@ -1,6 +1,15 @@
 import type { ReactNode } from "react";
 
-/** A titled part of an account page. */
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+
+/** A titled card section of an account or settings page. */
 export function Section({
   title,
   about,
@@ -13,15 +22,17 @@ export function Section({
   children?: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="grid gap-1">
-          <h2 className="font-medium">{title}</h2>
-          {about && <div className="max-w-prose text-muted-foreground">{about}</div>}
-        </div>
-        {aside}
-      </div>
-      {children}
+    <section aria-label={title}>
+      <Card className="gap-4 py-5">
+        <CardHeader>
+          <CardTitle>
+            <h2 className="text-base leading-snug font-semibold tracking-tight">{title}</h2>
+          </CardTitle>
+          {about && <CardDescription className="max-w-prose">{about}</CardDescription>}
+          {aside && <CardAction>{aside}</CardAction>}
+        </CardHeader>
+        {children && <CardContent className="grid gap-4">{children}</CardContent>}
+      </Card>
     </section>
   );
 }

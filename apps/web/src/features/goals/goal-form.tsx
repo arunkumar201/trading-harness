@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { indiaDay } from "@/lib/india-day";
 
 import { WEEKDAYS } from "./words";
@@ -60,7 +61,7 @@ export function GoalForm({ onSaved }: { onSaved: (list: GoalList) => void }) {
         <form aria-label="New goal" onSubmit={save} className="grid gap-4">
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-text`}>What should it look at?</Label>
-            <textarea
+            <Textarea
               id={`${id}-text`}
               value={text}
               onChange={(event) => setText(event.target.value)}
@@ -70,7 +71,7 @@ export function GoalForm({ onSaved }: { onSaved: (list: GoalList) => void }) {
               rows={3}
               placeholder={EXAMPLE}
               aria-describedby={`${id}-help`}
-              className="field-sizing-content min-h-20 w-full resize-none rounded-md border border-input bg-background px-3 py-2 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="min-h-20 resize-none"
             />
             <p id={`${id}-help`} className="text-xs text-muted-foreground">
               Mention alerts or your watchlist if you want suggestions for them.

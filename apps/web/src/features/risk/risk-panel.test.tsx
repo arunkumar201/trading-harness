@@ -38,7 +38,7 @@ it("shows each limit with its use as a bar and a number, and the version", async
   const loss = await screen.findByRole("meter", { name: "Loss this session" });
   expect(loss).toHaveAttribute("aria-valuenow", "4.1");
   expect(loss).toHaveAttribute("aria-valuetext", "₹1,234.50 of ₹30,000.00");
-  expect(loss.firstChild).toHaveStyle({ width: "4.1%" });
+  expect(loss.firstChild).toHaveStyle({ transform: "translateX(-95.9%)" });
   expect(screen.getByText("4.10% used")).toBeVisible();
   expect(screen.getByText("₹1,234.50 of ₹30,000.00")).toBeVisible();
   expect(screen.getByText("Limits version 3")).toBeVisible();

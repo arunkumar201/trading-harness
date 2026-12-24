@@ -1,4 +1,6 @@
 import type {
+  AssistantSettings,
+  AssistantWishes,
   AccountSnapshot,
   AlertTarget,
   AnnouncementFeed,
@@ -326,6 +328,9 @@ export interface HarnessApi {
   disconnectBroker(broker: string): Promise<Broker[]>;
   /** Status 409 means today's login has ended. */
   getBrokerPortfolio(broker: string, options?: CallOptions): Promise<BrokerPortfolio>;
+
+  getAssistantSettings(options?: CallOptions): Promise<AssistantSettings>;
+  saveAssistantSettings(wishes: AssistantWishes): Promise<AssistantSettings>;
 
   // Keys for the person's own assistant, which can only read with one.
   listMcpKeys(options?: CallOptions): Promise<McpKeys>;

@@ -711,6 +711,24 @@ alone, also inside an organisation.
 - The activity log has `goal.create`, `goal.change`, `goal.delete`, `goal.run_now` and `goal.run`, without the words of the goal.
 - The worker is needed: without `python -m harness_api.worker`, a run stays `waiting`.
 
+## Assistant settings
+
+What a person wants of the assistant. Theirs alone, also inside an organisation. Scheduled goal runs leave the
+instructions and limits aside, and do not use a tool that is switched off.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/assistant/settings` | | `Settings = {"instructions":str,"max_steps":int\|null,"max_tokens":int\|null,"most_steps":int,"most_tokens":int,"model":str\|null}`. A null limit is the server's own, `most_steps` or `most_tokens`. `model` is null with no AI model |
+| `PUT /api/v1/assistant/settings` | `{"instructions","max_steps","max_tokens"}` | `Settings`. 403 for a viewer or anyone who is not a person who logged in; 422 for more than 4000 characters or a limit above the server's |
+| `GET /api/v1/assistant/tools` | | `Tools = {"tools":[{"name","description","effect":"read\|simulate\|act","on":bool}]}` |
+| `PUT /api/v1/assistant/tools/{name}` | `{"on":bool}` | `Tools`. A tool that is off is not given to the model and is refused, slash commands too. 404 for no such tool |
+
+- The instructions go to the model after the built-in rules, marked as the person's own. They never count as asking for
+  an order, an alert or a change: the gate reads only the message.
+- The model itself can't be chosen: the server has one, and AI cost is counted at its prices.
+- The activity log has `assistant.settings` with the limits, never the words. A data export has `assistant.json`, and
+  removing a person removes their settings.
+
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is

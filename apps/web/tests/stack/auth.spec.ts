@@ -78,6 +78,7 @@ test("sign-in: shows typed characters, Caps Lock, and the wait after too many tr
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
   const field = page.getByLabel("Password");
   await field.fill("not the password");
   await page.getByRole("button", { name: "Show characters" }).click();
@@ -94,7 +95,7 @@ test("sign-in: shows typed characters, Caps Lock, and the wait after too many tr
     await field.press("Enter");
     await expect(field).toHaveValue("");
     await expect(page.getByRole("alert")).toContainText("wasn't accepted");
-    await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
   }
   await signIn(page);
   await expect(page.getByRole("alert")).toContainText("Too many login tries. Wait 15 minutes");
@@ -370,6 +371,8 @@ for (const theme of ["light", "dark"] as const) {
         expect(sideways, `${name} fits`).toBeLessThanOrEqual(0);
       };
       await page.goto("/");
+      await check("landing");
+      await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
       await expect(page.getByLabel("Password")).toBeVisible();
       await check("sign-in");
       await signIn(page);
