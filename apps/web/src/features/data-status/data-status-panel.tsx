@@ -146,12 +146,13 @@ function Services() {
               </tr>
             </thead>
             <tbody>
-              {data.services.map(({ name, title, health, detail }) => (
+              {data.services.map(({ name, title, health, detail, setup }) => (
                 <ServiceRow
                   key={name}
                   title={title}
                   state={<HealthWord health={health} />}
                   detail={detail}
+                  setup={setup}
                 />
               ))}
               <ServiceRow
@@ -180,19 +181,36 @@ function Services() {
   );
 }
 
-function ServiceRow({ title, state, detail }: { title: string; state: ReactNode; detail: string }) {
+function ServiceRow({
+  title,
+  state,
+  detail,
+  setup,
+}: {
+  title: string;
+  state: ReactNode;
+  detail: string;
+  /** Settings and commands. Only an admin gets them from the backend. */
+  setup?: string | null | undefined;
+}) {
+  const says = (
+    <>
+      {detail}
+      {setup && <span className="block">Setup: {setup}</span>}
+    </>
+  );
   return (
     <tr>
       <th scope="row" className="static! py-1 align-top whitespace-normal!">
         <span className="font-medium text-foreground">{title}</span>
         {/* A narrow panel has no column for it. */}
-        {detail && (
-          <span className="block wrap-anywhere text-muted-foreground @lg:hidden">{detail}</span>
+        {(detail || setup) && (
+          <span className="block wrap-anywhere text-muted-foreground @lg:hidden">{says}</span>
         )}
       </th>
       <td className="py-1 align-top">{state}</td>
       <td className="hidden py-1 align-top wrap-anywhere whitespace-normal! text-muted-foreground @lg:table-cell">
-        {detail}
+        {says}
       </td>
     </tr>
   );

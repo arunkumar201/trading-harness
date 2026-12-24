@@ -1,5 +1,6 @@
 import type {
   AccountSnapshot,
+  AnnouncementFeed,
   AnnouncementsData,
   AuditPage,
   BacktestJob,
@@ -77,6 +78,11 @@ export interface HarnessApi {
   getEvents(limit: number, options?: CallOptions & EventFilter): Promise<EventsData>;
   /** `ticker` has no exchange in front: these are the company's own words to NSE. */
   getAnnouncements(ticker: string, options?: CallOptions): Promise<AnnouncementsData>;
+  /** The newest of several companies in one list. Null `tickers` means every company. */
+  getAnnouncementFeed(
+    tickers: readonly string[] | null,
+    options?: CallOptions,
+  ): Promise<AnnouncementFeed>;
   /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
   getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
 

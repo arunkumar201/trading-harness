@@ -34,7 +34,7 @@ test("claims no order and no fresh price while the backend is down", async ({ pa
   await expect(ticket.getByRole("alert")).toContainText("No clear answer");
   await say(page, "/portfolio");
   await expect(page.getByRole("region", { name: "Chat" }).getByRole("log")).toContainText(
-    "The backend isn't answering",
+    "The server isn't answering",
   );
   await after(page, () => expect(banner(page)).toContainText("Prices offline", { timeout: 1000 }));
 });

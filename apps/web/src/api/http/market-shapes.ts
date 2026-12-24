@@ -1,4 +1,5 @@
 import type {
+  AnnouncementFeed,
   AnnouncementsData,
   DataMeta,
   EventLink,
@@ -49,6 +50,7 @@ export const servicesData = object<ServicesData>({
       health,
       detail: withDefault(text, ""),
       tools: withDefault(list(text), []),
+      setup: withDefault(nullable(text), null),
     }),
   ),
   chat: object({ mode: oneOf(["gemini", "commands"]), model: nullable(text) }),
@@ -164,18 +166,25 @@ export const eventsData = object<EventsData>({
   meta: object({ source: text, as_of: nullable(text), health, detail: withDefault(text, "") }),
 });
 
+const announcement = { date: text, category: text, subject: text, attachment: nullable(text) };
+const announcementsMeta = object<AnnouncementsData["meta"]>({
+  source: text,
+  as_of: text,
+  synthetic: flag,
+  rejected: number,
+  issues: list(text),
+});
+
 export const announcementsData = object<AnnouncementsData>({
   symbol: text,
-  announcements: list(
-    object({ date: text, category: text, subject: text, attachment: nullable(text) }),
-  ),
-  meta: object({
-    source: text,
-    as_of: text,
-    synthetic: flag,
-    rejected: number,
-    issues: list(text),
-  }),
+  announcements: list(object(announcement)),
+  meta: announcementsMeta,
+});
+
+export const announcementFeed = object<AnnouncementFeed>({
+  announcements: list(object({ ...announcement, symbol: text })),
+  more: flag,
+  meta: announcementsMeta,
 });
 
 const direction: Decode<EventLink["direction"]> = (value, path) => {

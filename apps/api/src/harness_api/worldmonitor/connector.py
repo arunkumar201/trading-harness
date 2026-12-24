@@ -23,7 +23,7 @@ from harness_api.worldmonitor.normalise import Category, Event, Quote
 log = structlog.get_logger("harness_api.worldmonitor")
 
 SOURCE = "WorldMonitor"
-NOT_CONFIGURED = "WorldMonitor isn't connected. Set WORLDMONITOR_URL to turn on world events."
+NOT_CONFIGURED = "World news isn't connected yet. An admin can turn it on."
 AssetClass = Literal["equity", "commodity", "crypto", "gulf"]
 
 # How long an old copy may stand in when WorldMonitor can't answer.

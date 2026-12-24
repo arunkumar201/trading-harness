@@ -98,6 +98,7 @@ class Services:
     forecasts: ForecastReader
     registry: ToolRegistry
     runner: ToolRunner
+    announcements: AnnouncementStore
     worldmonitor: WorldMonitorConnector
     world_events: EventStore
     paper: PaperService
@@ -227,7 +228,8 @@ async def build_services(
     )
     registry.register(StoredPaperConnector(paper))
     registry.register(worldmonitor)
-    registry.register(AnnouncementsConnector(AnnouncementStore(clock=overrides.clock)))
+    announcements = AnnouncementStore(clock=overrides.clock)
+    registry.register(AnnouncementsConnector(announcements))
     prices = await live_prices(
         provider,
         settings.live_sample_ticks_per_second,
@@ -304,6 +306,7 @@ async def build_services(
         forecasts=forecasts,
         registry=registry,
         runner=runner,
+        announcements=announcements,
         worldmonitor=worldmonitor,
         world_events=EventStore(sessions, provider),
         paper=paper,

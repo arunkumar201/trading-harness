@@ -390,9 +390,7 @@ class BhavcopyProvider(_FrameProvider):
         files = [*sorted(self._paths.eod_equity.glob("year=*/data.parquet"))]
         if not files:
             raise ToolError(
-                "No NSE prices are loaded yet. Load them with the oq command, for example "
-                "`oq sync --start 2024-01-01 --end 2024-12-31`, then try again. "
-                "OPENQUANT_DATA_DIR sets the folder that both use."
+                "No NSE prices are loaded yet, so there is nothing to show. An admin can load them."
             )
         if self._paths.corporate_actions.exists():
             files.append(self._paths.corporate_actions)

@@ -47,8 +47,9 @@ const services: ServicesData = {
       name: "news",
       title: "WorldMonitor",
       health: "not_configured",
-      detail: "Set WORLDMONITOR_URL.",
+      detail: "An admin can turn it on.",
       tools: [],
+      setup: "WORLDMONITOR_URL connects it.",
     },
   ],
   chat: { mode: "commands", model: null },
@@ -133,7 +134,10 @@ it("lists every service in its own words, with the chat and real orders", async 
   renderPanel(<DataStatusPanel />, backend());
   await screen.findByRole("table", { name: "Services and how each one is" });
   expect(row("Market data")).toHaveTextContent(/Working.*40 stocks\./);
-  expect(row("WorldMonitor")).toHaveTextContent(/Not connected.*Set WORLDMONITOR_URL\./);
+  expect(row("Market data")).not.toHaveTextContent("Setup");
+  expect(row("WorldMonitor")).toHaveTextContent(
+    /Not connected.*An admin can turn it on\..*Setup: WORLDMONITOR_URL connects it\./,
+  );
   expect(row("Chat")).toHaveTextContent("Commands only");
   expect(row("Real orders")).toHaveTextContent(/Off.*Paper money only/);
 });

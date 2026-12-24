@@ -27,7 +27,7 @@ class MarketDataProvider(Protocol):
     def last_session(self) -> date
 class ShareAction(BaseModel): symbol, ex_date, ratio   # one share held before is `ratio` shares
 class SyntheticProvider    # seeded, repeatable, labelled synthetic
-class BhavcopyProvider     # reads the oq_data Parquet store; empty store -> ToolError that says how to load it
+class BhavcopyProvider     # reads the oq_data Parquet store; empty store -> ToolError that says so
 class UnknownSymbol(ToolError)
 
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
@@ -64,7 +64,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /healthz` | `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books},"detail":str\|null}`. No login, so `detail` is a fixed sentence about the books. The reason of a stop is in `/services` |
 | `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total` and the `monitoring_*` numbers of the alerts. No login; nginx hides it |
-| `GET /api/v1/services` | `{"services":[ConnectorStatus], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}` |
+| `GET /api/v1/services` | `{"services":[ConnectorStatus and "setup":str\|null], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}`. `setup` names the settings and commands that switch a service on, for an admin only; `detail` never does |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}` |
@@ -74,6 +74,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
+| `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
 | `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
 | `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
@@ -177,6 +178,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // of the files. They hold a day and no time, so a row counts as public from the end of its day in India, or from when its
 // file was written if that was earlier.
 
+// AnnouncementFeed {"announcements":[as above, and "symbol"],"more":bool,"meta":as above}. "more" says that older ones are left out.
+
 // BacktestSpec
 {"strategy":"momentum|mean_reversion|equal_weight","symbols":[]|null,"start":null,"end":null,"lookback":126,"top_n":5,
  "rebalance_days":21,"initial_capital":1000000,"costs":"zerodha","slippage_bps":5}
@@ -228,7 +231,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   from 100. `excess_return` is `total_return` less the benchmark's.
 // "actor" of a sign-in or sign-out is the session it began or ended, "session:asha:1a2b3c4d". A refused one is "anonymous", or
 // "anonymous:asha" when that name exists.
-// AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null}
+// AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null,"orders":[AuditOrder]}
+// AuditOrder {"id":str|null,"symbol","side","quantity"}: what the entry is about, as it was after the change. `id` is null for
+//   a draft, whose order only an admin sees. A sign-in, a stop and a change of limits have none.
 // Books = "ok|pending|differences|unreadable|unknown"
 ```
 

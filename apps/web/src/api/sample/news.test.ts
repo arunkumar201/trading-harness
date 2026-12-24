@@ -10,6 +10,9 @@ it("has announcements that nobody could take for real ones, and none for most st
   expect(announcements.map(({ date }) => date)).toEqual(["2026-12-21", "2026-12-16", "2026-12-09"]);
   expect(meta.synthetic).toBe(true);
   expect((await api.getAnnouncements("SBIN")).announcements).toEqual([]);
+  expect((await api.getAnnouncementFeed(null)).announcements).toHaveLength(8);
+  const two = (await api.getAnnouncementFeed(["TCS", "ITC"])).announcements;
+  expect(two.map(({ symbol }) => symbol)).toEqual(["TCS", "ITC", "TCS"]);
 });
 
 it("links sample headlines to stocks of the sample market, or to the one asked for", async () => {

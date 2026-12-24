@@ -71,11 +71,15 @@ const impactsOf =
       detail: "1 of 2.",
     },
   });
-const filings: HarnessApi["getAnnouncements"] = async (symbol) => ({
-  symbol,
-  announcements: [
-    { date: "2026-12-21", category: "Dividend", subject: `Words of ${symbol}`, attachment: null },
-  ],
+const filings: HarnessApi["getAnnouncementFeed"] = async (symbols) => ({
+  announcements: (symbols ?? ["RELIANCE", "TCS"]).map((symbol) => ({
+    symbol,
+    date: "2026-12-21",
+    category: "Dividend",
+    subject: `Words of ${symbol}`,
+    attachment: null,
+  })),
+  more: false,
   meta: { source: "NSE file", as_of: "2026-12-22", synthetic: false, rejected: 0, issues: [] },
 });
 
@@ -83,7 +87,7 @@ const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({
   kind: "api",
   getEvents: events(),
   getImpacts: impactsOf(link(["IOC"]), link(["TCS"])),
-  getAnnouncements: filings,
+  getAnnouncementFeed: filings,
   ...extra,
 });
 const titles = () => screen.getAllByText(/^(Title|Words)/).map(({ textContent }) => textContent);
@@ -110,7 +114,7 @@ beforeEach(() => {
 it("puts headlines, impacts and announcements in one list, by day and newest first", async () => {
   renderPanel(<NewsPanel />, backend());
   await screen.findByText("Words of TCS");
-  // The linked headline shows once, as an impact, and a company is asked for once.
+  // The linked headline shows once, as an impact, and every company is asked for at once.
   expect(titles()).toEqual(["Title quiet", "Words of RELIANCE", "Words of TCS", "Title crude"]);
   const days = screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent);
   expect(days).toEqual(["22 Dec 2026", "21 Dec 2026"]);
@@ -142,7 +146,7 @@ it("opens on announcements and sample impacts when world news is not connected",
   const { user } = renderPanel(
     <NewsPanel />,
     backend({
-      getEvents: events({ health: "not_configured", detail: "Set WORLDMONITOR_URL." }, []),
+      getEvents: events({ health: "not_configured", detail: "Off." }, []),
       getImpacts: sampleImpacts,
     }),
   );

@@ -127,6 +127,14 @@ export const auditPage = object<AuditPage>({
       reason: nullable(text),
       limits_version: nullable(number),
       trace_id: nullable(text),
+      orders: list(
+        object({
+          id: nullable(text),
+          symbol: stockKey,
+          side: oneOf(["BUY", "SELL"]),
+          quantity: number,
+        }),
+      ),
     }),
   ),
   next: nullable(number),

@@ -1,5 +1,6 @@
 import type {
   AccountSnapshot,
+  AuditOrder,
   Money,
   OrderDraft,
   OrderPage,
@@ -35,8 +36,13 @@ const MAX_ORDERS = 500;
 /** How many orders a page of the history holds. */
 const PAGE = 100;
 
-/** Hears of each change. `actor` is left out for what the person did. */
-type Log = (action: string, reason: string | null, actor?: string) => void;
+/** Hears of each change and the orders it is about. `actor` is left out for what the person did. */
+type Log = (
+  action: string,
+  reason: string | null,
+  orders?: readonly AuditOrder[],
+  actor?: string,
+) => void;
 
 /** A refused order may hold any number, and only whole paise can be saved. */
 function inPaise(value: Money | null): number | null {
@@ -99,7 +105,7 @@ export class PaperAccount {
 
     const reason = refusal(this.state, ticket, this.prices);
     const order = this.record(ticket, reason);
-    this.log(action, reason);
+    this.log(action, reason, [order]);
     if (reason === null) {
       this.tryFill(order);
       this.checkDailyLoss();
@@ -136,7 +142,7 @@ export class PaperAccount {
     }
     order.status = "CANCELLED";
     order.reason = "You cancelled it.";
-    this.log("order.cancel", order.reason);
+    this.log("order.cancel", order.reason, [order]);
     this.save();
     return orderView(order);
   }
@@ -179,10 +185,10 @@ export class PaperAccount {
     }
     // Oldest first, so an earlier order is not overtaken by a later one.
     const waiting = state.orders.filter(isWaiting).toReversed();
-    const changes = waiting.map((order) => this.tryFill(order));
-    if (changes.includes(true)) this.log("account.refresh", null, "system");
+    const changed = waiting.filter((order) => this.tryFill(order));
+    if (changed.length) this.log("account.refresh", null, changed, "system");
     const stopped = this.checkDailyLoss();
-    if (newSession || stopped || changes.includes(true)) this.save();
+    if (newSession || stopped || changed.length) this.save();
   }
 
   private record(ticket: OrderTicket, refused: string | null): StoredOrder {
@@ -243,7 +249,7 @@ export class PaperAccount {
     if (loss < LIMITS.max_daily_loss * 100) return false;
     const why = `Today's loss reached the limit of ${formatInrWhole(LIMITS.max_daily_loss)}.`;
     this.engageKillSwitch(why);
-    this.log("trading.halted", why, "system");
+    this.log("trading.halted", why, [], "system");
     return true;
   }
 

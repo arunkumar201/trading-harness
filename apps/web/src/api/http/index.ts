@@ -8,6 +8,7 @@ import { DailyQuotes } from "./daily-quotes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import { layout, layoutList } from "./layout-shapes";
 import {
+  announcementFeed,
   announcementsData,
   eventsData,
   impactsData,
@@ -39,6 +40,7 @@ import { Transport } from "./transport";
 const BACKTEST_TIMEOUT_MS = 120_000;
 const MAX_EVENTS = 100;
 const ANNOUNCEMENTS = 30;
+const ANNOUNCEMENT_FEED = 100;
 const IMPACTS = 30;
 /** As many as the account carries, so the second page starts with orders that are new here. */
 const ORDERS = 100;
@@ -110,6 +112,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         announcementsData,
         { signal },
       ),
+    getAnnouncementFeed: (tickers, { signal } = {}) => {
+      const query = new URLSearchParams({ limit: `${ANNOUNCEMENT_FEED}` });
+      if (tickers) query.set("symbols", tickers.join(","));
+      return http.json(`/api/v1/market/announcements?${query}`, announcementFeed, { signal });
+    },
     getImpacts: (ticker, { signal } = {}) =>
       http.json(
         `/api/v1/intelligence/impacts?limit=${IMPACTS}${ticker === null ? "" : `&symbol=${id(ticker)}`}`,

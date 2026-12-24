@@ -51,6 +51,8 @@ async def test_services_and_tools(client: Client) -> None:
         "forecasts",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
+    assert "WORLDMONITOR_URL" in by_name["worldmonitor"]["setup"]  # this machine is the owner
+    assert not re.search(r"`|[A-Z]+_[A-Z]+", " ".join(s["detail"] for s in body["services"]))
 
     tools = {t["name"]: t for t in (await client.get("/api/v1/tools")).json()["tools"]}
     assert set(tools) == {
@@ -109,6 +111,21 @@ async def test_company_announcements(client: Client) -> None:
     assert body["announcements"][0]["date"] == older
     assert (await client.get(path + "not%20one")).status_code == 404
     assert (await client.get(path + "ZELQORA?limit=51")).status_code == 422
+
+
+async def test_announcements_of_several_companies(client: Client) -> None:
+    path = "/api/v1/market/announcements"
+    everyone = (await client.get(path)).json()
+    found = everyone["announcements"]
+    assert {a["symbol"] for a in found} == {"ZELQORA", "VAULTORA", "AUSHVERA"}
+    assert [a["date"] for a in found] == sorted((a["date"] for a in found), reverse=True)
+    assert everyone["more"] is False and everyone["meta"]["synthetic"] is True
+    two = (await client.get(path, params={"symbols": "VAULTORA,AUSHVERA,NOSUCH"})).json()
+    assert [a["symbol"] for a in two["announcements"]] == ["VAULTORA", "AUSHVERA"]
+    first = (await client.get(path, params={"limit": 1})).json()
+    assert first["announcements"] == found[:1] and first["more"] is True
+    for wrong in ({"symbols": "not one"}, {"limit": 201}):
+        assert (await client.get(path, params=wrong)).status_code == 422
 
 
 async def test_run_tool(client: Client) -> None:
@@ -464,6 +481,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/market/bars/{symbol}",
         "GET /api/v1/market/quotes",
         "GET /api/v1/market/stream",
+        "GET /api/v1/market/announcements",
         "GET /api/v1/market/announcements/{symbol}",
         "GET /api/v1/intelligence/events",
         "GET /api/v1/intelligence/impacts",

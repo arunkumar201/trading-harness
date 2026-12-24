@@ -36,6 +36,7 @@ export const keys = {
   bars: (symbol: string, timeframe: Timeframe) => ["market", "bars", symbol, timeframe],
   events: ["events"],
   announcements: (ticker: string) => ["announcements", ticker],
+  announcementFeed: (tickers: readonly string[] | null) => ["announcement-feed", tickers],
   impacts: (ticker: string | null) => ["impacts", ticker],
   forecastRankings: (horizon: number, allowExperimental: boolean) => [
     "forecasts",
@@ -173,6 +174,17 @@ export const useAnnouncements = (ticker: string) => {
   return useQuery({
     queryKey: keys.announcements(ticker),
     queryFn: ({ signal }) => api.getAnnouncements(ticker, { signal }),
+    staleTime: 5 * MINUTE,
+  });
+};
+
+/** Several companies in one list. Every company when `tickers` is null. */
+export const useAnnouncementFeed = (tickers: readonly string[] | null, enabled: boolean) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.announcementFeed(tickers),
+    queryFn: ({ signal }) => api.getAnnouncementFeed(tickers, { signal }),
+    enabled,
     staleTime: 5 * MINUTE,
   });
 };

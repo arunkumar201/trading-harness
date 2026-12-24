@@ -198,6 +198,15 @@ export type AnnouncementsData = From<
   }
 >;
 
+export type FeedAnnouncement = Announcement & From<"FeedAnnouncement", "symbol">;
+
+/** What several companies told NSE, newest first. `more` says that older ones are left out. */
+export type AnnouncementFeed = From<
+  "AnnouncementFeed",
+  "more",
+  { announcements: FeedAnnouncement[]; meta: AnnouncementsData["meta"] }
+>;
+
 /** One rule, written by hand, that ties a headline to stocks. `direction` 0 is unclear. */
 export type EventLink = From<
   "EventLink",
@@ -234,9 +243,11 @@ export type ImpactsData = From<
 
 // Services and tools -----------------------------------------------------------------------------
 
+/** `setup` names settings and commands. The backend sends it to an admin only. */
 export type ConnectorStatus = From<
-  "ConnectorStatus",
-  "name" | "title" | "health" | "detail" | "tools"
+  "ServiceView",
+  "name" | "title" | "health" | "detail" | "tools",
+  { setup?: string | null }
 >;
 
 /** `live_trading` is always false today. It stays a boolean, so that a true one would be seen. */
@@ -796,9 +807,13 @@ export type PaperPerformance = From<
   }
 >;
 
+/** `id` is null while the order is only a draft. */
+export type AuditOrder = From<"AuditOrder", "id" | "symbol" | "side" | "quantity">;
+
 export type AuditEntry = From<
   "AuditEntry",
-  "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id"
+  "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id",
+  { orders: AuditOrder[] }
 >;
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */

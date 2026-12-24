@@ -24,7 +24,7 @@ from starlette.responses import Response
 
 from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
-from harness_api.audit import actor_of, read_page
+from harness_api.audit import actor_of, orders_of, read_page
 from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
 from harness_api.auth.roles import (
     caller_of,
@@ -41,6 +41,7 @@ from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.quotes import LivePrices
 from harness_api.services import Services
+from harness_api.setup_hints import setup_hint
 from harness_api.world_events import Wanted
 from harness_api.worldmonitor.normalise import Category, Severity
 
@@ -52,6 +53,7 @@ def _services(request: Request) -> Services:
 
 App = Annotated[Services, Depends(_services)]
 Id = Annotated[str, Path(max_length=64)]
+Who = Annotated[Caller, Depends(caller_of)]
 
 
 def _errors(*statuses: int) -> dict[int | str, dict[str, Any]]:
@@ -285,10 +287,14 @@ async def remove_layout(
 
 
 @api.get("/services", response_model=schemas.ServicesView, tags=["services"], dependencies=[VIEWER])
-async def services(app: App) -> Response:
+async def services(app: App, who: Who) -> Response:
+    is_admin = who.role is Role.ADMIN
     return json_response(
         {
-            "services": await app.registry.statuses(),
+            "services": [
+                {**s.model_dump(), "setup": setup_hint(s.name) if is_admin else None}
+                for s in await app.registry.statuses()
+            ],
             "chat": {
                 "mode": "gemini" if app.chat_model_name else "commands",
                 "model": app.chat_model_name,
@@ -318,7 +324,7 @@ async def tools(app: App) -> Response:
     )
 
 
-def may_run_tool(app: App, name: Id, who: Annotated[Caller, Depends(caller_of)]) -> None:
+def may_run_tool(app: App, name: Id, who: Who) -> None:
     """The role depends on the tool, so the name in the path decides it."""
     check_role(who, role_for({tool.name: tool for tool in app.registry.tools()}.get(name)))
 
@@ -454,6 +460,35 @@ async def quote_stream(app: App, request: Request, symbols: Symbols) -> Response
     """Live prices: all of ``symbols`` first, then each change."""
     live = _live(app)
     return _event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
+
+
+@api.get(
+    "/market/announcements",
+    response_model=schemas.AnnouncementFeed,
+    tags=["market"],
+    dependencies=[VIEWER],
+)
+async def announcement_feed(
+    app: App,
+    symbols: Annotated[str | None, Query(max_length=6000, pattern=_SYMBOLS)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> Response:
+    """Several companies in one list, newest first. Without ``symbols``, every company."""
+    names = symbols.split(",") if symbols else None
+    found = await asyncio.to_thread(app.announcements.newest, names, limit=limit)
+    return json_response(
+        {
+            "announcements": found.items,
+            "more": found.more,
+            "meta": {
+                "source": found.source,
+                "as_of": found.as_of,
+                "synthetic": found.synthetic,
+                "rejected": found.rejected,
+                "issues": found.issues,
+            },
+        }
+    )
 
 
 @api.get(
@@ -661,13 +696,25 @@ async def paper_performance(app: App) -> Response:
 @api.get("/audit", response_model=schemas.AuditPage, tags=["audit"], dependencies=[VIEWER])
 async def audit_log(
     app: App,
+    who: Who,
     before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,  # as big as the column
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> Response:
     rows, following = await read_page(app.sessions, before=before, limit=limit)
+    is_admin = who.role is Role.ADMIN
     entries = [
-        schemas.AuditEntry.model_validate(row, from_attributes=True).model_copy(
-            update={"actor": actor_of(row)}
+        schemas.AuditEntry(
+            seq=row.seq,
+            at=row.at,
+            actor=actor_of(row),
+            action=row.action,
+            reason=row.reason,
+            limits_version=row.limits_version,
+            trace_id=row.trace_id,
+            # Orders are shared, and a draft is not until its owner confirms it.
+            orders=[schemas.AuditOrder(**order) for order in orders_of(row)]
+            if is_admin or row.action not in ("draft.create", "draft.dismiss")
+            else [],
         )
         for row in rows
     ]

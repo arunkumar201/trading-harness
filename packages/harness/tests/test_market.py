@@ -64,8 +64,8 @@ def test_empty_range_is_a_plain_error(demo: SyntheticProvider) -> None:
         demo.bars("ZELQORA", end=date(2001, 1, 1))
 
 
-def test_empty_store_says_how_to_load(tmp_path: Path) -> None:
-    with pytest.raises(ToolError, match="oq sync"):
+def test_empty_store_says_who_can_load_it(tmp_path: Path) -> None:
+    with pytest.raises(ToolError, match="An admin can load them"):
         BhavcopyProvider(tmp_path).instruments()
 
 

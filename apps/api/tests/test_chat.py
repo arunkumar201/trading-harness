@@ -112,7 +112,8 @@ async def test_failed_command_is_a_plain_sentence(client: Client) -> None:
     assert ended(events)[0]["ok"] is False
     assert "RELIANCE" in said(events) and "made-up companies, such as ZELQORA" in said(events)
     (end,) = ended(await client.ask("/news"))
-    assert "WORLDMONITOR_URL" in end["error"]
+    assert "An admin can turn it on" in end["error"]
+    assert "WORLDMONITOR" not in end["error"]
 
 
 # --- the agent --------------------------------------------------------------------------------

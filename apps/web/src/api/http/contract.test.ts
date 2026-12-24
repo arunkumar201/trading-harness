@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type {
   AccountSnapshot,
+  AnnouncementFeed,
   AnnouncementsData,
   AuditPage,
   BacktestJob,
@@ -394,6 +395,7 @@ describe("answers from the backend", () => {
           reason: "Why",
           limits_version: 2,
           trace_id: "t",
+          orders: [{ id: "o", symbol: "TCS", side: "BUY", quantity: 2 }],
         },
       ],
       next: 9,
@@ -460,6 +462,19 @@ describe("answers from the backend", () => {
     const first = apiFor(said);
     expect(await first.api.getAnnouncements("M&M")).toEqual(said);
     expect(first.calls[0]?.path).toBe("/api/v1/market/announcements/M%26M?limit=30");
+
+    const feed: AnnouncementFeed = {
+      announcements: said.announcements.map((item) => ({ ...item, symbol: "M&M" })),
+      more: true,
+      meta: said.meta,
+    };
+    const several = apiFor(feed);
+    expect(await several.api.getAnnouncementFeed(["M&M", "TCS"])).toEqual(feed);
+    await several.api.getAnnouncementFeed(null);
+    expect(several.calls.map(({ path }) => path)).toEqual([
+      "/api/v1/market/announcements?limit=100&symbols=M%26M%2CTCS",
+      "/api/v1/market/announcements?limit=100",
+    ]);
 
     const link: EventLink = {
       basis: "rule",
@@ -549,7 +564,7 @@ describe("answers from the backend", () => {
     expect(await apiFor({ conversations: [summary] }).api.listConversations()).toEqual([summary]);
     expect(await apiFor(overview).api.getOverview()).toEqual(overview);
     const services = {
-      services: [{ name: "n", title: "N", health: "ok", detail: "d", tools: ["t"] }],
+      services: [{ name: "n", title: "N", health: "ok", detail: "d", tools: ["t"], setup: "s" }],
       chat: { mode: "commands", model: null },
       live_trading: false,
     };

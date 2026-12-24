@@ -65,8 +65,12 @@ class TradingView(BaseModel):
     differences: list[str]
 
 
+class ServiceView(ConnectorStatus):
+    setup: str | None = Field(description="How to switch it on or repair it. Null unless an admin.")
+
+
 class ServicesView(BaseModel):
-    services: list[ConnectorStatus]
+    services: list[ServiceView]
     chat: ChatMode
     live_trading: Literal[False]
     trading: TradingView
@@ -164,6 +168,18 @@ class AnnouncementsMeta(BaseModel):
 class AnnouncementList(BaseModel):
     symbol: str
     announcements: list[CompanyAnnouncement]
+    meta: AnnouncementsMeta
+
+
+class FeedAnnouncement(CompanyAnnouncement):
+    symbol: str
+
+
+class AnnouncementFeed(BaseModel):
+    """What several companies told NSE, newest first. ``more`` says that older ones are left out."""
+
+    announcements: list[FeedAnnouncement]
+    more: bool
     meta: AnnouncementsMeta
 
 
@@ -373,6 +389,15 @@ class ForecastRankings(BaseModel):
     synthetic: bool
 
 
+class AuditOrder(BaseModel):
+    """An order that an audit entry is about. ``id`` is null while it is only a draft."""
+
+    id: str | None
+    symbol: str
+    side: Literal["BUY", "SELL"]
+    quantity: int
+
+
 class AuditEntry(BaseModel):
     seq: int
     at: datetime
@@ -381,6 +406,9 @@ class AuditEntry(BaseModel):
     reason: str | None
     limits_version: int | None
     trace_id: str | None
+    orders: list[AuditOrder] = Field(
+        description="What it is about. Empty for a draft, unless an admin asks: it is its owner's."
+    )
 
 
 class AuditPage(BaseModel):

@@ -16,6 +16,7 @@ const entry = (seq: number, extra: Partial<AuditEntry> = {}): AuditEntry => ({
   reason: null,
   limits_version: 1,
   trace_id: "trace-1",
+  orders: [],
   ...extra,
 });
 const page = (from: number, to: number, next: number | null = null): AuditPage => ({
@@ -46,6 +47,26 @@ it("says what was done, by whom, when and why, newest first", async () => {
   expect(rows[2]).toMatch(/something\.new/);
   expect(screen.getByText("Entries 1 to 3")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+});
+
+it("says which stock and order an entry is about, with the order's id among the details", async () => {
+  const order = { id: "o-1", symbol: "TCS", side: "BUY", quantity: 1200 } as const;
+  renderPanel(<AuditPanel />, {
+    getAudit: async () => ({
+      entries: [
+        entry(2, { orders: [order] }),
+        entry(1, { action: "account.refresh", orders: Array.from({ length: 5 }, () => order) }),
+      ],
+      next: null,
+    }),
+  });
+  await screen.findByText("Sent a paper order");
+  const [placed, refreshed] = bodyRows();
+  expect(placed).toHaveTextContent(/Buy 1,200 TCS/);
+  expect(placed).not.toHaveTextContent("o-1");
+  expect(refreshed).toHaveTextContent(/and 2 more/);
+  screen.getByRole("checkbox", { name: "Technical details" }).click();
+  await waitFor(() => expect(bodyRows()[0]).toHaveTextContent("order o-1"));
 });
 
 it("loads older entries, and keeps the list when that fails", async () => {
