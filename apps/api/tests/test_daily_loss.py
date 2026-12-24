@@ -43,6 +43,7 @@ class _Core:
     def __init__(self, organisation: str, state: Mapping[str, Any] | None) -> None:
         self.organisation_id, self.phase, self.is_ready = organisation, "ready", True
         saved = None if state is None else (1, state)
+        self.lease = SimpleNamespace(account_id=organisation)
         self.paper = SimpleNamespace(saved=saved, books=SimpleNamespace(status="ok"))
 
     def ready(self) -> bool:
@@ -73,6 +74,36 @@ async def test_the_metric_is_the_account_nearest_to_its_limit() -> None:
         await until(shows(str(Decimal(25) / 30)))
         others["b"].is_ready = False  # it says nothing about an account that it doesn't have
         await until(shows("0.1"))
+    finally:
+        stop.set()
+        await task
+        DAILY_LOSS.set(0)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [{}, account("76.00") | {"limits": {}}, account("NaN"), account("no price"), {"positions": []}],
+)
+async def test_an_account_that_cant_be_read_stops_nothing(broken: dict[str, Any]) -> None:
+    """The look that gives the metric also opens and closes accounts, for every customer."""
+    others = {"b": _Core("b", broken), "c": _Core("c", account("75.00"))}
+    wanted = ["a", "b"]
+
+    async def organisations() -> list[str]:
+        return wanted
+
+    first = cast("Core", _Core("a", account("97.00")))
+    fleet = Fleet(first, lambda name: cast("Core", others[name]), organisations, look_every=0.01)
+    stop = asyncio.Event()
+    task = asyncio.create_task(fleet.run(stop))
+
+    async def opened() -> bool:
+        return fleet.find("c") is not None and DAILY_LOSS._value.get() > 0.8
+
+    try:
+        await asyncio.sleep(0.05)  # it has looked at the broken one
+        wanted.append("c")
+        await until(opened)
     finally:
         stop.set()
         await task

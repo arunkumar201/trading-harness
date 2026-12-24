@@ -90,8 +90,19 @@ class Fleet:
     def worst_daily_loss(self) -> Decimal:
         """The largest ``daily_loss_used`` of the open accounts. A label can't say whose it is."""
         cores = [self.first, *(running.core for running in self._others.values())]
-        saved = [core.paper.saved for core in cores if core.ready()]
-        return max((daily_loss_used(s[1]) for s in saved if s is not None), default=Decimal(0))
+        worst = Decimal(0)
+        for core in cores:
+            if not core.ready() or (saved := core.paper.saved) is None:
+                continue
+            try:
+                worst = max(worst, daily_loss_used(saved[1]))
+            except Exception as error:  # a damaged account must not end the look at the others
+                log.warning(
+                    "daily_loss_unreadable",
+                    account=core.lease.account_id,
+                    error=type(error).__name__,
+                )
+        return worst
 
     async def run(self, stop: asyncio.Event) -> None:
         """Until ``stop``. Raises ``LeaseLost`` when the first account's lease is lost."""
