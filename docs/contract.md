@@ -109,7 +109,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/paper/performance` | `PaperPerformance`: the daily equity curve, return, risk and a benchmark |
 | `GET /api/v1/audit?before=120&limit=100&person=&since=&until=&kind=orders` | `{"entries":[AuditEntry],"next":int\|null}`, newest first. `next` is the `before` of the following page; `limit` is at most 200. `person` is the start of a name and finds what they did and what is about them; `owner` finds the nameless login. `since` and `until` are days in India (`2026-12-22`), both included. `kind` is `orders`, `safety` (stops and limits), `people` (sign-ins and users) or `system` (the app itself) |
 | `GET /api/v1/paper/orders?limit=50&cursor=` | `{"orders":[OrderView],"next_cursor":str\|null}`, newest first. Send `next_cursor` as `cursor` for older ones; null means there are none. `limit` is at most 200 |
-| `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
+| `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order, and with a different order it gives 409 `conflict`. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
@@ -378,7 +378,9 @@ sends a `: still working` comment line every 15 seconds.
   the charges of each day. It sends the orders of the strategy through a paper account of its own, with the default
   risk limits, and never touches yours. It runs in the same worker processes, time limit and rate limit, and nothing is
   saved. Its data is `{"spec","metrics","warnings",...,"orders_filled","orders_refused","stopped_on","equity":[{"date","value"}]}`.
-- A `client_order_id` works once. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
+- Shares can't be sold on the day they were bought. From the next day on they can (T+1), also before that day's close.
+  `sellable_quantity` is what an order placed now can sell.
+- A `client_order_id` works once. Used again with a different order it gives 409 `conflict` and places nothing. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
   and places nothing.
 - A backtest that is posted runs in a worker, with whole-share orders through the paper account (`engine` is `paper`).
   Read `/{id}` or the list once a second while it is `queued` or `running`; `progress` counts sessions. A `running`
@@ -474,10 +476,17 @@ with the routes below. Alerts are tools, run with
 
 ## When paper orders fill
 
-- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the next
-  close. If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour
-  of a session (from 15:00 IST on a normal day) or later, it is for the next session. Screens should
-  say "waits for the next session's close".
+- With sample prices and `PRACTICE_FILLS` (on by default), a waiting order fills at the first sample price that is newer
+  than it and that it takes, within seconds for a market order. While the market is shut, that is a practice session on
+  the last trading day. Every fill passes the risk limits and the kill switch again. When no sample price comes, the
+  order is tried at the next close, as below. Real prices never fill an order this way.
+- `fills_in` and `fills_on` of an `OrderView` say where the order is tried next, or where it filled: `CLOSE`, `DAY` (a
+  trade while the market is open) or `PRACTICE`, and the day. `fills_in` of `AccountSnapshot` is where an order placed now
+  is tried first. Shares can't be sold in the session they were bought in, so such a sale waits for the next one.
+- In a practice session an order can be placed on a day without a session. It is then for the next one.
+- Otherwise an order is tried at the next close. It never fills when it is placed: it comes back `OPEN` (or `REJECTED`).
+  If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour of a session (from 15:00
+  IST on a normal day) or later, it is for the next session. Screens should then say "waits for the next session's close".
 - On a day without a session an order is `REJECTED` with `reason_code` `NO_SESSION`. The reason names
   the holiday and the next session. Weekends count too, and so does a year with no holiday list,
   unless the prices are sample prices.

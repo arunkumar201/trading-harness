@@ -998,7 +998,15 @@ export interface OrderView extends From<
 > {
   /** The exact state behind `status`, from a backend that sends it. */
   state?: Api["OrderState"] | null;
+  /** Where it is tried next, or where it filled, and on which day. Null when that isn't known. */
+  fills_in?: FillsIn | null;
+  fills_on?: string | null;
+  /** True when its prices are made up. */
+  synthetic?: boolean | null;
 }
+
+/** At a session's close, at a trade during the day, or in a practice session of sample prices. */
+export type FillsIn = NonNullable<Api["OrderView"]["fills_in"]>;
 
 /** Newest first. `next_cursor` asks for the page after this one, and is null on the last. */
 export type OrderPage = From<"OrderList", "next_cursor", { orders: OrderView[] }>;
@@ -1055,6 +1063,8 @@ export type AccountSnapshot = From<
   | "synthetic"
   | "as_of",
   {
+    /** Where an order placed now is tried first. */
+    fills_in?: FillsIn;
     positions: Position[];
     orders: OrderView[];
     limits: RiskLimits;

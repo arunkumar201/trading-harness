@@ -242,3 +242,21 @@ it("says when the backend will try a waiting order, and keeps the filter in the 
   await user.click(screen.getByRole("radio", { name: "All 3" }));
   await waitFor(() => expect(location.search).not.toContain("orders"));
 });
+
+it("marks an order that filled in a practice session as sample", async () => {
+  const filled = makeOrder({
+    status: "COMPLETE",
+    filled_quantity: 10,
+    average_price: "95.05",
+    fills_in: "PRACTICE",
+    fills_on: "2026-12-24",
+    synthetic: true,
+  });
+  renderPanel(<OrdersPanel />, {
+    kind: "api",
+    getAccount: async () => makeAccount({ orders: [filled] }),
+  });
+  expect(
+    await screen.findByRole("row", { name: /Filled.*Sample practice session of 24 Dec 2026/ }),
+  ).toBeVisible();
+});

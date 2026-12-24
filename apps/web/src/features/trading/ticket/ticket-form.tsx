@@ -196,7 +196,9 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
                 className="text-xs"
                 onChange={(type) => change(withType(draft, type, readLast(), exchange, least))}
               />
-              <p className="text-2xs text-muted-foreground">{typeHelp(draft.type, kind)}</p>
+              <p className="text-2xs text-muted-foreground">
+                {typeHelp(draft.type, kind, account.fills_in)}
+              </p>
             </div>
             <NumberField
               label="Quantity"

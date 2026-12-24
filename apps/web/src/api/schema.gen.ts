@@ -2631,6 +2631,12 @@ export interface components {
              * Format: date
              */
             as_of: string;
+            /**
+             * Fills In
+             * @default CLOSE
+             * @enum {string}
+             */
+            fills_in: "CLOSE" | "DAY" | "PRACTICE";
         };
         /** AccountView */
         AccountView: {
@@ -6366,9 +6372,19 @@ export interface components {
             placed_at: string;
             /**
              * Filled At
-             * @description The session close it last filled at. Null when it hasn't filled, and on an order that filled before this was kept.
+             * @description When it last filled: the session close, or the moment of a fill during the day. Null when it hasn't filled, and on an order that filled before this was kept.
              */
             filled_at?: string | null;
+            /**
+             * Fills In
+             * @description Where it is tried next, or where it filled: at a session's CLOSE, at a trade during the DAY, or in a PRACTICE session of sample prices while the market is shut. Null on a refused order and on one from before this was kept.
+             */
+            fills_in?: ("CLOSE" | "DAY" | "PRACTICE") | null;
+            /**
+             * Fills On
+             * @description The day of that session.
+             */
+            fills_on?: string | null;
             /** Synthetic */
             synthetic?: boolean | null;
         };
@@ -18826,6 +18842,20 @@ export interface operations {
              *     - `unknown_symbol`: there is no such stock
              */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -11,7 +11,7 @@ import { SymbolName } from "@/components/symbol-name";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatDateTime, formatInr, formatPrice, formatQuantity } from "@/lib/format";
-import { canCancel, orderName, SIDE_WORD, statusWord } from "@/lib/order-words";
+import { canCancel, orderName, sessionText, SIDE_WORD, statusWord } from "@/lib/order-words";
 import { toNumber } from "@/lib/money";
 import { openDrawer } from "@/workspace/drawer-store";
 import { useIntents } from "@/workspace/preferences";
@@ -26,10 +26,12 @@ export const OrderRow = memo(function OrderRow({
   index: number;
   rowRef: Ref<HTMLTableRowElement> | undefined;
 }) {
-  // The backend tries a waiting order at a close. The sample tries it at every price.
+  // The sample in the browser tries it at every price, and names no session.
   const triedAtClose = useApi().kind === "api";
   const note =
-    order.reason ?? (triedAtClose && canCancel(order) ? "Tried at the next close" : null);
+    order.reason ??
+    sessionText(order) ??
+    (triedAtClose && canCancel(order) ? "Tried at the next close" : null);
   const statusVariant =
     order.status === "COMPLETE"
       ? "up"
