@@ -52,6 +52,14 @@ env_fill() {
   mv "$tmp" "$file"
 }
 
+# env_set FILE NAME VALUE: sets NAME, also when it has a value.
+env_set() {
+  local file=$1 name=$2 value=$3 tmp
+  tmp="$(mktemp "$file.XXXXXX")"
+  { sed "/^$name=/d" "$file"; printf '%s=%s\n' "$name" "$value"; } >"$tmp"
+  mv "$tmp" "$file"
+}
+
 random_secret() { openssl rand -hex 32; }
 
 # setting NAME DEFAULT: the shell wins over .env, as it does for Compose.

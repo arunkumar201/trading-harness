@@ -14,11 +14,16 @@ from datetime import timedelta
 from typing import Any
 
 import structlog
+from prometheus_client import Counter
 
 from harness_api.context import FIRST_ORGANISATION, Caller, acting_as
 from harness_api.worker.queue import Job, JobQueue, JobStatus
 
 log = structlog.get_logger("harness_api.worker.runner")
+
+ENDED = Counter(
+    "jobs_ended_total", "Runs of background jobs, by how they ended", ["kind", "outcome"]
+)
 
 _FIRST_WAIT = timedelta(seconds=10)
 _LONGEST_WAIT = timedelta(hours=1)
@@ -95,6 +100,8 @@ class JobRunner:
         self._slots = slots
         self._poll = poll_seconds
         self._first_wait = first_wait
+        for kind in functions:  # so that the first failure shows as a rise
+            ENDED.labels(kind, "failed")
 
     async def work(self, stop: asyncio.Event) -> None:
         """Run jobs until ``stop`` is set. Then the running ones go back to the queue."""
@@ -139,6 +146,7 @@ class JobRunner:
             # The job stays as it is. Its lease lapses, and then it runs again.
             log.exception("job_end_not_saved", key=job.key)
         else:
+            ENDED.labels(job.kind, outcome).inc()
             log.info("job_ended", key=job.key, kind=job.kind, outcome=outcome)
         finally:
             task.cancel()

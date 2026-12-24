@@ -14,7 +14,7 @@ browser ──> web app ──> API ──> SQLite (scripts/dev.sh) or PostgreSQ
 
 | Part | Code | What it does |
 |---|---|---|
-| Web app | `apps/web` | React and Vite. In Docker, nginx serves it and passes `/api` calls on, so the browser sees one origin |
+| Web app | `apps/web` | React and Vite. In Docker, nginx serves it and passes `/api` calls on, so the browser sees one origin. With `--https`, Caddy is in front of it |
 | API | `apps/api` | FastAPI: login, REST, chat, live analysis as server-sent events, the paper account |
 | Worker | `python -m harness_api.worker` | Optional. Runs queued research. The API does this itself unless `RESEARCH_IN_API=false` |
 | Backtest processes | `apps/api` | The API runs backtests in separate processes, so they can't slow a request down |

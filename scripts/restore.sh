@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
 # Restores a backup into a new, empty database volume, checks it and leaves your running app alone.
-# Asks for the name again. docs/runbooks/restore.md says how to switch the app to the result.
+# Asks for the name again. docs/runbooks/restore.md says more.
 #
-#   scripts/restore.sh --into NAME                               everything in the backup
+#   scripts/restore.sh --into NAME                                  everything in the backup
 #   scripts/restore.sh --into NAME --time "2026-12-22 14:30+05:30"  as it was at that minute
+#   scripts/restore.sh --into NAME --switch                         then runs the app on the result
+#   scripts/restore.sh --into NAME --from-copy                      first gets the backups from BACKUP_COPY_TO
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 source "$ROOT/scripts/lib/backup.sh"
 
 into=""
 time=""
+switch=false
+from_copy=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --into) into="${2:-}"; shift 2 || die "--into needs a name" ;;
     --time) time="${2:-}"; shift 2 || die "--time needs a time" ;;
+    --switch) switch=true; shift ;;
+    --from-copy) from_copy=true; shift ;;
     -h | --help) usage; exit 0 ;;
     *) die "Unknown option $1. See --help." ;;
   esac
@@ -33,6 +39,13 @@ done
 api_image="trading-harness/api:$(setting IMAGE_TAG local)"
 docker image inspect "$postgres_image" >/dev/null 2>&1 || docker compose build postgres
 docker image inspect "$api_image" >/dev/null 2>&1 || docker compose build api
+
+if $from_copy; then
+  [ -n "$(setting BACKUP_COPY_TO "")" ] || die "BACKUP_COPY_TO is not set."
+  say "Getting the backups from the other place"
+  ensure_network
+  docker compose run --rm --no-deps -T backup copy-backups --fetch </dev/null
+fi
 
 target=""
 if [ -n "$time" ]; then
@@ -109,4 +122,24 @@ docker run --rm --network "container:$into" -v "$ROOT/infra/backup/check.py:/che
 docker stop "$into" >/dev/null
 docker rm "$into" >/dev/null
 $checked || die "A check failed. The restored volume $into is kept for you to look at. Don't use it as it is."
-say "Restored into the volume $into. Your app still uses its own: docs/runbooks/restore.md says how to switch."
+if ! $switch; then
+  say "Restored into the volume $into. Your app still uses its own. To run it on this one, see docs/runbooks/restore.md."
+  exit 0
+fi
+
+say "Switching the app to the restored copy. The old volumes stay. To go back, put this in .env and start again:"
+say "  POSTGRES_VOLUME=$(setting POSTGRES_VOLUME "")"
+say "  MARKET_VOLUME=$(setting MARKET_VOLUME "")"
+docker compose --profile '*' down
+env_set "$ENV_FILE" POSTGRES_VOLUME "$into"
+unset POSTGRES_VOLUME MARKET_VOLUME # the shell would win over .env
+if docker volume inspect "$files" >/dev/null 2>&1; then env_set "$ENV_FILE" MARKET_VOLUME "$files"; fi
+release="${DEPLOY_STATE_DIR:-$ROOT/infra/deploy/state}/current.env"
+if [ -f "$release" ]; then
+  infra/deploy/deploy.sh "$release" --force "restored into $into"
+else
+  scripts/start.sh
+  scripts/check.sh
+fi
+scripts/backup.sh # a fresh start from the restored state
+say "The app runs on $into. Check the account, then allow trading in the app. The old volumes are still there."

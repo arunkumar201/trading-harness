@@ -32,7 +32,8 @@ class RequestMetrics:
         )
 
     def render(self) -> bytes:
-        return generate_latest(self.registry)
+        """This app's own, then what the process and the shared modules count, as in the others."""
+        return generate_latest(self.registry) + generate_latest()
 
 
 class MetricsMiddleware:

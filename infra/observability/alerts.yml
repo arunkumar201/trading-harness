@@ -1,4 +1,5 @@
-# Shown at http://localhost:9090/alerts. Nothing is sent anywhere until an Alertmanager is added.
+# Shown at http://localhost:9090/alerts. Alertmanager hands each one to the notifier, which logs it and sends
+# it to the channels of HARNESS_NOTIFY_* that are switched on.
 # A new rule needs a page in docs/runbooks and two tests in alerts_test.yml: one where it fires and
 # one where it stays quiet. scripts/test.sh runs them.
 groups:
@@ -58,6 +59,38 @@ groups:
         annotations:
           summary: Redis is over 85% full and refuses writes at 100%
           runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/redis-nearly-full.md
+      # A failed job is not tried again. The worker's log says why.
+      - alert: JobsFailing
+        expr: sum by (kind) (increase(jobs_ended_total{outcome="failed"}[1h])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "A background job of the kind {{ $labels.kind }} failed for good"
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/jobs-failing.md
+  - name: backups
+    rules:
+      # 0 means that there is no backup at all.
+      - alert: BackupLate
+        expr: time() - backup_last_success_timestamp_seconds > 26 * 3600
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: The newest backup is older than 26 hours, or there is none
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
+      - alert: BackupArchiveFailing
+        expr: backup_archive_failing > 0
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: PostgreSQL can't archive its newest changes, so its disk fills up
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
+      # Not there unless BACKUP_COPY_TO is set.
+      - alert: BackupCopyLate
+        expr: time() - backup_copy_last_success_timestamp_seconds > 6 * 3600
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: The backups were not copied to the other place for 6 hours
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/backup-late.md
   - name: trading
     rules:
       - alert: CoreDown
@@ -86,3 +119,17 @@ groups:
         annotations:
           summary: "Messages given up on in {{ $labels.stream }}: {{ $value }}"
           runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/dead-letters.md
+      # Counted at each start of core, which then stays stopped.
+      - alert: BooksDiffer
+        expr: reconciliation_differences_total > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value }} stored values of the paper account don't match its trades"
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/books-differ.md
+      - alert: OutboxLate
+        expr: outbox_lag_seconds > 30
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: Saved order events wait more than 30 seconds to go out
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/outbox-late.md
