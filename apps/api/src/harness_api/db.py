@@ -1000,6 +1000,35 @@ class ForecastRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
+class LeadDayRow(Base):
+    """See ``harness_api.leads.LeadStore``. The database refuses UPDATE and DELETE here."""
+
+    __tablename__ = "lead_days"
+    __table_args__ = (UniqueConstraint("is_sample", "day", name="uq_lead_days_sample_day"),)
+
+    seq: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    day: Mapped[date] = mapped_column(Date)
+    is_sample: Mapped[bool]
+    recorded_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    payload: Mapped[str] = mapped_column(Text)  # text, not JSONB: the hash covers its exact bytes
+    previous_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+
+
+class LeadMessageChoiceRow(Tenant, Base):
+    """Whether a person gets the evening's leads by e-mail. See ``harness_api.lead_messages``."""
+
+    __tablename__ = "lead_message_choices"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool]
+    when_empty: Mapped[bool]  # a message also on a day without a lead
+    last_day: Mapped[date | None] = mapped_column(Date)  # marked before that list was sent
+    last_sent: Mapped[bool] = mapped_column(server_default=false())  # the mail server took it
+
+
 class BarRow(Base):
     """Price bars, see ``harness.domain.Bar``. PostgreSQL keeps one partition per UTC month.
 

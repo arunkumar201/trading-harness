@@ -305,13 +305,23 @@ export type ScreenerRow = From<
   | "last"
   | "change_pct"
   | "volume"
+  | "volume_ratio"
+  | "delivery_pct"
   | "rsi_14"
   | "sma_50"
   | "high_52w"
   | "low_52w"
 >;
 
-export type ScreenerData = From<"ScreenerData", never, { rows: ScreenerRow[]; meta: DataMeta }>;
+/** What institutions bought less what they sold in the whole market, in crore rupees. */
+export type MarketFlows = From<"MarketFlows", "fii_net_cr" | "dii_net_cr">;
+
+/** `flows` is null when none are loaded. */
+export type ScreenerData = From<
+  "ScreenerData",
+  never,
+  { rows: ScreenerRow[]; flows: MarketFlows | null; meta: DataMeta }
+>;
 
 // News and events --------------------------------------------------------------------------------
 
@@ -1437,3 +1447,111 @@ export type Goal = From<
 export type GoalList = From<"GoalList", "most_active", { goals: Goal[] }>;
 
 export type NewGoal = From<"GoalRequest", "text" | "at" | "weekday" | "ends_on">;
+
+// Daily leads ------------------------------------------------------------------------------------
+
+export type LeadSource = From<"Source", "title" | "url">;
+
+export type Lead = From<
+  "LeadView",
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "rank"
+  | "rules"
+  | "reasons"
+  | "against"
+  | "close"
+  | "invalid_below",
+  { sources: LeadSource[] }
+>;
+
+/** `day` is the session the list was picked from. Null: nothing is saved yet. */
+export type Leads = From<
+  "LeadsView",
+  "day" | "synthetic" | "recorded_at" | "unlisted_day" | "issues",
+  { leads: Lead[] }
+>;
+
+export type LeadResult = From<
+  "LeadResult",
+  "horizon" | "status" | "ended_on" | "return_pct" | "average_pct"
+>;
+
+export type LeadRecordRow = From<
+  "LeadRecordRow",
+  | "day"
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "rank"
+  | "rules"
+  | "close"
+  | "invalid_below"
+  | "broken",
+  { results: LeadResult[] }
+>;
+
+export type LeadRule = Api["LeadRuleRequest"]["rule"];
+
+export type LeadRuleResult = From<
+  "LeadRuleResult",
+  | "horizon"
+  | "leads"
+  | "lead_days"
+  | "open"
+  | "without_result"
+  | "beat_average_pct"
+  | "mean_return_pct"
+  | "mean_average_pct"
+  | "difference_pct"
+  | "error_pct"
+>;
+
+export type LeadRuleReport = From<
+  "LeadRuleReport",
+  | "synthetic"
+  | "first"
+  | "last"
+  | "days"
+  | "quiet_days"
+  | "stocks"
+  | "charges"
+  | "needed"
+  | "cautions",
+  { results: LeadRuleResult[] }
+>;
+
+/** How a rule did on past prices. `report` is there once `state` is done. */
+export type LeadRuleTest = From<
+  "LeadRuleTest",
+  "id" | "rule" | "state" | "error",
+  { report: LeadRuleReport | null }
+>;
+
+export type LeadTotal = From<
+  "LeadTotal",
+  | "horizon"
+  | "finished"
+  | "open"
+  | "without_result"
+  | "beat_average"
+  | "mean_return_pct"
+  | "mean_average_pct"
+  | "enough"
+>;
+
+export type LeadRecord = From<
+  "LeadRecordView",
+  "synthetic" | "needed" | "count",
+  { totals: LeadTotal[]; rows: LeadRecordRow[] }
+>;
+
+/** Whether this person gets the evening's leads by e-mail. */
+export type LeadMessages = From<
+  "LeadMessagesView",
+  "on" | "when_empty" | "available" | "email",
+  { last: From<"LeadMessage", "day" | "sent"> | null }
+>;
+
+export type LeadMessagesChoice = RequestBody<"LeadMessagesRequest">;

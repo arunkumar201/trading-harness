@@ -23,6 +23,7 @@ export function useSnapshot() {
   const items = useMemo(() => rows?.map(toItem), [rows]);
   return {
     items,
+    flows: shown?.data?.flows ?? null,
     meta: shown?.data?.meta,
     loadedAt: shown?.loadedAt ?? 0,
     error,

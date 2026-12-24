@@ -20,9 +20,9 @@ import {
   KeyRoundIcon,
   LandmarkIcon,
   LayoutGridIcon,
+  LightbulbIcon,
   ListChecksIcon,
   LockIcon,
-  type LucideIcon,
   MicroscopeIcon,
   MonitorSmartphoneIcon,
   NewspaperIcon,
@@ -35,6 +35,7 @@ import {
   TargetIcon,
   TrendingUpIcon,
   UsersIcon,
+  type LucideIcon,
 } from "lucide-react";
 import { useQueryState } from "nuqs";
 import type { MouseEvent } from "react";
@@ -86,6 +87,7 @@ interface RouteItem {
 const MARKETS_AND_TRADING: readonly PanelItem[] = [
   { panel: "watchlist", label: "Watchlist", icon: BookmarkIcon },
   { panel: "screener", label: "Screener", icon: SlidersHorizontalIcon },
+  { panel: "leads", label: "Daily Leads", icon: LightbulbIcon },
   { panel: "movers", label: "Movers", icon: TrendingUpIcon },
   { panel: "chart", label: "Chart", icon: CandlestickChartIcon },
   { panel: "trade", label: "Trade Ticket", icon: ArrowLeftRightIcon },

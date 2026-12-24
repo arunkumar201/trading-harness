@@ -1,21 +1,21 @@
 import { type RefObject, type SubmitEvent, useId, useState } from "react";
 
-import type { DailySource } from "@/api/types";
+import type { Backfill } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 interface Props {
-  sources: { source: DailySource["source"]; name: string }[];
+  sources: { source: Backfill["source"]; name: string }[];
   busy: boolean;
   button: RefObject<HTMLButtonElement | null>;
-  onLoad: (source: DailySource["source"], start: string, end: string) => void;
+  onLoad: (source: Backfill["source"], start: string, end: string) => void;
 }
 
 /** Asks for the prices of past days. Days that are there already are not loaded again. */
 export function BackfillForm({ sources, busy, button, onLoad }: Props) {
   const id = useId();
-  const [asked, setAsked] = useState<DailySource["source"] | null>(null);
+  const [asked, setAsked] = useState<Backfill["source"] | null>(null);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [problem, setProblem] = useState<string | null>(null);

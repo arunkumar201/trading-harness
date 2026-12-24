@@ -25,6 +25,7 @@ export type LeftTab = (typeof LEFT_TABS)[number];
 const OWN_DOCK_TABS = [
   "positions",
   "orders",
+  "leads",
   "news",
   "research",
   "backtests",
@@ -37,7 +38,7 @@ export type DockTab = (typeof OWN_DOCK_TABS)[number] | IntegrationTab;
 /** Those of the app, then one for each integration that has a screen. */
 export const DOCK_TABS: readonly DockTab[] = [...OWN_DOCK_TABS, ...INTEGRATION_TABS];
 /** The tabs for every day. The rest stand under More until someone pins them. */
-export const PINNED_TABS: readonly DockTab[] = DOCK_TABS.slice(0, 6);
+export const PINNED_TABS: readonly DockTab[] = DOCK_TABS.slice(0, 7);
 export const RIGHT_TABS = ["predictions", "chat"] as const;
 export type RightTab = (typeof RIGHT_TABS)[number];
 /** Sections of their own in a wide window. A phone shows them one at a time, like the rest. */

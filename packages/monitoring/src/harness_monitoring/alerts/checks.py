@@ -6,6 +6,7 @@ Checks run on every quote, so they keep only what they need and write text only 
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum, auto
@@ -231,6 +232,42 @@ class VolumeCheck:
             "volume": self._volume,
             "average_volume": round(average, 2),
             "multiple": self._multiple,
+        }
+
+
+class DayVolumeCheck:
+    """A whole day's volume against the average of the sessions before it."""
+
+    daily = True
+
+    def __init__(self, trigger: VolumeJump) -> None:
+        self._trigger = trigger
+        self._volume = 0
+        self.past: Sequence[int] = ()
+        """The volumes of the sessions before, oldest first. The engine sets them."""
+
+    @property
+    def _average(self) -> float:
+        recent = self.past[-self._trigger.lookback_bars :]
+        return sum(recent) / len(recent) if len(recent) >= self._trigger.min_bars else 0.0
+
+    def on_quote(self, quote: Quote, session: Session) -> Verdict:
+        average = self._average
+        if quote.day_volume is None or average <= 0:
+            return Verdict.UNKNOWN
+        self._volume = quote.day_volume
+        jumped = self._volume >= average * self._trigger.multiple
+        return Verdict.ACTIVE if jumped else Verdict.CLEAR
+
+    def describe(self) -> tuple[str, dict[str, Any]]:
+        average = self._average
+        days = min(len(self.past), self._trigger.lookback_bars)
+        times = self._volume / average
+        text = f"traded {self._volume:,} shares, {times:.1f} times the average of the"
+        return f"{text} {days} sessions before", {
+            "volume": self._volume,
+            "average_volume": round(average, 2),
+            "multiple": self._trigger.multiple,
         }
 
 

@@ -20,7 +20,11 @@ const NAMES: Record<DailySource["source"], string> = {
   sample: "Sample prices",
   nse: "NSE",
   bse: "BSE",
+  announcements: "Company announcements",
 };
+/** Announcements are collected too, and there are no past days of them to load. */
+const isPrices = (source: DailySource["source"]): source is Backfill["source"] =>
+  source !== "announcements";
 const GAPS_SHOWN = 20;
 
 /** The prices that the backend collects each evening: how far they go, what is missing, and loading more. */
@@ -34,13 +38,16 @@ export function CollectedPrices() {
   const action = useAdminAction();
   const button = useRef<HTMLButtonElement | null>(null);
 
-  const load = (source: DailySource["source"], start: string, end: string) =>
+  const load = (source: Backfill["source"], start: string, end: string) =>
     void action.run(() => api.startBackfill({ source, start, end })).then(refresh);
   const cancel = (backfill: Backfill) =>
     void action.run(() => api.cancelBackfill(backfill.id)).then(refresh);
 
-  const collected = data?.filter(({ collecting }) => collecting) ?? [];
+  const collected =
+    data?.flatMap(({ source, collecting }) => (collecting && isPrices(source) ? [source] : [])) ??
+    [];
   const shown = data?.find(({ source }) => source === open);
+  const retry = isOperator && shown?.collecting && isPrices(shown.source) ? shown.source : null;
   return (
     <section aria-labelledby={id} className="border-b">
       <h3 id={id} className="border-b bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
@@ -72,14 +79,14 @@ export function CollectedPrices() {
             <Details
               source={shown}
               busy={action.busy}
-              onRetry={isOperator && shown.collecting ? load : null}
+              onRetry={retry ? (start, end) => load(retry, start, end) : null}
             />
           )}
           {isOperator && (
             <div className="flex flex-col gap-2 px-3 pb-1">
               {collected.length > 0 && (
                 <BackfillForm
-                  sources={collected.map(({ source }) => ({ source, name: NAMES[source] }))}
+                  sources={collected.map((source) => ({ source, name: NAMES[source] }))}
                   busy={action.busy}
                   button={button}
                   onLoad={load}
@@ -88,7 +95,7 @@ export function CollectedPrices() {
               <ActionResult action={action} button={button} />
               <div className="flex flex-wrap items-center gap-2 empty:hidden">
                 {(["nse", "bse"] as const)
-                  .filter((one) => !collected.some(({ source }) => source === one))
+                  .filter((one) => !collected.includes(one))
                   .map((one) => (
                     <OpenIntegration key={one} id={`${one}_prices`}>
                       Collect {NAMES[one]} prices
@@ -173,7 +180,7 @@ function Details({
 }: {
   source: DailySource;
   busy: boolean;
-  onRetry: ((source: DailySource["source"], start: string, end: string) => void) | null;
+  onRetry: ((start: string, end: string) => void) | null;
 }) {
   const first = gaps.at(-1)?.day;
   const last = gaps[0]?.day;
@@ -201,7 +208,7 @@ function Details({
                     variant="outline"
                     disabled={busy}
                     aria-label={`Try ${formatDate(day)} again`}
-                    onClick={() => onRetry(source, day, day)}
+                    onClick={() => onRetry(day, day)}
                   >
                     Try again
                   </Button>
@@ -218,7 +225,7 @@ function Details({
               variant="outline"
               className="self-start"
               disabled={busy}
-              onClick={() => onRetry(source, first, last)}
+              onClick={() => onRetry(first, last)}
             >
               Load all missing days
             </Button>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 
 from harness.domain import Quality
@@ -12,6 +13,7 @@ from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
+from harness_analysis.leads import Lead
 from harness_research.mapping import LinkedEvent
 from pydantic import (
     AfterValidator,
@@ -1309,9 +1311,9 @@ class RejectedPrice(BaseModel):
 
 
 class DailySourceStatus(BaseModel):
-    """One source of daily prices. A session counts from 08:00 IST the next day."""
+    """One source of daily files. A session counts from 08:00 IST the next day."""
 
-    source: Literal["sample", "nse", "bse"]
+    source: Literal["sample", "nse", "bse", "announcements"]
     synthetic: bool
     collecting: bool = Field(description="The worker asks for each new day")
     on_screen: bool = Field(description="The app's prices are these")
@@ -1506,3 +1508,152 @@ class GoalRequest(_Body):
 
 class PauseGoalRequest(_Body):
     paused: bool
+
+
+class LeadView(Lead):
+    symbol: str
+    name: str
+
+
+class LeadsView(BaseModel):
+    day: date | None
+    """The session the list was picked from, and the date of its prices. Null: nothing saved."""
+    synthetic: bool
+    recorded_at: datetime | None = None
+    unlisted_day: date | None = None
+    """A newer session whose prices are in and whose list is not saved, or not yet."""
+    leads: list[LeadView] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
+
+
+class LeadMessage(BaseModel):
+    day: date
+    sent: bool = Field(description="The mail server took it. If not, it isn't tried again.")
+
+
+class LeadMessagesView(BaseModel):
+    """Whether the caller gets the evening's leads by e-mail."""
+
+    on: bool
+    when_empty: bool = Field(description="A message also on a day without a lead.")
+    available: bool = Field(description="There is a mail server, and an address to send to.")
+    email: str | None = Field(description="Of the caller's own account. It goes nowhere else.")
+    last: LeadMessage | None
+
+
+class LeadMessagesRequest(_Body):
+    on: bool
+    when_empty: bool
+
+
+class LeadResult(BaseModel):
+    """One lead, bought at the next open and sold ``horizon`` sessions later, after charges."""
+
+    horizon: int
+    status: Literal["open", "done", "no_result"]
+    ended_on: date | None = None
+    return_pct: float | None = None
+    average_pct: float | None = None
+    """The average stock of the scan over the same days, after the same charges."""
+
+
+class LeadRecordRow(BaseModel):
+    day: date
+    instrument_id: str
+    symbol: str
+    name: str
+    rank: int
+    rules: list[str]
+    close: Decimal
+    invalid_below: Decimal
+    broken: bool | None
+    """Whether a price went under ``invalid_below``. Null: not worked out."""
+    results: list[LeadResult]
+
+
+LeadRule = Literal["breakout", "announcement"]
+
+
+class LeadRuleRequest(_Body):
+    rule: LeadRule
+
+
+class LeadWorstRun(BaseModel):
+    """The most lead days in a row that did worse than the average stock."""
+
+    first: date
+    last: date
+    days: int
+    difference_pct: float
+
+
+class LeadRuleResult(BaseModel):
+    """All past leads of one rule over one time span. A mean is null when none has finished."""
+
+    horizon: int
+    leads: int
+    """Finished ones. The means are over these."""
+    lead_days: int
+    open: int
+    without_result: int
+    """There was nothing to buy at the next open."""
+    stopped: int
+    """Did not trade on the last day, so the price before that counts."""
+    gained_pct: float | None
+    beat_average_pct: float | None
+    before_charges_pct: float | None
+    mean_return_pct: float | None
+    """After charges, like ``mean_average_pct``."""
+    mean_average_pct: float | None
+    difference_pct: float | None
+    error_pct: float | None
+    """The plain error of ``difference_pct``. The real one is larger."""
+    worst_run: LeadWorstRun | None
+
+
+class LeadRuleReport(BaseModel):
+    source: str
+    synthetic: bool
+    """Made-up prices prove nothing about a rule."""
+    data_version: str
+    first: date
+    last: date
+    days: int
+    """Sessions on which the rule was asked."""
+    quiet_days: int
+    stocks: int
+    charges: str
+    needed: int
+    """Fewer finished leads than this are too few to judge the rule by."""
+    results: list[LeadRuleResult]
+    cautions: list[str]
+
+
+class LeadRuleTest(BaseModel):
+    id: str
+    rule: LeadRule
+    state: Literal["queued", "running", "done", "failed"]
+    synthetic: bool
+    error: str | None = None
+    report: LeadRuleReport | None = None
+
+
+class LeadTotal(BaseModel):
+    horizon: int
+    finished: int
+    open: int
+    without_result: int
+    beat_average: int
+    mean_return_pct: float | None
+    mean_average_pct: float | None
+    enough: bool
+
+
+class LeadRecordView(BaseModel):
+    synthetic: bool
+    needed: int
+    """Fewer finished leads than this are too few to judge the rules by."""
+    totals: list[LeadTotal]
+    rows: list[LeadRecordRow]
+    count: int
+    """Leads in all, of which ``rows`` is one page."""

@@ -11,6 +11,7 @@ import type {
   Mover,
   QuoteBatch,
   ScreenerData,
+  ScreenerRow,
   ServicesData,
 } from "../types";
 import { toKey } from "@/lib/instrument";
@@ -92,22 +93,25 @@ export const marketRegime = object<MarketRegime>({
   meta: dataMeta,
 });
 
+export const screenerRow = object<ScreenerRow>({
+  symbol: stockKey,
+  name: text,
+  sector: text,
+  last: number,
+  change_pct: number,
+  volume: number,
+  volume_ratio: nullable(number),
+  delivery_pct: nullable(number),
+  rsi_14: nullable(number),
+  sma_50: nullable(number),
+  high_52w: number,
+  low_52w: number,
+});
+
 export const screenerPage = object<ScreenerData & { total: number }>({
-  rows: list(
-    object({
-      symbol: stockKey,
-      name: text,
-      sector: text,
-      last: number,
-      change_pct: number,
-      volume: number,
-      rsi_14: nullable(number),
-      sma_50: nullable(number),
-      high_52w: number,
-      low_52w: number,
-    }),
-  ),
+  rows: list(screenerRow),
   total: number,
+  flows: nullable(object({ fii_net_cr: number, dii_net_cr: number })),
   meta: dataMeta,
 });
 

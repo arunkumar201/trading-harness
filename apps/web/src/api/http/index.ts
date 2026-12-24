@@ -36,6 +36,7 @@ import {
   testResult,
 } from "./integration-shapes";
 import { goalList, goalReport, goalRuns } from "./goal-shapes";
+import { leadRecord, leadRuleTest, leads, leadMessages } from "./lead-shapes";
 import { layout, layoutList, savedWatchlist, workspaceState } from "./layout-shapes";
 import { macroDetail, macroList } from "./macro-shapes";
 import {
@@ -350,6 +351,22 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getConversation: (chat, { signal } = {}) =>
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
 
+    getLeads: ({ signal } = {}) => http.json("/api/v1/leads", leads, { signal }),
+    getLeadRecord: ({ signal } = {}) => http.json("/api/v1/leads/record", leadRecord, { signal }),
+    getLeadMessages: ({ signal } = {}) =>
+      http.json("/api/v1/lead-messages", leadMessages, { signal }),
+    setLeadMessages: (choice) =>
+      http.json("/api/v1/lead-messages", leadMessages, {
+        method: "PUT",
+        body: choice satisfies RequestBody<"LeadMessagesRequest">,
+      }),
+    testLeadRule: (rule) =>
+      http.json("/api/v1/leads/rule-tests", leadRuleTest, {
+        method: "POST",
+        body: { rule } satisfies RequestBody<"LeadRuleRequest">,
+      }),
+    getLeadRuleTest: (test, { signal } = {}) =>
+      http.json(`/api/v1/leads/rule-tests/${id(test)}`, leadRuleTest, { signal }),
     listGoals: ({ signal } = {}) => http.json("/api/v1/goals", goalList, { signal }),
     createGoal: (goal) =>
       http.json("/api/v1/goals", goalList, {

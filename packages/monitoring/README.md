@@ -56,6 +56,7 @@ service.metrics.render()  # for /metrics, Prometheus text
 | `ops/` | Audit log, health checks, metrics |
 | `tools.py` | Every tool the chat and the API can call |
 | `service.py` | Wires it all together |
+| `daily.py` | Checks price and volume rules once, on a day's closing prices |
 
 ## In the app
 
@@ -63,13 +64,18 @@ service.metrics.render()  # for /metrics, Prometheus text
 passes `not_fed` for what it has no feed for yet, news and the account, and `create_alert` refuses
 alerts on those. An alert made without `channels` goes to the inbox and every channel that is set up.
 
+With real daily prices there are no live ones. Then the worker runs `daily.DayCheck` on the same file
+each evening (`worker/jobs/daily_alerts.py`), and the service in the API sends what fired. Such an app
+passes `closes_only=True` to the connector and `live_prices=False` to the service. A close counts until
+the next session opens, and a day that is checked again fires nothing more.
+
 ## Alerts
 
 | Trigger | Fires when |
 |---|---|
 | `price_level` | the price is at or beyond a level |
 | `percent_move` | it moved by a percentage from the previous close, or inside a window of 10 s to 1 h |
-| `volume_jump` | the current bar's volume is a multiple of today's recent average |
+| `volume_jump` | the current bar's volume is a multiple of today's recent average; with `1d`, the day's volume of the last sessions' |
 | `indicator` | RSI, SMA, EMA or MACD histogram crosses its limit, judged only when a bar closes |
 | `event` | news matches the kinds, tags, whole words, severity or stock you gave |
 | `stale_feed` | the market is open and no price has come for longer than your limit, 30 s to 1 h |

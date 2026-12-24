@@ -32,6 +32,7 @@ from oq_data.corporate_actions import adjust_prices, empty_actions
 
 from harness_market.ids import InstrumentId
 from harness_market.providers.base import HistorySource
+from harness_market.reference import NamesFile
 from harness_market.session import IST, MarketCalendar
 from harness_market.share_actions import ShareActionFile
 from harness_market.store import BarStore
@@ -121,7 +122,7 @@ class StoredHistory:
         store: BarStore,
         *,
         actions: pd.DataFrame | ShareActionFile | None = None,
-        instruments: dict[str, Instrument] | None = None,
+        instruments: dict[str, Instrument] | NamesFile | None = None,
         exchange: str = "NSE",
         calendar: MarketCalendar | None = None,
         version: str | None = None,
@@ -151,9 +152,11 @@ class StoredHistory:
         """Stocks that traded in the newest session. Older bars of others can still be read."""
         cached = self._load()
         newest = pd.Timestamp(cached.newest) if cached.newest else None
+        details = self._details
+        if isinstance(details, NamesFile):
+            details = details.details()
         return [
-            self._details.get(s)
-            or Instrument(symbol=s, name="", sector="", exchange=self._exchange)
+            details.get(s) or Instrument(symbol=s, name="", sector="", exchange=self._exchange)
             for s, rows in cached.by_symbol.items()
             if rows["date"].iloc[-1] == newest
         ]

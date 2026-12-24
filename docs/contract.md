@@ -33,8 +33,8 @@ class UnknownSymbol(ToolError)
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
 # harness/regime.py      market_regime(provider, as_of=None) -> MarketRegime
-# harness/screener.py    screener(provider, limit=..., offset=0) -> ScreenerData
 # harness/indicators/    CATALOGUE, parse(text), compute(bars, spec), indicator_series(...), intraday_series(...), scan(...)
+# harness/screener.py    screener(provider, limit=..., offset=0) -> ScreenerData, screen(rows, ScreenFilters) -> (rows, ScreenSort)
 # harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
 # harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
@@ -87,7 +87,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/indicator-scan?filter=rsi < 30&column=macd.signal&interval=1d&limit=100&offset=0` | `IndicatorScan`: the stocks whose newest bar passes every filter. At most 10 of each, and at least one filter or column. `interval` is `1d`, `1w` or `1mo`; `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
-| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source that is collected or was |
+| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source that is collected or was, and `announcements` when `ANNOUNCEMENTS_SYNC` is on or was |
 | `GET /api/v1/data/backfills` | `{"backfills":[Backfill]}`: past days being loaded, the newest 20 requests first |
 | `POST /api/v1/data/backfills` body `{"source":"sample\|nse\|bse","start":"2026-01-01","end":"2026-12-18"}` | `Backfill`, for an operator. Complete days are left alone, so asking again is safe, and one day as both dates retries it. 409 `integration_off` while the source is off, 422 for days without a holiday list or file |
 | `POST /api/v1/data/backfills/{id}/cancel` | `Backfill`, for an operator. A running one stops within seconds and keeps the days it has |
@@ -174,7 +174,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // DailySourceStatus: the daily prices that the worker collects. Dates are sessions. One is expected from 08:00 IST
 // the next day, and "late" means that the expected one is not complete. "rows" and the rejected rows are those of
 // the last complete session. "problem" is set when a year has no holiday list, and then the gaps are not known.
-{"source":"sample|nse|bse","synthetic":false,"collecting":true,"on_screen":true,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
+{"source":"sample|nse|bse|announcements","synthetic":false,"collecting":true,"on_screen":true,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
  "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
  "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
 // "collecting": the worker asks for each new day. "on_screen": these are the prices that the app shows.
@@ -219,12 +219,16 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   A past day with real prices still holds today's stocks, not those that left the market since. `meta.issues` says so.
 
 // ScreenerData. `total` counts the rows of every page
-{"rows":[{"symbol":"ZELQORA","name":"...","sector":"IT","last":101.5,"change_pct":0.42,"volume":1200,"rsi_14":55.1|null,
- "sma_50":98.2|null,"high_52w":120.0,"low_52w":80.5}],"total":40,"meta":DataMeta}
+{"rows":[{"symbol":"ZELQORA","name":"...","sector":"IT","last":101.5,"change_pct":0.42,"volume":1200,
+ "volume_ratio":1.8|null,"delivery_pct":61.2|null,"rsi_14":55.1|null,"sma_50":98.2|null,"high_52w":120.0,"low_52w":80.5}],
+ "total":40,"flows":{"fii_net_cr":-1234.5,"dii_net_cr":987.0}|null,"meta":DataMeta}
 // From daily bars up to `meta.as_of` only, adjusted as `meta.adjusted` says. `change_pct` is from the stock's previous close.
 // `rsi_14` is Wilder's over at most 400 days, null under 15 sessions. `sma_50` is null under 50 sessions. The 52-week high
 // and low use the day's high and low of the last 365 days, or since listing. A stock with no price in the newest session
-// or none before it has no row, and `meta.issues` names it.
+// or none before it has no row, and `meta.issues` names it. `volume_ratio` is the volume over the mean of the 20 sessions
+// before it, null under 21 sessions. `delivery_pct` is the percent of the traded shares that were delivered, and `flows` what
+// foreign and Indian institutions bought less what they sold in the whole market, in crore rupees. Nothing loads these two
+// for real prices yet, so there they are null. With sample prices they are made up, under the same `meta.synthetic`.
 
 // AnnouncementList: what a company told NSE. "category", "subject" and "attachment" are untrusted text.
 {"symbol":"INFY","announcements":[{"date":"2026-12-21","category":"Board Meeting","subject":"...","attachment":null|"https://..."}],
@@ -379,6 +383,14 @@ earlier message holds, or leaves out the track record of a forecast, the app add
 `create_alert` with `alert`, or changes the watchlist in the browser. The chat may use them only when the person's own
 message is about an alert or the watchlist, and it can never call `create_alert` itself.
 
+`screen_stocks {text, sector, presets}` finds stocks with the filters of the screener. The model only picks the filters:
+`presets` of `gainers`, `losers`, `oversold`, `overbought`, `above_sma`, `near_high`, `high_volume` (over 1.5 times the usual
+volume) and `high_delivery` (over 60% delivered). Code finds the stocks, from the same figures as `/market/screener`. Its data is
+`{"filters":{"text","sector","presets"},"sort":{"key","descending"},"matches","rows":[at most 10 ScreenerRow],"total","flows","meta"}`,
+where `sector` is written as in the rows. The web app shows the filters on a card that opens them in the screener, to change or
+save. `packages/harness/tests/screen_cases.json` keeps the filters of the chat and of the screen the same.
+With no model, the fixed rules don't use this tool yet.
+
 A tool in the chat needs the same role as in `POST /tools/{name}`.
 
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.
@@ -485,7 +497,12 @@ with the routes below. Alerts are tools, run with
 - E-mail leaves through the server's own mail server, so nobody names a host. A webhook must be https and on the public internet. That is
   looked at when it is saved and again at every send, which goes to the address that was checked, and redirects are not followed.
 - The first organisation's own target takes the place of the one in the settings.
-- `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. Without live prices, all are, and the `monitoring` service says `not_configured`, so the web app keeps price alerts in the browser.
+- `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. On sample prices without the live feed, all are, and the `monitoring` service says `not_configured`, so the web app keeps price alerts in the browser.
+- With real daily prices and no live ones, the worker checks alerts once each evening, after the day's prices load, and never on the prices
+  of an earlier session. It takes `price_level`, `percent_move` without `window_seconds`, and `volume_jump` with `"interval":"1d"`, which is
+  the day's volume beside the average of the last `lookback_bars` sessions. Others are refused (400), and so is `1d` for volume on live prices.
+  A rule fires at most once for each session. The title and body name the day of the close, and the body has what the company told NSE that
+  day. An alert whose `expires_at` is before the evening check misses that day's close.
 - One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.
 - From the chat, alerts can be read but not changed.
 
@@ -822,6 +839,52 @@ alone, also inside an organisation.
   organisation that is suspended or closed. Removing a person removes their goals and reports.
 - The activity log has `goal.create`, `goal.change`, `goal.delete`, `goal.run_now` and `goal.run`, without the words of the goal.
 - The worker is needed: without `python -m harness_api.worker`, a run stays `waiting`.
+
+## Daily leads
+
+A lead is one stock worth looking at after a session, with reasons and what speaks against it. It is not an order or
+advice. The worker saves one list for each session and it is never changed. Sample and real lists are kept apart, and
+these routes answer with the kind that `MARKET_PROVIDER` shows.
+
+| Method and path | Answer |
+|---|---|
+| `GET /api/v1/leads?day=YYYY-MM-DD` | `Leads = {"day":date\|null,"synthetic":bool,"recorded_at":datetime\|null,"unlisted_day":date\|null,"leads":[Lead],"issues":[str]}`. Without `day`, the newest list. `day` is null when nothing is saved. An empty `leads` with a `day` means that the rules found nothing that day. `unlisted_day`, only without `day`, is a newer session that has prices and no list |
+| `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int}`, newest first. `totals` is over all leads, `rows` is one page |
+
+- `Lead = {"instrument_id","symbol","name","rank":1-10,"rules":[str],"reasons":[str],"against":[str],"close":str,"invalid_below":str,"sources":[{"title","url":str\|null}]}`. `close` is the close of `day`. A source's title is untrusted text.
+- `LeadRecordRow = {"day","instrument_id","symbol","name","rank","rules","close","invalid_below","broken":bool\|null,"results":[{"horizon","status":"open\|done\|no_result","ended_on","return_pct","average_pct"}]}`
+- `LeadTotal = {"horizon","finished","open","without_result","beat_average","mean_return_pct","mean_average_pct","enough":bool}`
+- Both need a viewer. Nothing over HTTP writes a list.
+
+The rule behind a lead can be tested on past prices. The worker does it, one at a time. The same rule, prices and version of
+the app are tested once, for everyone.
+
+| Method and path | Answer |
+|---|---|
+| `POST /api/v1/leads/rule-tests` | Body `{"rule":"breakout\|announcement"}`. `LeadRuleTest`, with 202, or 200 when it was done before. Asking again for a failed one starts it again. Needs a trader. 400 `tool_error` when the rule needs announcements and none are loaded. Counts in the backtests per minute, not in the plan |
+| `GET /api/v1/leads/rule-tests/{test_id}` | `LeadRuleTest`. Read it every few seconds until `state` is `done` or `failed`. Needs a viewer |
+
+- `LeadRuleTest = {"id","rule","state":"queued\|running\|done\|failed","synthetic":bool,"error":str\|null,"report":LeadRuleReport\|null}`
+- `LeadRuleReport = {"source","synthetic":bool,"data_version","first":date,"last":date,"days","quiet_days","stocks","charges":str,"needed":100,"results":[LeadRuleResult],"cautions":[str]}`. The rule was asked on `days` sessions from `first` to `last`, for at most ten leads each, and found none on `quiet_days`. `charges` says in words what was taken off. With `synthetic`, the result proves nothing.
+- `LeadRuleResult = {"horizon","leads","lead_days","open","without_result","stopped","gained_pct","beat_average_pct","before_charges_pct","mean_return_pct","mean_average_pct","difference_pct","error_pct","worst_run":{"first","last","days","difference_pct"}\|null}`. `leads` are the finished ones. The figures are percent, after charges except `before_charges_pct`, and null when no lead has finished.
+
+### The evening's leads by e-mail
+
+Off until a person turns it on for themselves. It goes to the e-mail address of their own account and nowhere else.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/lead-messages` | | `LeadMessages = {"on":bool,"when_empty":bool,"available":bool,"email":str\|null,"last":{"day":date,"sent":bool}\|null}`, about the caller alone. `available` is false without a mail server (`SMTP_HOST`) or without an address |
+| `PUT /api/v1/lead-messages` | `{"on":bool,"when_empty":bool}` | `LeadMessages`. `when_empty` asks for a message on a day without a lead too. 409 to turn it on without a mail server, an address or an account of one's own |
+
+- Reading needs a viewer. Changing it needs a trader who is a person, not a script.
+- At most one for each person and day. It is sent within a minute or so after the list is saved, by the API and not the worker.
+- Quiet hours start at 22:00 IST: a list that is saved later, or on a later day, is not mailed. It is in the app.
+- The day is marked before the mail leaves, so a message that fails is not tried again. `last.sent` is then false.
+- Sample leads say so in the subject and in the first words.
+- Nothing goes to someone who was turned off, who is no trader any more or who still has to finish their sign-in, nor in an
+  organisation that is suspended or closed. Removing a person removes their choice.
+- The activity log has `lead_messages.change`, without the address.
 
 ## Assistant settings
 
