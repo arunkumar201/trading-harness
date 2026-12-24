@@ -65,6 +65,22 @@ def test_skipped_days_and_stocks_without_a_usable_price() -> None:
     assert data.meta.issues == ["No usable price history for GONE, NEW."]
 
 
+def test_days_without_a_trade_count_for_no_figure() -> None:
+    nan = float("nan")
+    closes = [100 + (7 * i) % 13 + i / 10 for i in range(60)]
+    gaps = list(closes)
+    for place in (0, 5, 5, 31, 62):  # before the listing, and days in a row
+        gaps.insert(place, nan)
+    late = [nan] * 45 + closes[-20:]
+    provider = FrameProvider(frame({"GAPS": gaps, "FULL": [nan] * 5 + closes, "LATE": late}))
+    with_gaps, full, new = screener(provider, limit=10).rows
+    assert with_gaps.model_dump(exclude={"symbol", "name"}) == full.model_dump(
+        exclude={"symbol", "name"}
+    )
+    (alone,) = screener(FrameProvider(frame({"LATE": closes[-20:]})), limit=1).rows
+    assert (new.rsi_14, new.sma_50, new.volume_ratio) == (alone.rsi_14, None, None)
+
+
 def test_later_prices_change_nothing() -> None:
     class Unfinished(FrameProvider):
         """Holds rows after the newest finished session."""

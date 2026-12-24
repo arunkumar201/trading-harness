@@ -10,10 +10,10 @@ import asyncio
 import logging
 import time
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from harness.tools import ToolError
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from harness_analysis import score as scoring
 from harness_analysis.score import Signal, Trend
@@ -21,6 +21,7 @@ from harness_analysis.service import AnalysisService
 from harness_analysis.types import Analysis, Status
 
 log = logging.getLogger(__name__)
+KEPT_PAGES = 200
 
 SortKey = Literal["score", "change_pct", "rsi", "volume_ratio", "symbol"]
 Direction = Literal["bullish", "bearish", "neutral"]
@@ -44,6 +45,8 @@ class ScanRow(BaseModel):
 
 
 class ScanQuery(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     signal: Signal | None = None
     trend: Trend | None = None
     pattern: Direction | None = None
@@ -81,7 +84,9 @@ class ScanBoard:
         self._lock = asyncio.Lock()
         self._made = -max_age
         self._rows: list[ScanRow] = []
-        self._views: list[Analysis] = []
+        self._about: dict[str, Any] = {}
+        """What every page of this table says."""
+        self._pages: dict[ScanQuery, Scan] = {}
         self._stocks = 0
         self._loading: asyncio.Task[None] | None = None
         self._loads = False
@@ -93,6 +98,16 @@ class ScanBoard:
             if time.monotonic() - self._made >= self._max_age:
                 await self._make()
                 self._made = time.monotonic()
+        page = self._pages.get(query)
+        if page is None:
+            if len(self._pages) >= KEPT_PAGES:
+                self._pages.clear()
+            page = self._pages[query] = self._page(query)
+        # Loading goes on between two tables, so it is looked at each time.
+        loading = self._loads and self._loading is not None and not self._loading.done()
+        return page.model_copy(update={"loading": loading})
+
+    def _page(self, query: ScanQuery) -> Scan:
         words = query.text.strip().lower()
         found = [
             row
@@ -103,23 +118,15 @@ class ScanBoard:
             and query.sector in (None, row.sector)
             and (not words or words in f"{row.instrument} {row.name}".lower())
         ]
-        views = self._views
         return Scan(
             rows=_sorted(found, query)[query.offset : query.offset + query.limit],
             total=len(found),
             read=len(self._rows),
             stocks=self._stocks,
-            loading=self._loads and self._loading is not None and not self._loading.done(),
-            sectors=sorted({row.sector for row in self._rows if row.sector}),
-            session=max((v.session for v in views), default=None),
-            price_time=max((v.price_time for v in views if v.price_time), default=None),
-            live=any(v.status == "live" for v in views),
-            synthetic=self._service.provider.synthetic or any(v.synthetic for v in views),
-            source="Sample prices"
-            if self._service.provider.synthetic
-            else self._service.provider.name,
+            loading=False,
             score_version=scoring.VERSION,
             score_tested=False,
+            **self._about,
         )
 
     async def _make(self) -> None:
@@ -130,13 +137,23 @@ class ScanBoard:
         }
         self._prepare(service)
         names = [name for name in service.engine.instruments() if name in listed]
-        self._views = await service.views(names, patterns=False)
+        views = await service.views(names, patterns=False)
         self._stocks = len(listed)
         self._rows = [
             _row(view, listed[view.instrument].name, listed[view.instrument].sector or "")
-            for view in self._views
+            for view in views
             if view.technicals is not None
         ]
+        made_up = service.provider.synthetic
+        self._about = {
+            "sectors": sorted({row.sector for row in self._rows if row.sector}),
+            "session": max((v.session for v in views), default=None),
+            "price_time": max((v.price_time for v in views if v.price_time), default=None),
+            "live": any(v.status == "live" for v in views),
+            "synthetic": made_up or any(v.synthetic for v in views),
+            "source": "Sample prices" if made_up else service.provider.name,
+        }
+        self._pages.clear()
 
     def _prepare(self, service: AnalysisService) -> None:
         """What takes long goes on in the background, and the next looks show it.

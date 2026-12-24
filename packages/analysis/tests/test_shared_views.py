@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from analysis_support import NAME, bars, engine, quote, rising
 from harness.market import SyntheticProvider
-from harness_analysis import LiveAnalysisEngine, Update
+from harness_analysis import LiveAnalysisEngine, ScanBoard, ScanQuery, Update
 from harness_analysis.service import AnalysisService
 from pydantic import ValidationError
 
@@ -101,3 +101,28 @@ async def test_listeners_hear_only_of_their_stocks_and_all_end_when_it_is_off(
     service.switch(False)
     assert await asyncio.wait_for(ends, 5) == [[], []]
     assert not service._to_all and not service._to
+
+
+async def test_a_scan_page_is_shared_until_the_table_is_made_again(
+    provider: SyntheticProvider,
+) -> None:
+    service = AnalysisService(provider, LiveAnalysisEngine())
+    board = ScanBoard(service, max_age=3600)
+    assert (await board.page(ScanQuery())).loading
+    assert board._loading is not None
+    await board._loading
+    assert not (await board.page(ScanQuery())).loading  # though the page itself is kept
+
+    board._made = -3600
+    whole = await board.page(ScanQuery())
+    assert len(whole.rows) == whole.total == len(provider.instruments())
+    top = await board.page(ScanQuery(limit=3))
+    assert top.rows == whole.rows[:3] and top.total == whole.total
+    worst = await board.page(ScanQuery(descending=False, limit=3))
+    assert worst.rows[0].score == whole.rows[-1].score
+
+    name = whole.rows[0].instrument
+    service.ingest(quote("10:00:00", 50.0, name=name, on=date(2026, 12, 21)))
+    board._made = -3600
+    (row,) = [r for r in (await board.page(ScanQuery())).rows if r.instrument == name]
+    assert (row.price, row.status) == (50.0, "live")

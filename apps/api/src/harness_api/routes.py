@@ -405,7 +405,7 @@ Symbols = Annotated[str, Query(min_length=1, max_length=10_000)]
 async def quotes(app: App, symbols: Symbols) -> Response:
     """The newest live prices. ``symbols`` is a comma list, and unknown ones are left out."""
     live = _live(app)
-    return json_response(live.batch(live.named(symbols)))
+    return json_response(live.batch_json(live.named(symbols)))
 
 
 @api.get(

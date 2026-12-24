@@ -179,7 +179,7 @@ def api() -> None:
     asked: list[InstrumentId] = []
     message_sent, total_sent, arrived = 0.0, 0, 0
     receive, publish_quote = QuoteReader.receive, LiveHub.publish_quote
-    batch, events, replace = LivePrices.batch, LivePrices.events, Subscription._quote
+    batch, events, replace = LivePrices.batch_json, LivePrices.events, Subscription._quote
 
     def timed_receive(self: QuoteReader, data: bytes | str) -> None:
         nonlocal message_sent, total_sent, arrived
@@ -206,7 +206,7 @@ def api() -> None:
         )
         replace(self, quote)
 
-    def noted_batch(self: LivePrices, names: Any) -> dict[str, Any]:
+    def noted_batch(self: LivePrices, names: Any) -> bytes:
         asked[:] = names
         return batch(self, asked)
 
@@ -220,7 +220,7 @@ def api() -> None:
         stream = events(self, names, *rest)
         try:
             async for chunk in stream:
-                # No await since ``batch`` ran, so ``asked`` and ``latest`` are this event's.
+                # No await since ``batch_json`` ran, so ``asked`` and ``latest`` are this event's.
                 new = [latest[n] for n in asked if n in latest and shown.get(n) is not latest[n]]
                 known = [quote for quote in new if quote.instrument in shown]
                 shown |= {quote.instrument: quote for quote in new}
@@ -236,7 +236,7 @@ def api() -> None:
 
     QuoteReader.receive = timed_receive  # type: ignore[method-assign]
     LiveHub.publish_quote = timed_publish  # type: ignore[method-assign]
-    LivePrices.batch = noted_batch  # type: ignore[method-assign]
+    LivePrices.batch_json = noted_batch  # type: ignore[method-assign]
     LivePrices.events = timed_events  # type: ignore[method-assign]
     Subscription._quote = counted_replace  # type: ignore[method-assign]
     app = create_app(

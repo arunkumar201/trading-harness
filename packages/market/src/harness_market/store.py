@@ -190,11 +190,13 @@ class BarStore:
         # The cast alone can give 106.85000000000001 for a stored 106.8500.
         prices = ["open", "high", "low", "close"]
         frame[prices] = frame[prices].round(_PRICE.scale)
-        parts = frame["instrument"].str.partition(":")
-        if frame.empty:  # partition gives no columns then
-            parts = pd.DataFrame(columns=[0, 1, 2], dtype=str)
-        frame["exchange"], frame["symbol"] = parts[0], parts[2]
-        frame["date"] = frame["start"].dt.tz_convert(IST).dt.tz_localize(None).dt.normalize()
+        # A stock and a day are on many rows, so each is worked out once.
+        for into, place, of in (("exchange", 0, "instrument"), ("symbol", 2, "instrument")):
+            parts = {name: name.partition(":")[place] for name in frame[of].unique()}
+            frame[into] = frame[of].map(parts).astype(str)
+        rows, starts = pd.factorize(frame["start"])
+        days = pd.DatetimeIndex(starts).tz_convert(IST).tz_localize(None).normalize()
+        frame["date"] = days.take(rows)
         return frame
 
     def compact(self, interval: str, day: date) -> None:

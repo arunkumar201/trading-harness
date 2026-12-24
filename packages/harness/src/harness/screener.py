@@ -76,8 +76,7 @@ def screener(provider: MarketDataProvider, *, limit: int, offset: int = 0) -> Sc
     a_year_ago = pd.Timestamp(newest - timedelta(days=YEAR_DAYS))
     year = panel["close"].index > a_year_ago
     rows, left = [], []
-    for column, instrument in enumerate(instruments):
-        row = _row(instrument, panel, column, year)
+    for instrument, row in zip(instruments, _rows(instruments, panel, year), strict=True):
         # shortcut: nothing loads real delivery shares or flows, so only made-up prices have them;
         # read them from the price store once a daily job fills it.
         if row is not None and provider.synthetic:
@@ -104,46 +103,65 @@ def _sample(name: str, day: date, low: float, high: float) -> float:
     return round(float(random.uniform(low, high)), 2)
 
 
-def _row(instrument: Instrument, panel: Panel, column: int, year: np.ndarray) -> ScreenerRow | None:
+def _rows(
+    instruments: Sequence[Instrument], panel: Panel, year: np.ndarray
+) -> list[ScreenerRow | None]:
     """None without a price in the newest session and an earlier one to compare it with."""
-    prices = panel["close"].to_numpy()[:, column]
+    prices = panel["close"].to_numpy()
+    if len(prices) < 2:
+        return [None] * len(instruments)
     traded = np.isfinite(prices)
-    closes = prices[traded].tolist()
-    if len(closes) < 2 or not traded[-1] or closes[-2] <= 0:
-        return None
-    recent = traded & year
-    volumes = panel["volume"].to_numpy()[traded, column]
-    before = volumes[-USUAL_SESSIONS - 1 : -1]
-    usual = float(before.mean()) if len(before) == USUAL_SESSIONS else 0.0
-    return ScreenerRow(
-        symbol=instrument.symbol,
-        name=instrument.name,
-        sector=instrument.sector,
-        last=round(closes[-1], 4),
-        change_pct=round((closes[-1] / closes[-2] - 1) * 100, 4),
-        volume=int(volumes[-1]),
-        volume_ratio=round(float(volumes[-1]) / usual, 4) if usual > 0 else None,
-        delivery_pct=None,
-        rsi_14=_rsi(closes),
-        sma_50=round(sum(closes[-SMA_PERIOD:]) / SMA_PERIOD, 4)
-        if len(closes) >= SMA_PERIOD
-        else None,
-        high_52w=round(float(panel["high"].to_numpy()[recent, column].max()), 4),
-        low_52w=round(float(panel["low"].to_numpy()[recent, column].min()), 4),
-    )
+    # Each stock's own sessions at the bottom, in order, so that all stocks are worked out at once.
+    order = np.argsort(traded, axis=0, kind="stable")
+    closes = np.take_along_axis(prices, order, axis=0)
+    volumes = np.take_along_axis(panel["volume"].to_numpy(), order, axis=0)
+    sessions = traded.sum(axis=0)
+    usable = traded[-1] & (sessions >= 2)
+    usable[usable] = closes[-2, usable] > 0
+    recent = traded & year[:, None]
+    highs = np.where(recent, panel["high"].to_numpy(), -np.inf).max(axis=0).tolist()
+    lows = np.where(recent, panel["low"].to_numpy(), np.inf).min(axis=0).tolist()
+    usual = volumes[-USUAL_SESSIONS - 1 : -1].mean(axis=0).tolist()
+    averaged = closes[-SMA_PERIOD:].T.tolist()
+    rsi = _rsi(closes, sessions)
+
+    def row(i: int, instrument: Instrument) -> ScreenerRow:
+        last, before, volume = float(closes[-1, i]), float(closes[-2, i]), float(volumes[-1, i])
+        compared = sessions[i] > USUAL_SESSIONS and usual[i] > 0
+        return ScreenerRow(
+            symbol=instrument.symbol,
+            name=instrument.name,
+            sector=instrument.sector,
+            last=round(last, 4),
+            change_pct=round((last / before - 1) * 100, 4),
+            volume=int(volume),
+            volume_ratio=round(volume / usual[i], 4) if compared else None,
+            delivery_pct=None,
+            rsi_14=rsi[i],
+            sma_50=round(sum(averaged[i]) / SMA_PERIOD, 4) if sessions[i] >= SMA_PERIOD else None,
+            high_52w=round(highs[i], 4),
+            low_52w=round(lows[i], 4),
+        )
+
+    return [row(i, who) if usable[i] else None for i, who in enumerate(instruments)]
 
 
-def _rsi(closes: Sequence[float]) -> float | None:
-    """The chart's RSI: a plain mean of the first 14 changes, then Wilder's smoothing."""
-    if len(closes) <= RSI_PERIOD:
-        return None
-    gain = loss = 0.0
+def _rsi(closes: np.ndarray, sessions: np.ndarray) -> list[float | None]:
+    """The chart's RSI: a plain mean of the first 14 changes, then Wilder's smoothing.
+
+    One column for each stock, whose own ``sessions`` closes are the last ones."""
+    gain, loss = np.zeros(len(sessions)), np.zeros(len(sessions))
+    first = len(closes) - sessions
     for i in range(1, len(closes)):
         change = closes[i] - closes[i - 1]
-        weight = min(i, RSI_PERIOD)
-        gain += (max(change, 0.0) - gain) / weight
-        loss += (max(-change, 0.0) - loss) / weight
-    return round(100 * gain / (gain + loss), 4) if gain + loss else 50.0
+        weight = np.clip(i - first, 1, RSI_PERIOD)
+        counts = i > first
+        gain = np.where(counts, gain + (np.maximum(change, 0.0) - gain) / weight, gain)
+        loss = np.where(counts, loss + (np.maximum(-change, 0.0) - loss) / weight, loss)
+    return [
+        None if n <= RSI_PERIOD else round(100 * up / (up + down), 4) if up + down else 50.0
+        for up, down, n in zip(gain.tolist(), loss.tolist(), sessions.tolist(), strict=True)
+    ]
 
 
 Preset = Literal[

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncGenerator, Iterable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from harness.market import DataMeta, MarketDataProvider, UnknownSymbol, listings
@@ -42,6 +42,9 @@ class LivePrices:
         self._meta = provider.meta()
         self._known = frozenset(InstrumentId.of(i.symbol, i.exchange) for i in listings(provider))
         self._calendar = MarketCalendar()
+        # The newest price of each stock as JSON, made once for all screens, with what it shows.
+        self._written: dict[InstrumentId, tuple[Quote, Quality, bytes]] = {}
+        self._abouts: tuple[date | None, bytes] = None, dumps(self._about(None, _SINCE_START))
 
     def named(self, symbols: str) -> frozenset[InstrumentId]:
         """From a comma list. Leaves out unknown ones: they can stay on a saved watchlist."""
@@ -63,12 +66,37 @@ class LivePrices:
 
     def batch(self, names: Iterable[InstrumentId]) -> dict[str, Any]:
         """Leaves out a stock with no price yet, or whose previous close isn't known."""
+        quotes, newest = self._latest(names)
+        return {
+            "quotes": [
+                self._view(q, self._prices.quality(q.instrument))
+                for q in quotes
+                if q.prev_close is not None
+            ],
+            "meta": self._about(newest, _SINCE_START),
+        }
+
+    def batch_json(self, names: Iterable[InstrumentId]) -> bytes:
+        """The same as ``batch``, written out."""
+        quotes, newest = self._latest(names)
+        day = newest.astimezone(IST).date() if newest else None
+        if self._abouts[0] != day:
+            self._abouts = day, dumps(self._about(newest, _SINCE_START))
+        written = b",".join([self._write(q) for q in quotes if q.prev_close is not None])
+        return b'{"quotes":[%b],"meta":%b}' % (written, self._abouts[1])
+
+    def _latest(self, names: Iterable[InstrumentId]) -> tuple[list[Quote], datetime | None]:
         latest = self._prices.hub.latest
         quotes = [latest[name] for name in sorted(names) if name in latest]
-        return {
-            "quotes": [self._view(q) for q in quotes if q.prev_close is not None],
-            "meta": self._about(max((q.exchange_ts for q in quotes), default=None), _SINCE_START),
-        }
+        return quotes, max((q.exchange_ts for q in quotes), default=None)
+
+    def _write(self, quote: Quote) -> bytes:
+        quality = self._prices.quality(quote.instrument)  # a price grows old without a change
+        known = self._written.get(quote.instrument)
+        if known is None or known[0] is not quote or known[1] != quality:
+            known = quote, quality, dumps(self._view(quote, quality))
+            self._written[quote.instrument] = known
+        return known[2]
 
     async def events(
         self, names: frozenset[InstrumentId], keep_alive: float = KEEP_ALIVE_SECONDS
@@ -98,7 +126,7 @@ class LivePrices:
                 if changed or first:
                     shown |= {who: self._prices.quality(who) for who in changed}
                     first, spoke = False, now
-                    yield b"event: quotes\ndata: " + dumps(self.batch(changed)) + b"\n\n"
+                    yield b"event: quotes\ndata: " + self.batch_json(changed) + b"\n\n"
                     await asyncio.sleep(_TOGETHER)
                 elif now - spoke >= keep_alive:
                     spoke = now
@@ -139,7 +167,7 @@ class LivePrices:
             "meta": self._about(found[-1].start if found else None, *issues),
         }
 
-    def _view(self, quote: Quote) -> dict[str, Any]:
+    def _view(self, quote: Quote, quality: Quality) -> dict[str, Any]:
         def number(value: Any) -> float:
             return float(quote.price if value is None else value)
 
@@ -152,7 +180,7 @@ class LivePrices:
             "prev_close": number(quote.prev_close),
             "volume": quote.day_volume,
             "time": quote.exchange_ts.astimezone(UTC),
-            "quality": self._prices.quality(quote.instrument),
+            "quality": quality,
         }
 
     def _about(self, newest: Any, *issues: str) -> DataMeta:

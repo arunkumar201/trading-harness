@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 from api_support import PROVIDER, Connect, until
+from harness_api.http import dumps
 from harness_api.market.channel import QuoteReader, QuoteSender
 from harness_api.market.channel import connect as redis_at
 from harness_api.quotes import LivePrices
@@ -85,6 +86,25 @@ async def test_a_quote_carries_the_day_so_far() -> None:
         "time": at("10:00:03"),
         "quality": "simulated",
     }
+
+
+async def test_the_shared_text_of_a_price_says_what_the_batch_says() -> None:
+    desk = Desk()
+    both, one = {FIRST, SECOND}, {SECOND}
+
+    def same() -> None:
+        for names in (both, one, set[InstrumentId]()):
+            assert desk.live.batch_json(names) == dumps(desk.live.batch(names))
+
+    same()
+    desk.play(tick("10:00:01", 101))
+    same()
+    desk.play(tick("10:00:02", 102), tick("10:00:02", 201, SECOND))
+    same()
+    fresh = desk.live.batch_json(both)
+    desk.now = at("10:05:00")  # no new price, but these have grown old
+    same()
+    assert fresh.count(b'"simulated"') == 2 == desk.live.batch_json(both).count(b'"stale"')
 
 
 async def test_a_quote_without_a_previous_close_is_left_out() -> None:

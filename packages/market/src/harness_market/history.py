@@ -13,6 +13,7 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -47,6 +48,8 @@ class _Cached:
     actions: pd.DataFrame
     wide: Panel
     """Every stock, with the actions up to ``newest`` applied."""
+    trading: list[str]
+    """The stocks with a price on ``newest``."""
 
 
 def backfill(
@@ -151,14 +154,12 @@ class StoredHistory:
     def instruments(self) -> list[Instrument]:
         """Stocks that traded in the newest session. Older bars of others can still be read."""
         cached = self._load()
-        newest = pd.Timestamp(cached.newest) if cached.newest else None
         details = self._details
         if isinstance(details, NamesFile):
             details = details.details()
         return [
             details.get(s) or Instrument(symbol=s, name="", sector="", exchange=self._exchange)
-            for s, rows in cached.by_symbol.items()
-            if rows["date"].iloc[-1] == newest
+            for s in cached.trading
         ]
 
     def every_symbol(self) -> list[str]:
@@ -295,13 +296,18 @@ class StoredHistory:
             str(symbol): columns.iloc[rows[0] : rows[-1] + 1]
             for symbol, rows in frame.groupby("symbol").indices.items()
         }
-        newest = None if frame.empty else frame["date"].max().date()
+        last = frame["date"].max()
+        newest = None if frame.empty else last.date()
+        trading = frame["symbol"][frame["date"] == last].unique().tolist()
         adjusted = self._adjusted(columns, actions)
-        wide = {
-            f: adjusted.pivot(index="date", columns="symbol", values=f).astype(float)
-            for f in FIELDS
-        }
-        return _Cached(by_symbol, newest, sorted(frame["source"].unique()), actions, wide)
+        # All five at once is over three times as fast. An empty store has no columns to split.
+        table = adjusted.pivot(index="date", columns="symbol", values=list(FIELDS)).astype(float)
+        if frame.empty:
+            wide = dict.fromkeys(FIELDS, table.droplevel(0, axis=1))
+        else:
+            wide = {f: cast("pd.DataFrame", table[f]) for f in FIELDS}
+        sources = sorted(frame["source"].unique())
+        return _Cached(by_symbol, newest, sources, actions, wide, trading)
 
     def _refuse_unknown(self, symbols: list[str]) -> None:
         by_symbol = self._load().by_symbol
