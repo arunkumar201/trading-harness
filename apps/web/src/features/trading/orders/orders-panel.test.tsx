@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { Toaster } from "sonner";
 import { expect, it, vi } from "vitest";
 
@@ -8,9 +8,7 @@ import { useAccount } from "@/api/queries";
 import type { OrderView } from "@/api/types";
 import { makeAccount, renderPanel as render } from "@/test/render";
 
-import { useIntents } from "@/workspace/preferences";
-
-import { makeOrder } from "../test-data";
+import { makeOrder, makePosition } from "../test-data";
 import { OrdersPanel } from "./orders-panel";
 
 /** With a history that has nothing more than the account, unless the test gives one. */
@@ -55,53 +53,85 @@ it("does not pass an order with no proven outcome for a waiting one", async () =
   expect(screen.getByRole("button", { name: "Cancel Buy 10 SBIN" })).toBeVisible();
 });
 
-it("changes a waiting order by cancelling it and filling in the ticket", async () => {
-  const order = makeOrder({
-    id: "7",
-    symbol: "SBIN",
-    state: "ACCEPTED",
-    order_type: "SL",
-    price: "99",
-    trigger_price: "98",
-  });
-  const cancelOrder = vi.fn(async () => ({ ...order, status: "CANCELLED" as const }));
-  const placeOrder = vi.fn();
-  const { user } = renderPanel(<OrdersPanel />, {
-    getAccount: async () => makeAccount({ orders: [order] }),
-    cancelOrder,
-    placeOrder,
-  });
-  await user.click(await screen.findByRole("button", { name: /^Change Buy 10 SBIN/ }));
-  await waitFor(() =>
-    expect(useIntents.getState().ticket).toMatchObject({
-      symbol: "SBIN",
-      side: "BUY",
-      quantity: 10,
-      type: "SL",
-      price: 99,
-      trigger: 98,
-    }),
-  );
-  expect(cancelOrder).toHaveBeenCalledWith("7");
-  expect(placeOrder).not.toHaveBeenCalled();
+const WAITING = makeOrder({
+  id: "7",
+  symbol: "SBIN",
+  state: "ACCEPTED",
+  order_type: "SL",
+  price: "99",
+  trigger_price: "98",
 });
 
-it("fills in no ticket when the order filled before it could be changed", async () => {
-  useIntents.setState({ ticket: null });
-  const order = makeOrder({ id: "7", symbol: "SBIN", state: "ACCEPTED" });
-  const cancelOrder = vi.fn(async () => ({
-    ...order,
-    status: "COMPLETE" as const,
-    filled_quantity: 10,
-  }));
-  const { user } = renderPanel(<OrdersPanel />, {
+async function openChange(methods: Partial<HarnessApi>, order = WAITING) {
+  const view = renderPanel(<OrdersPanel />, {
     getAccount: async () => makeAccount({ orders: [order] }),
-    cancelOrder,
+    ...methods,
   });
-  await user.click(await screen.findByRole("button", { name: /^Change Buy 10 SBIN/ }));
-  await waitFor(() => expect(cancelOrder).toHaveBeenCalled());
-  await act(async () => {});
-  expect(useIntents.getState().ticket).toBeNull();
+  await view.user.click(await screen.findByRole("button", { name: "Change Buy 10 SBIN" }));
+  const form = within(await screen.findByRole("dialog", { name: "Change Buy 10 SBIN" }));
+  return { ...view, form };
+}
+
+it("changes a waiting order in one step and sends only what is different", async () => {
+  const modifyOrder = vi.fn(async () => ({ ...WAITING, quantity: 12 }));
+  const cancelOrder = vi.fn();
+  const { user, form } = await openChange({ modifyOrder, cancelOrder });
+  expect(form.getByRole("textbox", { name: "Trigger price" })).toHaveValue("98.00");
+  expect(form.getByRole("textbox", { name: "Limit price" })).toHaveValue("99.00");
+  await user.clear(form.getByRole("textbox", { name: "Quantity" }));
+  await user.type(form.getByRole("textbox", { name: "Quantity" }), "12");
+  await user.click(form.getByRole("button", { name: "Change order" }));
+  expect(modifyOrder).toHaveBeenCalledExactlyOnceWith("7", { quantity: 12 });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(cancelOrder).not.toHaveBeenCalled();
+});
+
+it("says why an order was not changed, and keeps what was typed", async () => {
+  const why = "It would be 30% of the account. The order waits as it was.";
+  const modifyOrder = vi.fn().mockRejectedValue(new ApiError("conflict", why, 409));
+  const { user, form } = await openChange({ modifyOrder });
+  const price = form.getByRole("textbox", { name: "Limit price" });
+  await user.clear(price);
+  await user.type(price, "97");
+  await user.click(form.getByRole("button", { name: "Change order" }));
+  expect(form.getByRole("alert")).toHaveTextContent(/limit price must be the same/);
+  expect(modifyOrder).not.toHaveBeenCalled();
+  await user.clear(price);
+  await user.type(price, "98.5");
+  await user.click(form.getByRole("button", { name: "Change order" }));
+  expect(await form.findByText(why)).toBeVisible();
+  expect(modifyOrder).toHaveBeenCalledExactlyOnceWith("7", { price: "98.5" });
+  expect(price).toHaveValue("98.5");
+});
+
+it("does not count a waiting sell against its own change", async () => {
+  const order = makeOrder({ id: "7", symbol: "SBIN", side: "SELL", price: "120" });
+  const modifyOrder = vi.fn(async () => order);
+  const { user } = renderPanel(<OrdersPanel />, {
+    getAccount: async () =>
+      makeAccount({
+        orders: [order],
+        positions: [makePosition({ symbol: "SBIN", quantity: 12, sellable_quantity: 2 })],
+      }),
+    modifyOrder,
+  });
+  await user.click(await screen.findByRole("button", { name: "Change Sell 10 SBIN" }));
+  const raise = screen.getByRole("button", { name: "Raise quantity" });
+  await user.click(raise);
+  await user.click(raise);
+  await user.click(raise);
+  await user.click(screen.getByRole("button", { name: "Change order" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(/You hold 12/);
+  await user.click(screen.getByRole("button", { name: "Lower quantity" }));
+  await user.click(screen.getByRole("button", { name: "Change order" }));
+  expect(modifyOrder).toHaveBeenCalledExactlyOnceWith("7", { quantity: 12 });
+});
+
+it("says when the account was reset", async () => {
+  renderPanel(<OrdersPanel />, {
+    getAccount: async () => makeAccount({ reset_at: "2026-12-22T05:00:00Z" }),
+  });
+  expect(await screen.findByText(/The account was reset on 22 Dec, 10:30/)).toBeVisible();
 });
 
 it("filters", async () => {
@@ -241,4 +271,22 @@ it("says when the backend will try a waiting order, and keeps the filter in the 
   await waitFor(() => expect(location.search).toContain("orders=waiting"));
   await user.click(screen.getByRole("radio", { name: "All 3" }));
   await waitFor(() => expect(location.search).not.toContain("orders"));
+});
+
+it("marks an order that filled in a practice session as sample", async () => {
+  const filled = makeOrder({
+    status: "COMPLETE",
+    filled_quantity: 10,
+    average_price: "95.05",
+    fills_in: "PRACTICE",
+    fills_on: "2026-12-24",
+    synthetic: true,
+  });
+  renderPanel(<OrdersPanel />, {
+    kind: "api",
+    getAccount: async () => makeAccount({ orders: [filled] }),
+  });
+  expect(
+    await screen.findByRole("row", { name: /Filled.*Sample practice session of 24 Dec 2026/ }),
+  ).toBeVisible();
 });

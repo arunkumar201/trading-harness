@@ -31,6 +31,7 @@ Read these from `.agents/skills/` and follow them. Where they differ from this f
 | Something is broken or slow | `diagnosing-bugs` |
 | Before you push | `code-review` against `main` |
 | Splitting a plan into issues | `to-tickets` |
+| Two or more independent tasks, or building with several agents | `dispatching-parallel-agents`, with `parallel-build` |
 
 What this repo changes in them:
 

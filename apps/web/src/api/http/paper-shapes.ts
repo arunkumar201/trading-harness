@@ -1,4 +1,5 @@
 import {
+  type DraftList,
   type AccountSnapshot,
   type AuditPage,
   type Metric,
@@ -9,7 +10,10 @@ import {
   type RiskData,
 } from "../types";
 import { flag, list, money, nullable, number, object, oneOf, text, withDefault } from "./decode";
+import { orderDraft } from "../order-draft";
 import { stockKey } from "./market-shapes";
+
+const fillsIn = oneOf(["CLOSE", "DAY", "PRACTICE"]);
 
 export const orderView = object<OrderView>({
   id: text,
@@ -26,6 +30,9 @@ export const orderView = object<OrderView>({
   reason: nullable(text),
   placed_at: text,
   filled_at: nullable(text),
+  fills_in: withDefault(nullable(fillsIn), null),
+  fills_on: withDefault(nullable(text), null),
+  synthetic: withDefault(nullable(flag), null),
   state: nullable(
     oneOf([
       "INITIALIZED",
@@ -42,6 +49,8 @@ export const orderView = object<OrderView>({
     ]),
   ),
 });
+
+export const draftList = object<DraftList>({ drafts: list(orderDraft), synthetic: flag });
 
 export const orderPage = object<OrderPage>({
   orders: list(orderView),
@@ -77,6 +86,8 @@ export const accountSnapshot = object<AccountSnapshot>({
   trading_state: oneOf(["ACTIVE", "REDUCING", "HALTED"]),
   trading_state_reason: nullable(text),
   kill_switch: object({ engaged: flag, reason: nullable(text) }),
+  fills_in: withDefault(fillsIn, "CLOSE"),
+  reset_at: withDefault(nullable(text), null),
   synthetic: flag,
   as_of: text,
 });
@@ -141,11 +152,14 @@ export const auditPage = object<AuditPage>({
           object({
             role_before: nullable(text),
             role_after: nullable(text),
-            done: list(oneOf(["turned_off", "turned_on", "new_password", "temporary_password"])),
+            done: list(
+              oneOf(["turned_off", "turned_on", "new_password", "temporary_password", "new_email"]),
+            ),
           }),
         ),
         null,
       ),
+      integration: withDefault(nullable(text), null),
     }),
   ),
   next: nullable(number),

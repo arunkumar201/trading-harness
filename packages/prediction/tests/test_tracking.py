@@ -123,3 +123,23 @@ def test_failure_is_a_tracking_error_and_marks_the_run(
 def test_unsafe_artifact_name_is_not_written(tracker: MlflowTracker, tmp_path: Path) -> None:
     with pytest.raises(TrackingError):
         tracker.log(CARD, {"../escape": b"x"})
+
+
+def test_a_model_is_logged_once_however_often_it_is_tried(
+    tracker: MlflowTracker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mlflow: Any = pytest.importorskip("mlflow")
+    with monkeypatch.context() as broken:
+
+        def fail(*_: object, **__: object) -> None:
+            raise ConnectionError("server is down")
+
+        broken.setattr(mlflow.MlflowClient, "log_artifacts", fail)
+        with pytest.raises(TrackingError):
+            tracker.log_once(CARD, {})
+    assert tracker.log_once(CARD, {"weights.txt": b"tree"}) is True
+    assert tracker.log_once(CARD, {"weights.txt": b"tree"}) is False
+    client = mlflow.MlflowClient(tracking_uri=tracker._tracking_uri)
+    experiment = client.get_experiment_by_name("forecasts")
+    (run,) = client.search_runs([experiment.experiment_id])
+    assert run.info.status == "FINISHED"

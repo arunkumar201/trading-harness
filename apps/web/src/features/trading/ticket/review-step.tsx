@@ -1,3 +1,4 @@
+import { LoaderCircleIcon } from "lucide-react";
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 
 import type { AccountSnapshot, OrderTicket } from "@/api/types";
@@ -74,7 +75,7 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
           ref={place}
           size="sm"
           className={cn(
-            "min-w-0 flex-1 text-background aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-lg:h-10",
+            "min-w-0 flex-1 font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-lg:h-10 dark:text-neutral-950",
             ticket.side === "BUY" ? "bg-up hover:bg-up/90" : "bg-down hover:bg-down/90",
           )}
           aria-disabled={inactive}
@@ -90,6 +91,7 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
             else backOnEscape(event);
           }}
         >
+          {isPending && <LoaderCircleIcon aria-hidden className="animate-spin" />}
           <span className="truncate">
             {isPending ? "Sending paper order" : orderName(ticket)}
             {/* The description below says it to a screen reader. */}

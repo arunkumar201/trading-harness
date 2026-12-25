@@ -131,12 +131,36 @@ class ToolRegistry:
         self._timeout_s = timeout_s
         self._connectors: dict[str, Connector] = {}
         self._tools: dict[str, Tool] = {}
+        self._off: set[str] = set()  # connectors
         for connector in connectors:
             self.register(connector)
 
     def register(self, connector: Connector) -> None:
         if connector.name in self._connectors:
             raise ValueError(f"connector {connector.name!r} is already registered")
+        self._add(connector)
+
+    def put(self, connector: Connector) -> None:
+        """Register it and switch it on. It takes the place of one with the same name."""
+        old = self._connectors.pop(connector.name, None)
+        mine = {tool.name for tool in old.tools()} if old else set()
+        before = self._tools
+        self._tools = {name: tool for name, tool in before.items() if name not in mine}
+        try:
+            self._add(connector)
+        except ValueError:
+            self._tools = before
+            if old:
+                self._connectors[old.name] = old
+            raise
+        self._off.discard(connector.name)
+
+    def switch_off(self, name: str) -> None:
+        """Offer its tools to nobody until ``put``. It stays in ``statuses``, but isn't asked."""
+        if name in self._connectors:
+            self._off.add(name)
+
+    def _add(self, connector: Connector) -> None:
         tools = list(connector.tools())
         names = [tool.name for tool in tools]
         clash = {n for n in names if n in self._tools or names.count(n) > 1}
@@ -146,7 +170,17 @@ class ToolRegistry:
         self._tools.update({tool.name: tool for tool in tools})
 
     def tools(self) -> list[Tool]:
-        return [tool for tool in self._tools.values() if tool.effect is not Effect.ADMIN]
+        """The ones that work now, for whoever offers them to an agent. Ask again each time."""
+        hidden = {tool.name for name in self._off for tool in self._connectors[name].tools()}
+        return [
+            tool
+            for tool in self._tools.values()
+            if tool.effect is not Effect.ADMIN and tool.name not in hidden
+        ]
+
+    def knows(self, name: str) -> bool:
+        """Also of a tool that is switched off."""
+        return name in self._tools and self._tools[name].effect is not Effect.ADMIN
 
     def get(self, name: str) -> Tool:
         try:
@@ -156,6 +190,10 @@ class ToolRegistry:
         if tool.effect is Effect.ADMIN:
             log.warning("tool_forbidden", extra={"tool": name})
             raise ToolForbidden(f"{name} is not for agents. Only a person can do this.")
+        for off in self._off:
+            connector = self._connectors[off]
+            if any(name == one.name for one in connector.tools()):
+                raise ToolUnavailable(switched_off(connector.title))
         return tool
 
     async def run(self, name: str, arguments: dict[str, Any]) -> ToolResult:
@@ -163,11 +201,15 @@ class ToolRegistry:
 
     async def statuses(self) -> list[ConnectorStatus]:
         out: list[ConnectorStatus] = []
-        for connector in self._connectors.values():
-            try:
-                health, detail = await connector.status()
-            except Exception as exc:  # one broken service must not hide the others
-                health, detail = Health.DOWN, f"Health check failed ({type(exc).__name__})."
+        for connector in list(self._connectors.values()):
+            is_off = connector.name in self._off
+            if is_off:
+                health, detail = Health.NOT_CONFIGURED, switched_off(connector.title)
+            else:
+                try:
+                    health, detail = await connector.status()
+                except Exception as exc:  # one broken service must not hide the others
+                    health, detail = Health.DOWN, f"Health check failed ({type(exc).__name__})."
             out.append(
                 ConnectorStatus(
                     name=connector.name,
@@ -178,6 +220,10 @@ class ToolRegistry:
                 )
             )
         return out
+
+
+def switched_off(title: str) -> str:
+    return f"{title} isn't connected. Whoever runs this server can turn it on."
 
 
 async def _call(tool: Tool, arguments: dict[str, Any], default_timeout_s: float) -> ToolResult:

@@ -463,7 +463,7 @@ class PaperConnector:
             f"Draft paper order, not placed: {ticket.side.lower()} {ticket.quantity} "
             f"{ticket.symbol.strip().upper()}, about ₹{preview.estimated_value:,.2f} plus "
             f"₹{preview.estimated_charges:,.2f} in charges. "
-            "The person must confirm it, and it then waits for the next session's close."
+            "The person must confirm it, and it then waits for the next price that can fill it."
         )
         return self._paper_result(summary, {"draft": draft})
 

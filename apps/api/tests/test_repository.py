@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -17,11 +18,13 @@ from api_support import until
 from core_support import CLOSES, PERSON, START, STOCK, check_the_books, empty, one, rows
 from harness.events import parse
 from harness.market import SyntheticProvider
-from harness.paper import OrderTicket
-from harness_api.audit import Audit
+from harness.paper import OrderTicket, OrderView
+from harness_api.audit import Audit, verify
 from harness_api.context import set_caller
 from harness_api.core.commands import CancelOrder, SetTradingState
+from harness_api.core.envelopes import to_envelope
 from harness_api.core.points import POINTS, Point
+from harness_api.core.reconcile import examine
 from harness_api.core.repository import Repository
 from harness_api.db import create_sessions
 from harness_api.http import ApiError
@@ -111,6 +114,43 @@ async def test_repository_takes_over_an_account_and_what_others_saved(engine: As
 
 
 # --- a kill at each point ---------------------------------------------------------------------
+
+
+async def test_repository_follows_a_change_and_a_reset(engine: AsyncEngine) -> None:
+    set_caller(PERSON)
+    sessions, provider = create_sessions(engine), SyntheticProvider(end=CLOSES)
+    paper = PaperService(sessions, provider, Audit("test"), clock=lambda: START)
+    paper.repository = Repository(paper.account_id)
+    await paper.recover()
+    await paper.place(OrderTicket(symbol=STOCK, side="BUY", quantity=5))
+    provider._end = date(2026, 12, 18)
+    order = await paper.place(OrderTicket(symbol=STOCK, side="BUY", quantity=5))
+    changes = [paper.modify(order.id, quantity=n) for n in (6, 7, 8)]
+    done = await asyncio.gather(*changes, paper.cancel(order.id), return_exceptions=True)
+    assert isinstance(done[-1], OrderView)
+    row = (await rows(engine, f"SELECT state, quantity FROM orders WHERE id = '{order.id}'"))[0]
+    assert tuple(row) == ("CANCELED", done[-1].quantity)
+
+    account = await paper.reset(Decimal("250000.50"), "Start again")
+    assert account.positions == []
+    assert await one(engine, "SELECT count(*) FROM positions") == 0
+    assert await one(engine, "SELECT count(*) FROM fills") == 1  # the history stays
+    entries = "SELECT kind, shares FROM ledger_entries ORDER BY sequence"
+    assert [tuple(r) for r in await rows(engine, entries)] == [
+        ("OPENING", 0),
+        ("FILL", 5),
+        ("RESET", -5),
+        ("RESET", 0),
+    ]
+    await paper.place(OrderTicket(symbol=STOCK, side="BUY", quantity=3))
+    provider._end = date(2026, 12, 21)
+    assert (await paper.snapshot()).positions[0].quantity == 3
+    async with sessions() as session:
+        report = await examine(session, paper.account_id)
+    assert report.ok, report.differences
+    assert (await verify(sessions)).ok
+    sent = [to_envelope(row[0]).type for row in await rows(engine, "SELECT payload FROM outbox")]
+    assert sent.count("account.reset.v1") == 1
 
 
 @pytest.mark.parametrize("point", POINTS)

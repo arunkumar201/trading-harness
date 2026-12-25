@@ -11,8 +11,8 @@ export async function fetchScreener(
   { signal }: CallOptions = {},
 ): Promise<ScreenerData> {
   const path = `/api/v1/market/screener?limit=${MAX_ROWS}`;
-  const { rows, total, meta } = await transport.json(path, screenerPage, { signal });
-  if (rows.length >= total) return { rows, meta };
+  const { rows, total, flows, meta } = await transport.json(path, screenerPage, { signal });
+  if (rows.length >= total) return { rows, flows, meta };
   const cut = `Only the first ${rows.length} of ${total} stocks are shown.`;
-  return { rows, meta: { ...meta, issues: [...meta.issues, cut] } };
+  return { rows, flows, meta: { ...meta, issues: [...meta.issues, cut] } };
 }

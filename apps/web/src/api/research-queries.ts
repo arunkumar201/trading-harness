@@ -4,7 +4,11 @@ import { ApiError } from "./client";
 import { useApi } from "./context";
 import { researchAnswer, researchRuns, researchState } from "./http/analyst-shapes";
 import { runTool } from "./tool-queries";
-import type { ResearchStatus } from "./types";
+import type { ResearchClaim, ResearchDepth, ResearchStatus } from "./types";
+
+/** A claim that rests on headlines alone. It is shown apart and never as a finding. */
+export const isHeadline = ({ sources }: ResearchClaim): boolean =>
+  sources.length > 0 && sources.every((id) => id.startsWith("news-"));
 
 /** Research has no endpoints of its own. It is four tools, run by name. */
 
@@ -17,9 +21,20 @@ export const isActive = (status: ResearchStatus): boolean =>
 
 const keys = {
   all: ["research"],
+  options: ["research", "options"],
   runs: ["research", "runs"],
   report: (id: string) => ["research", "report", id],
 } as const;
+
+/** What may be started now. Read often enough to follow an admin's switch. */
+export const useResearchOptions = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.options,
+    queryFn: ({ signal }) => api.getResearchOptions({ signal }),
+    refetchInterval: 15 * SECOND,
+  });
+};
 
 /** Newest first. */
 export const useResearchRuns = () => {
@@ -62,8 +77,23 @@ export const useStartResearch = () => {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (args: { symbol: string; question: string }) =>
-      runTool(api, "start_research", args, researchState, {}),
+    mutationFn: ({
+      depth,
+      ...args
+    }: {
+      symbol: string;
+      question: string;
+      depth?: ResearchDepth;
+      researchers?: string[];
+    }) =>
+      runTool(
+        api,
+        "start_research",
+        // Backends from before the committee don't know the word.
+        !depth || depth === "standard" ? args : { ...args, depth },
+        researchState,
+        {},
+      ),
     onSettled: () => client.invalidateQueries({ queryKey: keys.runs }),
   });
 };

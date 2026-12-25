@@ -87,8 +87,9 @@ class GoalRuns:
         audit: Audit,
         billing: Billing,
         tools: GoalTools,
-        make_agent: Callable[[], Agent] | None,
+        make_agent: Callable[[frozenset[str]], Awaitable[Agent]] | None,
         *,
+        tools_off: Callable[[], Awaitable[frozenset[str]]],
         seconds: float,
         needs_two_step: Callable[[Role], bool],
         owner_allowed: Callable[[], Awaitable[bool]],
@@ -100,6 +101,7 @@ class GoalRuns:
         self._billing = billing
         self._tools = tools
         self._make_agent = make_agent
+        self._tools_off = tools_off
         self._seconds = seconds
         self._needs_two_step = needs_two_step
         self._owner_allowed = owner_allowed
@@ -216,12 +218,14 @@ class GoalRuns:
                 await self._billing.check_ai()
             async with self._billing.use(Meter.ASSISTANT_MESSAGES):
                 pass  # counted when it starts, as a message in the chat is
+            turn.off = await self._tools_off()
             async with asyncio.timeout(self._seconds):
                 if self._make_agent is None:
                     await _summary(turn, watched)
                 else:
                     history = [("user", goal.text), ("assistant", earlier)] if earlier else []
-                    await self._make_agent().run(turn, history)
+                    agent = await self._make_agent(turn.off)
+                    await agent.run(turn, history)
         except TimeoutError:
             return turn, f"This took longer than {self._seconds:g} seconds, so it was stopped."
         except Exception as error:
@@ -253,13 +257,14 @@ async def _summary(turn: Turn, watched: list[str]) -> None:
     quotes = [("get_quote", {"symbol": symbol}) for symbol in watched[:_WATCHED_PLAIN]]
     asked: list[tuple[str, str, dict[str, Any]]] = [
         ("The market", "get_market_overview", {}),
+        ("Stock leads", "get_daily_leads", {}),
         *(("Your watchlist", name, arguments) for name, arguments in quotes),
         ("Your brokers", "get_broker_holdings", {}),
         ("Your paper account", "get_paper_account", {}),
     ]
     outcomes = await turn.run_all([Call(uuid.uuid4().hex, name, args) for _, name, args in asked])
     empty = [] if watched else ["- It is empty, or was never saved."]
-    parts: dict[str, list[str]] = {"The market": [], "Your watchlist": empty}
+    parts: dict[str, list[str]] = {"The market": [], "Stock leads": [], "Your watchlist": empty}
     for (heading, _, _), outcome in zip(asked, outcomes, strict=True):
         said = tidy(outcome.summary) if isinstance(outcome, ToolResult) else str(outcome)
         parts.setdefault(heading, []).append(f"- {said}")

@@ -216,7 +216,10 @@ class ForecastReader:
     async def why_none(self) -> str:
         """Why no forecast can show yet, in plain words. On sample prices a worker trains one."""
         if not self._provider.synthetic:
-            return "No forecast model is in use yet. An admin has to train one and approve it."
+            return (
+                "No forecast model is in use yet. Whoever runs this server has to train one and "
+                "approve it."
+            )
         async with self._sessions() as session:
             found = await session.execute(
                 select(JobRow.status, JobRow.lease_until).where(JobRow.kind == "sample_model")

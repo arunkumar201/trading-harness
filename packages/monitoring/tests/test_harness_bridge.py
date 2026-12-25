@@ -119,6 +119,17 @@ def test_the_app_calendar() -> None:
         calendar.session(date(2028, 1, 3))
 
 
+def test_the_app_calendar_has_the_special_sessions() -> None:
+    calendar = HarnessCalendar(HarnessSessions())
+    budget, muhurat = date(2026, 2, 1), date(2026, 11, 8)
+    full, short = calendar.session(budget), calendar.session(muhurat)
+    assert full is not None and short is not None
+    assert (full.open, full.close) == (ist(budget, 9, 15), ist(budget, 15, 30))
+    assert (short.open, short.close) == (ist(muhurat, 14, 20), ist(muhurat, 15, 30))
+    assert calendar.add_sessions(date(2026, 11, 6), 1) == muhurat
+    assert calendar.sessions_between(date(2026, 1, 30), date(2026, 2, 2)) == 2
+
+
 def test_sample_prices_stay_marked() -> None:
     provider = SyntheticProvider()
     symbol = provider.instruments()[0].symbol

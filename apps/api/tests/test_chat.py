@@ -65,7 +65,7 @@ async def test_command_orders(client: Client) -> None:
     draft = end["result"]["data"]["draft"]
     assert (draft["ticket"]["symbol"], draft["ticket"]["quantity"]) == ("ZELQORA", 2)
     assert Decimal(draft["estimated_value"]) > 0 and Decimal(draft["estimated_charges"]) > 0
-    assert "not placed" in said(events) and "confirm" in said(events)
+    assert "It is not placed unless you confirm" in said(events)
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
     seen = {"draft_hash": draft["draft_hash"]}
     placed = await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm", json=seen)
@@ -154,11 +154,12 @@ async def test_agent_streams_in_order_and_remembers(connect: Connect) -> None:
 
 
 async def test_model_gets_every_registered_tool(connect: Connect) -> None:
-    model = ScriptedModel(steps=[])
+    model = ScriptedModel(steps=[Step("Hello.")])
     async with connect(model) as client:
+        await client.ask("hello")
         assert {t["function"]["name"] for t in model.bound} == {
-            t.name for t in client.services.registry.tools()
-        }
+            t.name for t in client.services.registry.tools() if t.name != "load_skill"
+        }  # that one is only for someone with a skill: test_assistant_skills.py
 
 
 async def test_large_results_are_cut_for_the_model_only(connect: Connect) -> None:

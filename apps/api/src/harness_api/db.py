@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -27,6 +28,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -59,6 +61,8 @@ _MIGRATION_LOCK = 7_203_114
 _BUSY_MS = 5000  # how long SQLite waits for another writer
 NEWS = "outbox"
 """The PostgreSQL channel that says that the outbox has new rows."""
+SWITCHED = "integrations"
+"""The PostgreSQL channel that says that an integration was changed."""
 
 
 class UtcDateTime(TypeDecorator[datetime]):
@@ -117,6 +121,23 @@ class MessageRow(Tenant, Base):
     role: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
     tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(JsonColumn)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class ChatAttachmentRow(Tenant, Base):
+    """A file added to a question. It waits without a message until a question takes it."""
+
+    __tablename__ = "chat_attachments"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(32), index=True)
+    message_id: Mapped[str | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    media_type: Mapped[str] = mapped_column(String(40))
+    size: Mapped[int]
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
@@ -411,6 +432,54 @@ class LayoutRow(Tenant, Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class AiUsageRow(Tenant, Base):
+    """One call of an AI model. ``reserved`` holds its likely cost until the real one is known."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (
+        Index("ix_ai_usage_feature_created", "organisation_id", "feature", "created_at"),
+        Index("ix_ai_usage_created", "organisation_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[str] = _owner()
+    feature: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(80))
+    state: Mapped[str] = mapped_column(String(16))  # reserved, done or failed
+    input_tokens: Mapped[int] = mapped_column(BigInteger)
+    output_tokens: Mapped[int] = mapped_column(BigInteger)
+    cost_micros: Mapped[int] = mapped_column(BigInteger)  # millionths of a US dollar
+    trace_id: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class IntegrationRow(Base):
+    """What an operator chose for one integration, for everyone. Without a row, ``.env`` decides."""
+
+    __tablename__ = "integrations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    enabled: Mapped[bool]
+    settings: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # never a secret
+    revision: Mapped[int]  # goes up by one on every change
+    updated_by: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class IntegrationStatusRow(Base):
+    """How one integration is in one running process. An old row is from a process that ended."""
+
+    __tablename__ = "integration_status"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    process: Mapped[str] = mapped_column(String(16), primary_key=True)
+    instance: Mapped[str] = mapped_column(String(128), primary_key=True)
+    revision: Mapped[int]  # of the integration, as this process has it
+    state: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str] = mapped_column(Text)
+    checked_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class WatchlistRow(Tenant, Base):
     """The stocks a person watches, in their order. ``owner`` is as in ``LayoutRow``."""
 
@@ -431,6 +500,41 @@ class WorkspaceRow(Tenant, Base):
     workspace: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # harness_api.schemas.Workspace
     version: Mapped[int]  # as in ``WatchlistRow``
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class AssistantSettingsRow(Tenant, Base):
+    """What a person wants of the assistant. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "assistant_settings"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    settings: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # schemas.AssistantSettings
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class AssistantSkillRow(Tenant, Base):
+    """A named note for the assistant. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "assistant_skills"
+    __table_args__ = (UniqueConstraint("organisation_id", "owner", "name"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(32), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class AssistantMemoryRow(Tenant, Base):
+    """A fact a person kept for the assistant. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "assistant_memory"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(32), index=True)
+    fact: Mapped[str] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
 class GuideRow(Tenant, Base):
@@ -535,7 +639,8 @@ class GoalRow(Tenant, Base):
     user_id: Mapped[str | None] = mapped_column(String(32))  # none for the owner's password
     text: Mapped[str] = mapped_column(Text)
     at: Mapped[str] = mapped_column(String(5))  # 18:00, in India
-    weekday: Mapped[int | None] = mapped_column(Integer)  # 0 is Monday; none: every day
+    weekday: Mapped[int | None] = mapped_column(Integer)  # 0 is Monday; only for one day
+    weekdays: Mapped[str | None] = mapped_column(String(7))  # "024"; none: see weekday
     ends_on: Mapped[date] = mapped_column(Date)  # the last day it may run
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     active_since: Mapped[datetime] = mapped_column(UtcDateTime)  # made, or taken up again
@@ -737,7 +842,10 @@ class JobRow(Tenant, Base):
     """
 
     __tablename__ = "jobs"
-    __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
+    __table_args__ = (
+        Index("ix_jobs_status_run_after", "status", "run_after"),
+        Index("ix_jobs_updated_at", "updated_at"),
+    )
 
     # None is the platform's own work, on data that everyone sees.
     organisation_id: Mapped[str | None] = mapped_column(  # type: ignore[assignment]  # wider
@@ -761,6 +869,16 @@ class JobRow(Tenant, Base):
     @classmethod
     def of(cls, organisation: str) -> ColumnElement[bool]:
         return or_(cls.organisation_id == organisation, cls.organisation_id.is_(None))
+
+
+class BackupRunRow(Base):
+    """A base backup that was finished. ``infra/backup/take.sh`` writes it."""
+
+    __tablename__ = "backup_runs"
+
+    stamp: Mapped[str] = mapped_column(String(32), primary_key=True)  # the name of its folder
+    finished_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
 
 
 class DailyPriceDayRow(Base):
@@ -815,6 +933,17 @@ class WorldEventImpactRow(Base):
     source_url: Mapped[str | None] = mapped_column(Text)  # where the rule comes from
 
 
+class MacroValueRow(Base):
+    """What a macro series said for a day, once for each value we had. See ``openbb.store``."""
+
+    __tablename__ = "macro_values"
+
+    series_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    known_at: Mapped[datetime] = mapped_column(UtcDateTime, primary_key=True)
+    value: Mapped[float] = mapped_column(Numeric(20, 4, asdecimal=False))
+
+
 class ModelRow(Base):
     """What a trained model is and what it is used for, see ``harness_api.forecasts.Models``.
 
@@ -845,6 +974,9 @@ class ModelRow(Base):
     train_start: Mapped[date] = mapped_column(Date)
     train_end: Mapped[date] = mapped_column(Date)
     scores: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
+    # The whole card with its test report, so that the API needs no model folder. Empty in rows from
+    # before migration 0083. Large, so it is read only when asked for.
+    card: Mapped[dict[str, Any] | None] = mapped_column(JsonColumn, deferred=True)
     approved: Mapped[bool]
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     stage: Mapped[str] = mapped_column(String(16))  # harness_api.forecasts.Stage
@@ -885,6 +1017,47 @@ class ForecastRow(Base):
     payload: Mapped[str] = mapped_column(Text)
     previous_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
+
+
+class LeadDayRow(Base):
+    """See ``harness_api.leads.LeadStore``. The database refuses UPDATE and DELETE here."""
+
+    __tablename__ = "lead_days"
+    __table_args__ = (UniqueConstraint("is_sample", "day", name="uq_lead_days_sample_day"),)
+
+    seq: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    day: Mapped[date] = mapped_column(Date)
+    is_sample: Mapped[bool]
+    recorded_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    payload: Mapped[str] = mapped_column(Text)  # text, not JSONB: the hash covers its exact bytes
+    previous_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+
+
+class IdeaBriefRow(Tenant, Base):
+    """The ranked brief of one session. See ``harness_api.ideas``. Rows are only added."""
+
+    __tablename__ = "idea_briefs"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    is_sample: Mapped[bool] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    made_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    payload: Mapped[str] = mapped_column(Text)
+
+
+class LeadMessageChoiceRow(Tenant, Base):
+    """Whether a person gets the evening's leads by e-mail. See ``harness_api.lead_messages``."""
+
+    __tablename__ = "lead_message_choices"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool]
+    when_empty: Mapped[bool]  # a message also on a day without a lead
+    last_day: Mapped[date | None] = mapped_column(Date)  # marked before that list was sent
+    last_sent: Mapped[bool] = mapped_column(server_default=false())  # the mail server took it
 
 
 class BarRow(Base):
@@ -1001,6 +1174,31 @@ def alembic_config(connection: Connection | None = None) -> Config:
     if connection is not None:
         config.attributes["connection"] = connection
     return config
+
+
+@asynccontextmanager
+async def listening(
+    engine: AsyncEngine | None, channel: str, heard: Callable[[], None]
+) -> AsyncIterator[None]:
+    """Call ``heard`` on each message of a PostgreSQL channel. Without PostgreSQL there is none.
+
+    It has a connection of its own and doesn't say when that breaks, so look now and then too.
+    """
+    if engine is None or engine.dialect.name != "postgresql":
+        yield
+        return
+
+    def called(*_: Any) -> None:
+        heard()
+
+    async with engine.connect() as connection:
+        driver: Any = (await connection.get_raw_connection()).driver_connection
+        await driver.add_listener(channel, called)
+        try:
+            yield
+        finally:
+            if not driver.is_closed():
+                await driver.remove_listener(channel, called)
 
 
 async def is_up(engine: AsyncEngine) -> bool:

@@ -4,8 +4,11 @@ import { errorMessage } from "@/api/client";
 import { useAccountIsSample, useOverview, useRegime } from "@/api/queries";
 import type { MarketOverview, MarketRegime } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
+import { STRIP, STRIP_NAME, STRIP_VALUE } from "@/components/stat-strip";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatPercent, formatQuantity } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 import { ChangePct } from "./change";
 
@@ -17,6 +20,14 @@ const STATE: Record<MarketRegime["state"], string> = {
   unknown: "Not known yet",
 };
 
+const STATE_BADGE: Record<MarketRegime["state"], "up" | "down" | "warning" | "secondary"> = {
+  bullish: "up",
+  bearish: "down",
+  sideways: "secondary",
+  volatile: "warning",
+  unknown: "secondary",
+};
+
 /** The whole market in one row: what it has been doing, its index, its breadth and its sectors. */
 export function MarketStrip() {
   const regime = useRegime();
@@ -26,7 +37,10 @@ export function MarketStrip() {
   return (
     <section
       aria-label="Market summary"
-      className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-5 gap-y-0.5 border-b bg-card px-3 py-0.5 text-xs lg:h-7 lg:flex-nowrap lg:overflow-hidden lg:py-0 lg:whitespace-nowrap"
+      className={cn(
+        "flex min-h-7 shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 py-0.5 lg:h-7 lg:flex-nowrap lg:overflow-hidden lg:py-0 lg:whitespace-nowrap",
+        STRIP,
+      )}
     >
       {regime.data ? (
         <Regime regime={regime.data} failed={regime.isRefetchError} />
@@ -55,7 +69,7 @@ function Regime({ regime, failed }: { regime: MarketRegime; failed: boolean }) {
   const { state, sessions, trend_pct, volatility_pct, usual_volatility_pct } = regime;
   const known = state !== "unknown";
   return (
-    <dl aria-label="Market regime" className="flex items-center gap-x-5">
+    <dl aria-label="Market regime" className="flex items-center gap-x-3">
       <Figure
         name="Market"
         note={
@@ -64,13 +78,10 @@ function Regime({ regime, failed }: { regime: MarketRegime; failed: boolean }) {
             : `Only ${formatQuantity(sessions)} sessions of history, too few to tell.`
         }
       >
-        {STATE[state]}
-        {!known && (
-          <span className="font-normal text-muted-foreground">
-            {" "}
-            ({formatQuantity(sessions)} sessions, too few)
-          </span>
-        )}
+        <Badge variant={STATE_BADGE[state]} className="h-5 px-1.5 text-2xs font-semibold">
+          {STATE[state]}
+          {!known && ` (${formatQuantity(sessions)} sessions, too few)`}
+        </Badge>
       </Figure>
       {known && (
         <>
@@ -100,7 +111,8 @@ function Overview({ overview, failed }: { overview: MarketOverview; failed: bool
   return (
     <dl
       aria-label="Market today"
-      className="flex flex-wrap items-center gap-x-5 max-lg:order-2 lg:flex-nowrap"
+      // Lines only where the strip is one row: on a wrapped row they would start a line.
+      className="flex flex-wrap items-center gap-x-3 max-lg:order-2 lg:flex-nowrap lg:border-l lg:border-border lg:pl-3"
     >
       <Figure
         name="Universe index"
@@ -113,7 +125,7 @@ function Overview({ overview, failed }: { overview: MarketOverview; failed: bool
         <ChangePct value={change} />
         {change === null && <span className="sr-only"> Needs two sessions of prices.</span>}
       </Figure>
-      <Figure name="Advances" className="text-up">
+      <Figure name="Advances" className="text-up" startsGroup>
         {formatQuantity(breadth.advances)}
       </Figure>
       <Figure name="Declines" className="text-down">
@@ -124,7 +136,7 @@ function Overview({ overview, failed }: { overview: MarketOverview; failed: bool
       </Figure>
       {best && worst && best !== worst && (
         <>
-          <Figure name={`Best: ${best.sector}`} wideOnly>
+          <Figure name={`Best: ${best.sector}`} wideOnly startsGroup>
             <ChangePct value={best.change_pct} />
           </Figure>
           <Figure name={`Worst: ${worst.sector}`} wideOnly>
@@ -148,19 +160,28 @@ function Figure({
   name,
   note,
   wideOnly = false,
+  startsGroup = false,
   className,
   children,
 }: {
   name: string;
   note?: string;
   wideOnly?: boolean;
+  startsGroup?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <div title={note} className={wideOnly ? "hidden gap-1.5 min-[1440px]:flex" : "flex gap-1.5"}>
-      <dt className="text-muted-foreground">{name}</dt>
-      <dd className={`font-semibold ${className ?? ""}`}>{children}</dd>
+    <div
+      title={note}
+      className={cn(
+        "items-baseline gap-1.5",
+        wideOnly ? "hidden min-[1440px]:flex" : "flex",
+        startsGroup && "lg:border-l lg:border-border lg:pl-3",
+      )}
+    >
+      <dt className={STRIP_NAME}>{name}</dt>
+      <dd className={cn(STRIP_VALUE, className)}>{children}</dd>
     </div>
   );
 }

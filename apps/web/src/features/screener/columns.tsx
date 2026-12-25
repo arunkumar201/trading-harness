@@ -22,6 +22,9 @@ export interface Column {
   cell: (item: ScreenerItem) => ReactNode;
 }
 
+/** Real prices come without a delivery share until someone loads it. */
+const Unknown = () => <span className="text-muted-foreground">No data</span>;
+
 const hasQuote = (quote: unknown): number => (quote ? 1 : 0);
 
 /** The live value once there is one, and the snapshot's until then. */
@@ -71,6 +74,15 @@ export const COLUMNS: readonly Column[] = [
     cell: ({ volume }) => formatCompact(volume),
   },
   {
+    key: "volume_ratio",
+    label: "Vol x",
+    title: "Volume against the average of the 20 sessions before",
+    width: "w-16",
+    rem: 4,
+    from: "hidden @xl:table-cell",
+    cell: ({ volume_ratio }) => (volume_ratio === null ? "–" : `${formatPrice(volume_ratio)}x`),
+  },
+  {
     key: "rsi_14",
     label: "RSI",
     title: "RSI over 14 days",
@@ -98,6 +110,16 @@ export const COLUMNS: readonly Column[] = [
     rem: 7.25,
     from: "hidden @2xl:table-cell",
     cell: ({ below_high }) => formatPercent(below_high, { signed: false }),
+  },
+  {
+    key: "delivery_pct",
+    label: "Delivery",
+    title: "Share of the traded shares that were delivered, in percent",
+    width: "w-20",
+    rem: 5,
+    from: "hidden @3xl:table-cell",
+    cell: ({ delivery_pct }) =>
+      delivery_pct === null ? <Unknown /> : formatPercent(delivery_pct, { signed: false }),
   },
   // These show for whoever chooses them.
   {

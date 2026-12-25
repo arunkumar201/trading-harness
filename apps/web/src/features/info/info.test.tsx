@@ -111,3 +111,35 @@ it("doesn't send a viewer to what their role can't do", async () => {
   expect(await screen.findByRole("note")).toHaveTextContent("You are signed in as a viewer.");
   expect(screen.queryByRole("button", { name: "Open the order ticket" })).toBeNull();
 });
+
+it("shows role-aware onboarding and shadcn Progress on /start", async () => {
+  show("/start", {
+    ...signedInAs("trader"),
+    getGuide: async () => ({
+      hidden: false,
+      workspace: [],
+      you: [
+        { key: "watchlist", done: true },
+        { key: "order", done: false },
+      ],
+    }),
+  });
+  expect(await screen.findByText("Personal activation")).toBeVisible();
+  const progress = screen.getByRole("progressbar", { name: "First steps done" });
+  expect(progress).toHaveAttribute("aria-valuenow", "50");
+  expect(progress).toHaveAttribute("aria-valuetext", "1 of 2 done");
+});
+
+it("shows an empty state on /start when there are no steps", async () => {
+  show("/start", {
+    ...signedInAs("viewer"),
+    getGuide: async () => ({ hidden: false, workspace: [], you: [] }),
+  });
+  expect(await screen.findByText("Nothing to set up")).toBeVisible();
+});
+
+it("keeps the menu of help and notice pages", async () => {
+  show("/help");
+  const menu = await screen.findByRole("navigation", { name: "Help and notices" });
+  expect(within(menu).getByRole("link", { name: "Status" })).toBeVisible();
+});

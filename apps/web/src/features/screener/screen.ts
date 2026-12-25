@@ -15,6 +15,8 @@ export const SORT_KEYS = [
   "last",
   "change_pct",
   "volume",
+  "volume_ratio",
+  "delivery_pct",
   "rsi_14",
   "vs_sma_50",
   "below_high",
@@ -27,7 +29,17 @@ export type SortKey = (typeof SORT_KEYS)[number];
 
 export type Sort = SortBy<SortKey>;
 
-export type PresetId = "gainers" | "losers" | "oversold" | "overbought" | "above_sma" | "near_high";
+export const PRESET_IDS = [
+  "gainers",
+  "losers",
+  "oversold",
+  "overbought",
+  "above_sma",
+  "near_high",
+  "high_volume",
+  "high_delivery",
+] as const;
+export type PresetId = (typeof PRESET_IDS)[number];
 
 interface Preset {
   id: PresetId;
@@ -39,6 +51,10 @@ interface Preset {
   matches: (item: ScreenerItem) => boolean;
 }
 
+/**
+ * The chat finds stocks with the same filters, in `harness/screener.py`. Change both, and the cases
+ * that both are tested with.
+ */
 export const PRESETS: readonly Preset[] = [
   {
     id: "gainers",
@@ -79,6 +95,18 @@ export const PRESETS: readonly Preset[] = [
     label: "Near 52w high",
     sort: { key: "below_high", descending: false },
     matches: (item) => item.below_high !== null && item.below_high <= 5,
+  },
+  {
+    id: "high_volume",
+    label: "Volume over 1.5x usual",
+    sort: { key: "volume_ratio", descending: true },
+    matches: (item) => item.volume_ratio !== null && item.volume_ratio > 1.5,
+  },
+  {
+    id: "high_delivery",
+    label: "Delivery over 60%",
+    sort: { key: "delivery_pct", descending: true },
+    matches: (item) => item.delivery_pct !== null && item.delivery_pct > 60,
   },
 ];
 

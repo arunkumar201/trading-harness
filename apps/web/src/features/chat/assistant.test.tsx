@@ -74,6 +74,25 @@ it("opens the chat that the address names, and puts the next one in the address"
   expect(screen.getByText("What do you want to know?")).toBeVisible();
 });
 
+it("collapses the list of chats, and remembers that", async () => {
+  const { user } = openPage([]);
+  await user.click(await screen.findByRole("button", { name: "Hide chats" }));
+  expect(screen.getByRole("button", { name: "Show chats" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(Object.values(localStorage)).toContain("hidden");
+  localStorage.clear();
+});
+
+it("names who answers beside the Send button", async () => {
+  openPage([]);
+  const box = await screen.findByRole("textbox", { name: "Message" });
+  expect(
+    await within(box.closest("form") as HTMLElement).findByText("No AI model"),
+  ).toBeInTheDocument();
+});
+
 it("says so when the address names a chat of someone else", async () => {
   openPage([], {
     getConversation: () => Promise.reject(new ApiError("not_found", "No.", 404)),
@@ -163,6 +182,20 @@ it("changes the watchlist only on a press", async () => {
   await user.click(confirm);
   expect(usePreferences.getState().watchlist).toEqual(["TCS", "INFY"]);
   expect(screen.getByText("Added to your watchlist.")).toBeVisible();
+});
+
+it("saves a suggested memory only on a press", async () => {
+  const fact = "I only trade large companies.";
+  const save = vi.fn(async () => ({ facts: [{ id: "one", fact }], most: 50 }));
+  const { user } = openPage([step("propose_memory", { proposal: { kind: "memory", fact } })], {
+    saveAssistantFact: save,
+  });
+  const card = await screen.findByRole("group", { name: "Remember this about you" });
+  expect(card).toHaveTextContent(fact);
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Remember" }));
+  await waitFor(() => expect(card).toHaveTextContent("Saved."));
+  expect(save).toHaveBeenCalledWith(fact);
 });
 
 it("offers nothing to confirm for a proposal that it can't read", () => {
@@ -280,4 +313,35 @@ it("follows Back to the chat before", async () => {
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   await waitFor(() => expect(useChatStore.getState().messages).toHaveLength(0));
+});
+
+it("draws the daily leads with what speaks against them", async () => {
+  openPage([
+    step("get_daily_leads", {
+      day: "2026-12-22",
+      synthetic: true,
+      recorded_at: null,
+      unlisted_day: null,
+      issues: [],
+      leads: [
+        {
+          instrument_id: "NSE:AAA",
+          symbol: "AAA",
+          name: "AAA Limited",
+          rank: 1,
+          rules: ["breakout"],
+          reasons: ["Closed over its 20-day high."],
+          against: ["It has risen for five days."],
+          close: "100.50",
+          invalid_below: "95",
+          sources: [],
+        },
+      ],
+    }),
+  ]);
+  const card = await screen.findByRole("region", { name: "Stock leads of 22 Dec 2026" });
+  expect(within(card).getByRole("list", { name: "Reasons" })).toHaveTextContent("20-day high");
+  expect(within(card).getByRole("list", { name: "What speaks against it" })).toHaveTextContent(
+    "five days",
+  );
 });

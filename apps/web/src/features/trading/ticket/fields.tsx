@@ -15,9 +15,11 @@ interface Choice<T extends string> {
 }
 
 const CHOSEN = {
-  up: "has-checked:bg-up has-checked:text-background",
-  down: "has-checked:bg-down has-checked:text-background",
-  plain: "has-checked:bg-primary has-checked:text-primary-foreground",
+  up: "has-checked:bg-up has-checked:text-white dark:has-checked:text-neutral-950",
+  down: "has-checked:bg-down has-checked:text-white dark:has-checked:text-neutral-950",
+  // Quiet, so the side stays the only strong colour of an order.
+  plain:
+    "rounded-md has-checked:bg-card has-checked:text-foreground has-checked:shadow-xs dark:has-checked:bg-foreground/15",
 } as const;
 
 /** One choice out of a few. Real radio inputs, so arrow keys and screen readers work by themselves. */
@@ -35,15 +37,24 @@ export function SegmentedControl<T extends string>({
   className?: string;
 }) {
   const name = useId();
+  // Sides are joined blocks of colour. The rest are tabs in a track.
+  const toned = options.some((option) => option.tone);
   return (
     <fieldset className={cn("min-w-0", className)}>
       <legend className="sr-only">{legend}</legend>
-      <div className="flex rounded-md border border-input">
+      <div
+        className={cn(
+          "flex",
+          toned ? "rounded-md border border-input" : "gap-0.5 rounded-lg bg-muted p-0.5",
+        )}
+      >
         {options.map((option) => (
           <label
             key={option.value}
             className={cn(
-              "relative flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center border-l border-input px-1 font-medium text-muted-foreground first:rounded-l-sm first:border-l-0 last:rounded-r-sm hover:text-foreground has-focus-visible:z-10 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed has-disabled:opacity-50 compact:h-7",
+              "relative flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center px-1 font-medium text-muted-foreground transition-[color,background-color,scale] duration-100 select-none hover:text-foreground active:scale-[0.97] has-checked:font-semibold has-focus-visible:z-10 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed has-disabled:opacity-50 has-disabled:active:scale-100 motion-reduce:active:scale-100 compact:h-7",
+              toned &&
+                "border-l border-input first:rounded-l-sm first:border-l-0 last:rounded-r-sm not-has-checked:not-has-disabled:hover:bg-muted",
               CHOSEN[option.tone ?? "plain"],
             )}
           >
@@ -92,23 +103,25 @@ export function NumberField({
   const id = useId();
   const errorId = `${id}-error`;
   return (
-    // The name stands beside its box, so that the whole form fits above the review button.
-    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 *:col-start-2">
-      <div className="col-start-1! flex flex-col">
-        <Label htmlFor={id}>{label}</Label>
-        <span className="text-2xs text-muted-foreground">{unit}</span>
-      </div>
-      <div className="flex">
+    <div className="flex flex-col gap-1.5">
+      {/* One row: the name stands inside its box, and the number is the biggest thing in it. */}
+      <div className="flex h-11 rounded-md border border-input bg-card focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/35 has-aria-invalid:border-destructive compact:h-9">
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="icon-sm"
-          className="rounded-r-none border-input shadow-none"
+          className="h-full w-10 shrink-0 rounded-r-none border-r border-input"
           aria-label={`Lower ${label.toLowerCase()}`}
           onClick={() => onStep(-1)}
         >
           <MinusIcon />
         </Button>
+        <div className="flex shrink-0 flex-col justify-center pl-2.5 leading-tight">
+          <Label htmlFor={id} className="text-xs">
+            {label}
+          </Label>
+          <span className="text-2xs text-muted-foreground">{unit}</span>
+        </div>
         <Input
           ref={inputRef}
           id={id}
@@ -117,7 +130,7 @@ export function NumberField({
           autoComplete="off"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
-          className="h-8 rounded-none border-x-0 text-right shadow-none focus-visible:z-10"
+          className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent pr-3 text-right text-lg font-semibold tabular-nums shadow-none focus-visible:ring-0 aria-invalid:ring-0 md:text-lg dark:bg-transparent compact:text-base"
           onChange={(event) => onChange(event.target.value)}
           onFocus={(event) => event.target.select()}
           onKeyDown={(event) => {
@@ -128,9 +141,9 @@ export function NumberField({
         />
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="icon-sm"
-          className="rounded-l-none border-input shadow-none"
+          className="h-full w-10 shrink-0 rounded-l-none border-l border-input"
           aria-label={`Raise ${label.toLowerCase()}`}
           onClick={() => onStep(1)}
         >

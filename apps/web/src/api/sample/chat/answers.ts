@@ -156,8 +156,22 @@ const forecastTool = (api: ChatBackend, symbol: string): ToolAnswer => ({
       const said = `${symbol} over ${forecast.horizon} sessions: ${formatPercent(forecast.probability * 100, { signed: false })} chance of a gain before costs. Model ${forecast.model_id}, on trial and not proven, made it on ${formatDateTime(forecast.made_at)}.`;
       return `${said} ${model ? recordText(model.track_record) : ""}`;
     });
+    // As the backend's tool: the model stands with each forecast.
+    const forecasts = found.forecasts.map((forecast) => {
+      const model = found.models.find(({ id }) => id === forecast.model_id);
+      return {
+        ...forecast,
+        model: forecast.model_id,
+        model_stage: model?.stage ?? "candidate",
+        track_record: model ? recordText(model.track_record) : "Its track record is missing.",
+      };
+    });
     return {
-      result: result(lines.join(" "), found, found.forecasts[0]?.as_of ?? null),
+      result: result(
+        lines.join(" "),
+        { symbol: found.symbol, forecasts, held_back: [], without: found.without, why_none: null },
+        found.forecasts[0]?.as_of ?? null,
+      ),
       text: `${lines.map((line) => `- ${line}`).join("\n")}\n\nThe chances are random numbers, so they say nothing about real stocks.`,
     };
   },
