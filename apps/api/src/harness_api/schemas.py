@@ -1786,6 +1786,16 @@ class LeadTotal(BaseModel):
     enough: bool
 
 
+class LeadEvenings(BaseModel):
+    """The trading days since the first saved list, and those whose evening saved none."""
+
+    saved: int
+    expected: int
+    """``saved`` and the missed ones. A day whose list can still be saved is not yet counted."""
+    missing: list[date]
+    """Newest first. A list is never made later, because it would know how the day went."""
+
+
 class LeadRecordView(BaseModel):
     synthetic: bool
     needed: int
@@ -1794,6 +1804,7 @@ class LeadRecordView(BaseModel):
     rows: list[LeadRecordRow]
     count: int
     """Leads in all, of which ``rows`` is one page."""
+    evenings: LeadEvenings
 
 
 class IdeaPoint(BaseModel):

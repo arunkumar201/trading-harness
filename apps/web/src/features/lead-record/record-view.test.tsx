@@ -61,6 +61,7 @@ const makeRecord = (extra: Partial<LeadRecord> = {}): LeadRecord => ({
   count: 2,
   totals: TOTALS,
   rows: ROWS,
+  evenings: { saved: 0, expected: 0, missing: [] },
   ...extra,
 });
 const show = (record: LeadRecord) =>
@@ -112,6 +113,21 @@ it("says when there are too few results to judge by", async () => {
   show(makeRecord({ totals: [makeTotal(5, { finished: 120, enough: true })] }));
   await screen.findByRole("region", { name: "After 5 sessions" });
   expect(screen.queryByText(/Too few/)).not.toBeInTheDocument();
+});
+
+it("counts the evenings that saved a list and names the missed ones", async () => {
+  show(
+    makeRecord({ evenings: { saved: 12, expected: 14, missing: ["2026-01-09", "2026-01-06"] } }),
+  );
+  expect(
+    await screen.findByText("12 of 14 evenings saved, missing: 9 Jan 2026, 6 Jan 2026."),
+  ).toBeVisible();
+});
+
+it("says so when no evening was missed, also before the first lead", async () => {
+  const evenings = { saved: 3, expected: 3, missing: [] };
+  show(makeRecord({ totals: [], rows: [], count: 0, evenings }));
+  expect(await screen.findByText("3 of 3 evenings saved.")).toBeVisible();
 });
 
 it("lists leads whose results are not worked out yet", async () => {

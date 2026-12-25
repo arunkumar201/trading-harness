@@ -4,8 +4,8 @@ nothing themselves."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable
-from datetime import date
+from collections.abc import Callable, Iterable
+from datetime import date, datetime
 
 from harness.market import MarketDataProvider
 from harness.tools import Health, Tool, ToolError, ToolInput, ToolResult
@@ -34,9 +34,12 @@ class LeadConnector:
     name = "leads"
     title = "Daily leads"
 
-    def __init__(self, store: LeadStore, provider: MarketDataProvider) -> None:
+    def __init__(
+        self, store: LeadStore, provider: MarketDataProvider, clock: Callable[[], datetime]
+    ) -> None:
         self._store = store
         self._provider = provider
+        self._clock = clock
 
     def tools(self) -> Iterable[Tool]:
         return (
@@ -88,7 +91,12 @@ class LeadConnector:
         days = await self._store.all(synthetic)
         try:
             found = await asyncio.to_thread(
-                lead_record.record, days, self._provider, limit=asked.limit, offset=0
+                lead_record.record,
+                days,
+                self._provider,
+                now=self._clock(),
+                limit=asked.limit,
+                offset=0,
             )
             newest = await asyncio.to_thread(self._provider.last_session) if days else None
         except ToolError as error:  # no prices are loaded

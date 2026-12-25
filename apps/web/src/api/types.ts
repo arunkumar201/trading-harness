@@ -1641,10 +1641,13 @@ export type LeadTotal = From<
   | "enough"
 >;
 
+/** Trading days since the first list. `missing` are those whose evening saved none. */
+export type LeadEvenings = From<"LeadEvenings", "saved" | "expected" | "missing">;
+
 export type LeadRecord = From<
   "LeadRecordView",
   "synthetic" | "needed" | "count",
-  { totals: LeadTotal[]; rows: LeadRecordRow[] }
+  { totals: LeadTotal[]; rows: LeadRecordRow[]; evenings: LeadEvenings }
 >;
 
 export type IdeaPoint = From<
