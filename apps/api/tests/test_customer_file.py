@@ -106,6 +106,33 @@ async def test_out_away_and_back(
         await customers.restore(file)
 
 
+async def test_a_file_from_the_version_before_the_company_settings(
+    engine: AsyncEngine, customers: CustomerFile, tmp_path: Path
+) -> None:
+    """That version runs next to the new one during an update, on the database of the new one."""
+    new, old = tmp_path / "new.zip", tmp_path / "old.zip"
+    await customers.export("bbb", new)
+    await close(engine, "bbb")
+    await customers.delete("bbb")
+    four = ("country", "home_market", "currency", "time_zone")
+
+    def make_older() -> None:
+        with zipfile.ZipFile(new) as source, zipfile.ZipFile(old, "w") as target:
+            for name in source.namelist():
+                content = source.read(name)
+                if name == "about.json":
+                    about = json.loads(content)
+                    for setting in four:
+                        del about["organisation"][setting]
+                    content = json.dumps(about).encode()
+                target.writestr(name, content)
+
+    await asyncio.to_thread(make_older)
+    assert await customers.restore(old) == "bbb"
+    settings = f"SELECT concat_ws(' ', {', '.join(four)}) FROM organisations WHERE slug = 'bbb'"
+    assert await run_for("bbb", engine, settings) == "IN NSE INR Asia/Kolkata"
+
+
 async def test_only_a_closed_one_goes_and_only_after_a_while(
     engine: AsyncEngine, customers: CustomerFile, tmp_path: Path
 ) -> None:

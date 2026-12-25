@@ -259,7 +259,9 @@ class CustomerFile:
                             created_at=datetime.fromisoformat(whose["created_at"]),
                             suspended_at=now,
                             closed_at=None,
-                            **{c: whose[c] for c in _SETTINGS},
+                            # The version before migration 0116 also works on a database that
+                            # has it, and its files don't have these. Then it is India.
+                            **{c: whose[c] for c in _SETTINGS if c in whose},
                         )
                     )
                     for table in customer_tables():
