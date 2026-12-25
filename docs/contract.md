@@ -357,9 +357,10 @@ With no Gemini key the chat runs in `commands` mode. Plain questions work there:
 (`harness_api/chat/understand.py`) pick the tools, and the answer is worded from their data (`chat/script.py`). What the
 rules can't place gets an answer that says so, naming no setting, since customers read it too. A message may hold up to 4 asks: each gets its tools and its answer in
 order, and what was left out is named. An order is still read from the whole message, never from a part of it. Text from outside is never repeated in such an
-answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
+answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote ZELQORA` (or `quote ZELQORA`),
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
+The sample companies are made up, so with sample prices a real one, such as RELIANCE, gets no price.
 With a key, the app reads the finished answer once more. When it gives a chance in percent that no tool result, question or
 earlier message holds, or leaves out the track record of a forecast, the app adds a sentence that says so.
 `propose_alert {symbol, condition, level}` and `propose_watchlist_change {action, symbols}` change nothing. Their data is
