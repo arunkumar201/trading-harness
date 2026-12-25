@@ -2,21 +2,24 @@ import type { ReactNode } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
-import { useBars, useDailySources, useEvents, useOverview, useServices } from "@/api/queries";
-import type { DailySource, DataMeta, Health } from "@/api/types";
+import { useBars, useEvents, useOverview, useServices } from "@/api/queries";
+import type { DataMeta, Health } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatDateTime, formatQuantity, withPlainDates } from "@/lib/format";
+import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { FEED_WORD, HEALTH_WORD } from "@/lib/status-words";
 import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
+
+import { CollectedPrices } from "./collected-prices";
 
 /**
  * Where the data on screen comes from, how old it is and what is wrong with it. Each part asks for
  * itself, so one source that fails doesn't hide the others.
  */
 export function DataStatusPanel() {
+  const isSample = useApi().kind === "sample";
   return (
     // Often nothing in here takes focus, so the scroll area must, or the keyboard can't scroll it.
     <div
@@ -31,8 +34,8 @@ export function DataStatusPanel() {
         <DailyPrices />
         <StockHistory />
         <News />
-        <CollectedPrices />
       </ul>
+      {!isSample && <CollectedPrices />}
       <Services />
     </div>
   );
@@ -110,80 +113,6 @@ function News() {
   );
 }
 
-const SOURCE_NAME: Record<DailySource["source"], string> = {
-  sample: "sample",
-  nse: "NSE",
-  bse: "BSE",
-};
-const GAP_WORD: Record<DailySource["gaps"][number]["status"], string> = {
-  waiting: "Not collected yet",
-  missing: "The exchange has no file",
-  failed: "It could not be read",
-};
-const GAPS_SHOWN = 5;
-
-/** What the worker saved from each source of `DAILY_PRICES`, and the days that it misses. */
-function CollectedPrices() {
-  const { data, error, isRefetchError, refetch } = useDailySources();
-  return (
-    <>
-      {(error || !data) && (
-        <Source title="Collected prices">
-          <Answer
-            loaded={data !== undefined}
-            error={error}
-            old={isRefetchError}
-            onRetry={() => void refetch()}
-          >
-            {null}
-          </Answer>
-        </Source>
-      )}
-      {data?.map((one) => (
-        <Source
-          key={one.source}
-          title={`Collected prices, ${SOURCE_NAME[one.source]}`}
-          state={collectedState(one)}
-          sample={one.synthetic}
-        >
-          <p>The worker saves these. The rest of the app uses the daily prices above.</p>
-          {one.last_complete_session && <p>{formatQuantity(one.rows)} stocks on the last day.</p>}
-          {one.rejected_rows > 0 && (
-            <p>
-              {one.rejected_rows === 1
-                ? "1 row was refused, because it can’t be right."
-                : `${formatQuantity(one.rejected_rows)} rows were refused, because they can’t be right.`}
-            </p>
-          )}
-          {one.problem && <p className="text-foreground">{withPlainDates(one.problem)}</p>}
-          {one.gap_count > 0 ? (
-            <>
-              <p className="text-foreground">
-                {one.gap_count === 1 ? "1 day has" : `${formatQuantity(one.gap_count)} days have`}{" "}
-                no prices.
-              </p>
-              <ul aria-label="Days without prices, newest first" className="list-disc pl-4">
-                {one.gaps.slice(0, GAPS_SHOWN).map(({ day, status, detail }) => (
-                  <li key={day}>
-                    {formatDate(day)}: {detail ?? GAP_WORD[status]}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            one.last_complete_session && !one.problem && <p>No day is missing.</p>
-          )}
-        </Source>
-      ))}
-    </>
-  );
-}
-
-const collectedState = ({ last_complete_session: last, late }: DailySource): string => {
-  if (last === null) return late ? "Late, none yet" : "None yet";
-  return `${late ? "Late, up" : "Up"} to ${formatDate(last)}`;
-};
-
 /** Every service of the backend in its own words. What a panel can't do is explained here. */
 function Services() {
   const { data, error, isRefetchError, refetch } = useServices();
@@ -232,10 +161,10 @@ function Services() {
               ))}
               <ServiceRow
                 title="Chat"
-                state={data.chat.mode === "commands" ? "Commands only" : "AI model"}
+                state={data.chat.mode === "commands" ? "No AI model" : "AI model"}
                 detail={
                   data.chat.mode === "commands"
-                    ? "No AI model is connected, so the chat answers commands and nothing else."
+                    ? "The chat answers simple questions and commands. Talking freely needs an AI model."
                     : `Answers come from ${data.chat.model ?? "an AI model"}.`
                 }
               />

@@ -7,7 +7,7 @@ const percent = (fraction: number | null, signed = true) =>
   formatPercent(toPercent(fraction), { signed });
 
 /** A fall is always shown below zero, whichever sign the backend uses. */
-const fall = (fraction: number | null) => (fraction === null ? null : -Math.abs(fraction));
+export const fall = (fraction: number | null) => (fraction === null ? null : -Math.abs(fraction));
 
 /** The main results in words, beside the benchmark. */
 export function metricItems({ metrics, spec }: BacktestReport, versus: Comparison) {

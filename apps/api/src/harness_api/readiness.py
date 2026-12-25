@@ -20,7 +20,7 @@ log = structlog.get_logger("harness_api.readiness")
 BooksState = Literal["ok", "pending", "differences", "unreadable", "unknown"]
 _FROM_BEST: tuple[BooksState, ...] = ("ok", "pending", "differences", "unreadable", "unknown")
 _KEEP_SECONDS = 10.0
-_KEEP_UNKNOWN_SECONDS = 1.0  # so that the app is ready soon after its database is back
+_KEEP_BAD_SECONDS = 1.0  # so that it doesn't outlast the trouble
 _WITHIN_SECONDS = 2.0  # a container is asked with a limit of 3
 _AT_ONCE = 5
 
@@ -49,9 +49,9 @@ class OtherAccounts:
     def _recent(self) -> BooksState | None:
         if self._found is None:
             return None
-        at, books = self._found
-        keep = _KEEP_UNKNOWN_SECONDS if books == "unknown" else _KEEP_SECONDS
-        return books if time.monotonic() - at <= keep else None
+        at, state = self._found
+        keep = _KEEP_SECONDS if state == "ok" else _KEEP_BAD_SECONDS
+        return state if time.monotonic() - at <= keep else None
 
     async def _look(self) -> BooksState:
         places = asyncio.Semaphore(_AT_ONCE)

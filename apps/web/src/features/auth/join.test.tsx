@@ -58,3 +58,36 @@ it("says why a link doesn’t work", async () => {
   });
   expect(await screen.findByText(/Ask for a new one/)).toBeVisible();
 });
+
+it.each([
+  ["invalid_request", "This password is easy to guess.", "Password"],
+  ["conflict", "The name mira is taken.", "Name"],
+])("says %s beside the field that it is about", async (code, words, label) => {
+  const { user } = open({
+    lookAtLink: async () => NEW_ADMIN,
+    acceptLink: async () => {
+      throw new ApiError(code, words, 422);
+    },
+  });
+  await user.type(await screen.findByLabelText("Name"), "mira");
+  await user.type(screen.getByLabelText("Password"), PASSWORD);
+  await user.type(screen.getByLabelText("Password again"), PASSWORD);
+  await user.click(screen.getByRole("button", { name: "Join" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(words);
+  expect(screen.getByLabelText(label)).toBeInvalid();
+});
+
+it("blames no field when there is no room", async () => {
+  const { user } = open({
+    lookAtLink: async () => NEW_ADMIN,
+    acceptLink: async () => {
+      throw new ApiError("plan_limit", "Beta Capital has no room.", 403);
+    },
+  });
+  await user.type(await screen.findByLabelText("Name"), "mira");
+  await user.type(screen.getByLabelText("Password"), PASSWORD);
+  await user.type(screen.getByLabelText("Password again"), PASSWORD);
+  await user.click(screen.getByRole("button", { name: "Join" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("no room");
+  expect(screen.getByLabelText("Name")).toBeValid();
+});

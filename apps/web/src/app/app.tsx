@@ -18,13 +18,14 @@ import { LoadingState } from "@/components/panel-states";
 import { clearChatForSignIn } from "@/features/chat";
 import { AccountScreen, isAccountPath } from "@/features/account";
 import { ChoosePassword, FirstAdmin, NotSetUp, RequireTwoStep } from "@/features/auth/gates";
-import { InfoScreen, isInfoPath, isPublicPath } from "@/features/info";
+import { InfoScreen, isPublicPath } from "@/features/info";
 import { CompanyReturn } from "@/features/auth/company-return";
 import { ForgotPassword } from "@/features/auth/forgot-password";
 import { Join } from "@/features/auth/join";
 import { SignIn } from "@/features/auth/sign-in";
 import { SessionGuard } from "@/features/session/session-guard";
 import { useSignedOut } from "@/features/session/use-sign-out";
+import { isSitePage, Site } from "@/features/site";
 import { handOver, personOf, useHolder } from "@/lib/belongings";
 import {
   companyReturn,
@@ -32,6 +33,7 @@ import {
   isForgot,
   isOnTheWayIn,
   isSignIn,
+  isWorkspacePath,
   JOIN_PATH,
   navigate,
   nextPlace,
@@ -137,11 +139,18 @@ function Screen() {
     if (slug) rememberOrganisation(slug);
   }, [person, slug]);
 
+  // Signed-out visitors on bare `/` (with no workspace query deep-link and no expired session)
+  // see the landing page. The other public pages have addresses of their own.
+  const isBareLanding =
+    gate === "sign-in" && path === "/" && location.search === "" && data?.next !== "code";
+  const isSite = isSitePage(path, Boolean(data?.required && !data.authenticated));
+
   // The address follows the screen, so that a reload and the back button do what they say.
   useEffect(() => {
     // The terms and the other notices can be read on the way in.
-    if (!isFetched || path === JOIN_PATH || isPublicPath(path)) return;
+    if (!isFetched || path === JOIN_PATH || isSite || isPublicPath(path)) return;
     if (companyReturn(path) !== null || (gate === "sign-in" && isForgot(path))) return;
+    if (isBareLanding && !wasIn.current) return;
     if (gate === "sign-in") {
       if (!isSignIn(path)) {
         navigate(signInAddress(wasIn.current ? "ended" : undefined), { replace: true });
@@ -152,7 +161,7 @@ function Screen() {
       navigate(nextPlace(), { replace: true });
     }
     wasIn.current = gate !== "sign-in" && Boolean(data?.authenticated);
-  }, [gate, path, isFetched, data]);
+  }, [gate, path, isFetched, data, isBareLanding, isSite]);
 
   const setSession = (session: Session) => queries.setQueryData(keys.session, session);
   const enter = async () => {
@@ -166,6 +175,7 @@ function Screen() {
   };
 
   if (!isFetched || holder !== person) return <LoadingState label="Opening the workspace" />;
+  if (isSite || isBareLanding) return <Site path={path} />;
   if (gate !== null && isPublicPath(path)) return <InfoScreen path={path} />;
   // Also for somebody who is signed in: the link is for whoever opened it.
   if (path === JOIN_PATH) {
@@ -252,10 +262,11 @@ function Screen() {
     <>
       {isAccountPath(path) ? (
         <AccountScreen path={path} />
-      ) : isInfoPath(path) ? (
-        <InfoScreen path={path} />
-      ) : (
+      ) : isWorkspacePath(path) ? (
         <Workspace onSignedOut={signedOut} />
+      ) : (
+        // Also for an address that is no page: it says so and has a way back.
+        <InfoScreen path={path} />
       )}
       <SessionGuard />
     </>

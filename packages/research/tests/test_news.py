@@ -9,7 +9,7 @@ import pytest
 from harness.market import Instrument, SyntheticProvider
 from harness.tools import ToolError, ToolResult
 from harness_research.guard import looks_like_instructions
-from harness_research.news import NewsItem, SampleNews, ToolNews, closest_first, match_news
+from harness_research.news import NewsItem, NoNews, SampleNews, ToolNews, closest_first, match_news
 from hostile_news import ORDERS, NewsWithOrders
 
 DEMO = SyntheticProvider().instruments()
@@ -388,3 +388,9 @@ def test_another_sectors_economic_news_is_not_market_news() -> None:
     assert match_news([steel], [stock("INFY")]) == []
     rates = steel.model_copy(update={"title": "RBI keeps the repo rate unchanged"})
     assert [m.level for m in match_news([rates], [stock("INFY")])] == ["market"]
+
+
+async def test_no_news_is_said_and_never_made_up() -> None:
+    feed = await NoNews().latest()
+    assert feed.items == [] and feed.synthetic is False
+    assert feed.note is not None and "not loaded" in feed.note

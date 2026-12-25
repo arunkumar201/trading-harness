@@ -16,15 +16,17 @@ from harness_api.chat.gate import OrderRequest
 from harness_api.chat.glossary import meaning
 from harness_api.chat.plain import READING, check, day, moment, percent, rupees, spell, tidy
 from harness_api.chat.turn import Call, Turn
-from harness_api.chat.understand import Request, read_request
+from harness_api.chat.understand import Request, read_requests
 
 NO_MODEL = (
     "No AI model is connected, so I answer with fixed rules over this app's own data. "
-    "Whoever runs this server can connect one for free conversation."
+    "Whoever runs this server can connect one and turn on AI chat for free conversation."
 )
 CAN_ASK = """Things you can ask in plain words:
 
-- **Market**: "How is the market today?", "Which stocks look strongest?"
+- **Market**: "How is the market today?", "Which stocks look strongest?", "Suggest 5 stocks"
+- **Daily leads**: "What are today's leads and why?", "How did past leads do?"
+- **Forecasts**: "Which stocks does the model expect to rise?"
 - **One sector**: "Show me bank stocks"
 - **One stock**: "What speaks for and against SYMBOL?", "Is there a forecast for SYMBOL?"
 - **Compare**: "Compare SYMBOL and OTHER"
@@ -32,27 +34,43 @@ CAN_ASK = """Things you can ask in plain words:
 - **A term**: "What is RSI?"
 - **Work for you**: "Research SYMBOL", "Backtest momentum and mean reversion"
 - **Changes you confirm on a card**: "Buy 10 SYMBOL", "Alert me when SYMBOL goes above 120", \
-"Add SYMBOL to my watchlist"
+"Add SYMBOL to my watchlist", "Remember that I only trade large companies"
 
 Type `/` to see short commands."""
+_STAGES = {
+    "active": "The model is in use.",
+    "shadow": "The model is on trial and not proven, so don't rely on it.",
+    "candidate": "The model is not in use, so don't rely on it.",
+    "retired": "The model is retired, so don't rely on it.",
+}
 NOT_ADVICE = "This describes past prices. It is not a forecast or advice."
 
 # These answers hold no price, so an age or a mark of sample data would be about nothing.
 _NO_FIGURES = frozenset(
-    ("research", "research_runs", "alert", "alerts", "watchlist", "cancel", "services")
+    ("research", "research_runs", "alert", "alerts", "watchlist", "memory", "cancel", "services")
 )
 
 Results = dict[str, list[ToolResult]]
 
 
 async def answer(turn: Turn, earlier: Sequence[str]) -> None:
-    request = read_request(turn.message, turn.gate.names, turn.gate, earlier)
-    if request.topic == "order":
-        await _draft_orders(turn, list(turn.gate.orders))
-        return
+    """One paragraph or more for each thing asked, then once how old the figures are."""
+    figures: list[ToolResult] = []
+    for request in read_requests(turn.message, turn.gate.names, turn.gate, earlier):
+        if request.topic == "order":
+            said, found = await _draft_orders(turn, list(turn.gate.orders))
+        else:
+            said, found = await _answer_one(turn, request)
+        if request.topic not in _NO_FIGURES:
+            figures += found
+        turn.say(("\n\n" if turn.text else "") + _with_stocks(said, turn))
+    if ends := footer(figures):
+        turn.say(f"\n\n{ends}")
+
+
+async def _answer_one(turn: Turn, request: Request) -> tuple[str, list[ToolResult]]:
     if (words := _WORDS_ONLY.get(request.topic)) is not None:
-        turn.say(_with_stocks(words(request), turn))
-        return
+        return words(request), []
     outcomes = await turn.run_all(
         [Call(uuid.uuid4().hex, name, arguments) for name, arguments in request.calls]
     )
@@ -64,14 +82,11 @@ async def answer(turn: Turn, earlier: Sequence[str]) -> None:
         elif str(outcome) not in problems:
             problems.append(str(outcome))
     if not results:
-        turn.say("\n\n".join(problems))
-        return
+        return "\n\n".join(problems), []
     said = _TOPICS.get(request.topic, _summaries)(request, results)
-    found = [result for of_one in results.values() for result in of_one]
     parts = [said, *(f"One step didn't work: {problem}" for problem in problems)]
-    if request.topic not in _NO_FIGURES:
-        parts.append(footer(found))
-    turn.say(_with_stocks("\n\n".join(part for part in parts if part), turn))
+    found = [result for of_one in results.values() for result in of_one]
+    return "\n\n".join(part for part in parts if part), found
 
 
 def _with_stocks(text: str, turn: Turn) -> str:
@@ -93,7 +108,7 @@ def _made_up(results: Sequence[ToolResult]) -> bool:
     return any(result.synthetic for result in results)
 
 
-async def _draft_orders(turn: Turn, orders: list[OrderRequest]) -> None:
+async def _draft_orders(turn: Turn, orders: list[OrderRequest]) -> tuple[str, list[ToolResult]]:
     calls = []
     for order in orders[:5]:
         if order.words & {"stop", "sl", "trigger"} or len(order.prices) > 1:
@@ -107,15 +122,17 @@ async def _draft_orders(turn: Turn, orders: list[OrderRequest]) -> None:
             arguments |= {"order_type": "LIMIT", "price": order.prices[0]}
         calls.append(Call(uuid.uuid4().hex, "draft_paper_order", arguments))
     if not calls:
-        turn.say("Use the Trade panel for a stop-loss order. I can draft market and limit orders.")
-        return
+        return (
+            "Use the Trade panel for a stop-loss order. I can draft market and limit orders.",
+            [],
+        )
     outcomes = await turn.run_all(calls)
     drafted = [outcome for outcome in outcomes if isinstance(outcome, ToolResult)]
     parts = [draft_words(result) for result in drafted]
     parts += [str(outcome) for outcome in outcomes if not isinstance(outcome, ToolResult)]
     if len(calls) < len(orders):
         parts.append("I left out the rest. Use the Trade panel for those.")
-    turn.say("\n\n".join([*parts, footer(drafted)]).strip())
+    return "\n\n".join(parts), drafted
 
 
 def draft_words(result: ToolResult) -> str:
@@ -126,7 +143,7 @@ def draft_words(result: ToolResult) -> str:
         f"I drafted a paper order to {ticket['side'].lower()} {ticket['quantity']} "
         f"{ticket['symbol']}{price}, about {rupees(draft['estimated_value'])} plus "
         f"{rupees(draft['estimated_charges'])} in charges. It is not placed unless you "
-        "confirm it on the card. A confirmed order waits for the next session's close."
+        "confirm it on the card. A confirmed order waits for the next price that can fill it."
     )
 
 
@@ -184,6 +201,8 @@ def _stock(request: Request, results: Results) -> str:
     if forecast := results.get("get_stock_forecast"):
         if forecast[0].data["forecasts"]:
             parts.append(_forecast_words(forecast[0]))
+        elif forecast[0].data["held_back"]:
+            unknown.append(f"What it may do next: {forecast[0].data['why_none']}")
         else:
             unknown.append("What it may do next: no model has saved a forecast for it.")
     if news := results.get("get_stock_news"):
@@ -239,6 +258,8 @@ def _forecast(request: Request, results: Results) -> str:
         parts.append(
             _forecast_words(found[0])
             if found[0].data["forecasts"]
+            else tidy(found[0].summary)
+            if found[0].data["held_back"]
             else f"No forecast is saved for {symbol}. {found[0].data.get('why_none') or ''} "
             "This app shows a chance only when a model gave one, so I won't guess."
         )
@@ -253,21 +274,64 @@ def _forecast(request: Request, results: Results) -> str:
 
 def _forecast_words(result: ToolResult) -> str:
     """Each chance with the state and the record of its model, and without the model's id."""
-    symbol = result.data["symbol"]
+    symbol, forecasts = result.data["symbol"], result.data["forecasts"]
+    # Each horizon has a model of its own. What is the same for all of them is said once, below.
+    judged = [f"{_STAGES[one['model_stage']]} {one['track_record']}" for one in forecasts]
+    same = len(set(judged)) == 1
     lines = [
-        f"- **Next {found['horizon']} sessions**: {found['probability']:.0%} chance of a gain, and "
-        f"{percent(found['net_expected_return'] * 100)} expected after costs."
-        for found in result.data["forecasts"]
+        f"- **{_ahead(one['horizon'])}**: {one['probability']:.0%} chance of a gain, and "
+        f"{percent(one['net_expected_return'] * 100)} expected after costs."
+        + ("" if same else f" {said}")
+        for one, said in zip(forecasts, judged, strict=True)
     ]
-    newest = result.data["forecasts"][0]
-    stage = {
-        "active": "The model is in use.",
-        "shadow": "The model is on trial and not proven, so don't rely on it.",
-        "candidate": "The model is not in use, so don't rely on it.",
-        "retired": "The model is retired, so don't rely on it.",
-    }[newest["model_stage"]]
-    head = f"What the forecast model says about {symbol}, from prices up to {day(newest['as_of'])}:"
-    return "\n".join([head, "", *lines, "", f"{stage} {newest['track_record']}"])
+    until = day(forecasts[0]["as_of"])
+    head = f"What the forecast models say about {symbol}, from prices up to {until}:"
+    if len(forecasts) == 1:
+        head = f"What the forecast model says about {symbol}, from prices up to {until}:"
+    last = []
+    if same:
+        several = "This holds for each of these models. " if len(forecasts) > 1 else ""
+        last = ["", several + judged[0]]
+    return "\n".join([head, "", *lines, *last])
+
+
+def _ahead(sessions: int) -> str:
+    return "Next session" if sessions == 1 else f"Next {sessions} sessions"
+
+
+def _rankings(request: Request, results: Results) -> str:
+    found = results["get_forecast_rankings"][0].data
+    model, ahead = found["model"], _ahead(found["horizon"]).lower()
+    if model is None:
+        return f"No forecast is saved for the {ahead}. {found['why_none']}"
+    if found["held_back"]:
+        return (
+            f"I rank no stock for the {ahead}, because the model has not been approved for use. "
+            "The AI view can show its ranking anyway, under Rankings."
+        )
+    picked = found["bullish"] + found["bearish"]
+    if not picked:
+        head = (
+            f"No stock passed the model's limits for the {ahead}, of {found['considered']} "
+            "checked. That is a normal answer: I name none rather than a weak one."
+        )
+        return f"{head} {_STAGES[model['stage']]}"
+
+    def line(title: str, stocks: list[dict[str, Any]]) -> str:
+        names = [
+            f"**{one['forecast']['symbol']}** ({one['forecast']['probability']:.0%} chance of a "
+            "gain)"
+            for one in stocks
+        ]
+        return f"- {title}: {', '.join(names) or 'none passed the limits'}"
+
+    record = found["forecasts"][0]["track_record"]
+    lines = [
+        line("Expected to rise", found["bullish"]),
+        line("Expected to fall", found["bearish"]),
+    ]
+    head = f"The {ahead}, of {found['considered']} stocks checked:"
+    return "\n".join([head, "", *lines, "", f"{_STAGES[model['stage']]} {record}"])
 
 
 def _stock_news(request: Request, results: Results) -> str:
@@ -325,10 +389,48 @@ def _scan(request: Request, results: Results) -> str:
             "No stock is being followed live now, so I can rank nothing. Ask about one stock, "
             "or open the Screener."
         )
-    weak = request.calls[0][1]["order"] == "lowest"
-    top = ", ".join(f"{r['instrument'].removeprefix('NSE:')} ({r['score']})" for r in rows[:3])
+    asked = next(arguments for name, arguments in request.calls if name == "scan_live_analysis")
+    weak = asked["order"] == "lowest"
+    shown = len(rows) if request.topic == "ideas" else 3
+    top = ", ".join(f"{r['instrument'].removeprefix('NSE:')} ({r['score']})" for r in rows[:shown])
     kind = "weakest" if weak else "strongest"
     return f"The {kind} technical scores now: **{top}**. The card has the rest. {NOT_ADVICE}"
+
+
+def _ideas(request: Request, results: Results) -> str:
+    """What the model ranks and what the past prices say, because either may have nothing."""
+    parts = [
+        words(request, {name: results[name]})
+        for name, words in (("get_forecast_rankings", _rankings), ("scan_live_analysis", _scan))
+        if name in results
+    ]
+    return "\n\n".join(["I don't pick stocks for you. This is what the data shows.", *parts])
+
+
+def _leads(request: Request, results: Results) -> str:
+    result = results["get_daily_leads"][0]
+    leads = result.data["leads"]
+    if not leads:
+        return tidy(result.summary)
+    listed = {lead["symbol"] for lead in leads}
+    asked = [symbol.removeprefix("NSE:") for symbol in request.stocks]
+    parts = [f"{symbol} is not on this list." for symbol in asked if symbol not in listed]
+    count = len(leads)
+    parts.insert(0, f"The list of {day(result.data['day'])} has {_count(count, 'lead')}.")
+    if older := result.data["unlisted_day"]:
+        parts[0] += f" It is an older one: none is saved for {day(older)} yet."
+    lines = [
+        f"- **{lead['symbol']}**, close {rupees(lead['close'])}. For: "
+        f"{' '.join(map(spell, lead['reasons'][:2]))} Against: {spell(lead['against'][0])} "
+        f"Wrong if it falls under {rupees(lead['invalid_below'])}."
+        for lead in leads
+        if not asked or lead["symbol"] in asked
+    ]
+    if lines:
+        parts.append("\n".join(lines))
+    return "\n\n".join(
+        [*parts, "Fixed rules picked them. A lead is a stock worth a look, not an order or advice."]
+    )
 
 
 def _sector(request: Request, results: Results) -> str:
@@ -396,14 +498,23 @@ def _backtest(request: Request, results: Results) -> str:
     runs = results["run_backtest"]
     lines = [f"- {tidy(run.summary)}" for run in runs]
     spec = runs[0].data["spec"]
-    setup = (
-        "The Backtests panel runs the full test: it sends each order through the risk limits of "
-        "the paper account, which refuse orders and can stop trading, so **its return differs "
-        f"from this one**. Settings: the top {spec['top_n']} stocks by the last "
-        f"{spec['lookback']} sessions, "
-        f"changed every {spec['rebalance_days']} sessions, after Indian charges. Past results say "
-        "nothing sure about the future."
-    )
+    if len(request.stocks) == 1:
+        setup = (
+            "These rules choose between stocks. With one stock there is nothing to choose between, "
+            f"so this shows what holding {request.stocks[0]} returned after charges, and it is no "
+            "test of the rule. Name more stocks, or none for all of them."
+        )
+    else:
+        among = f" of {', '.join(request.stocks)}" if request.stocks else " of all stocks here"
+        best = "stock" if spec["top_n"] == 1 else str(spec["top_n"])
+        setup = (
+            "The Backtests panel runs the full test: it sends each order through the risk limits "
+            "of the paper account, which refuse orders and can stop trading, so **its return "
+            f"differs from this one**. Settings: the top {best}{among} by the last "
+            f"{spec['lookback']} sessions, changed every {spec['rebalance_days']} sessions, after "
+            "Indian charges."
+        )
+    setup += " Past results say nothing sure about the future."
     return "\n\n".join(["\n".join(lines) if len(lines) > 1 else lines[0][2:], setup])
 
 
@@ -411,9 +522,10 @@ def _research(request: Request, results: Results) -> str:
     started = [str(arguments["symbol"]) for _, arguments in request.calls][
         : len(results["start_research"])
     ]
+    rest = f" I start three at a time, so I left out {request.text}." if request.text else ""
     return (
         f"Research on {' and '.join(started)} has started. The card shows its progress, and the "
-        "report when it is done. You can go on asking in the meantime."
+        f"report when it is done. You can go on asking in the meantime.{rest}"
     )
 
 
@@ -431,7 +543,12 @@ def _alerts(request: Request, results: Results) -> str:
 def _proposal(request: Request, results: Results) -> str:
     kind = next(iter(results.values()))[0].data["proposal"]["kind"]
     if kind == "alert":
-        return "Nothing is set until you press Set alert on the card."
+        return "Nothing is set yet. The card shows the alert, and only your press there sets it."
+    if kind == "memory":
+        return (
+            "Nothing is saved until you press the button on the card. Only an AI model uses saved "
+            "facts, and none is connected now, so my fixed rules answer as before."
+        )
     return "Nothing is changed until you press the button on the card."
 
 
@@ -461,13 +578,22 @@ def _unclear_alert(request: Request) -> str:
     )
 
 
+def _unclear_research(request: Request) -> str:
+    symbol = request.stocks[0] if request.stocks else "SYMBOL"
+    return (
+        "I started no research, because it needs a plain request that names the stock. For that, "
+        f'write "research {symbol}".'
+    )
+
+
+def _short(text: str) -> str:
+    text = " ".join(text.split()).rstrip(" .")
+    return text if len(text) <= 200 else f"{text[:200]}…"
+
+
 _WORDS_ONLY: dict[str, Callable[[Request], str]] = {
     "meaning": lambda request: meaning(request.text) or "",
     "thanks": lambda _: "You're welcome. Ask about a stock, the market or your account any time.",
-    "forecasts": lambda _: (
-        'I look up one stock at a time, for example "Is there a forecast for SYMBOL?". The AI view '
-        "ranks all stocks under Rankings, and shows how often the model was right before."
-    ),
     "stop": lambda _: (
         "I can't stop or start trading from the chat. Press **Stop trading** at the top of the "
         "window: it takes one press and refuses every new order until someone allows them again."
@@ -488,6 +614,14 @@ _WORDS_ONLY: dict[str, Callable[[Request], str]] = {
         f"I have no prices for {request.stocks[0]}, so I can't say anything about it. "
         "Search for a stock with Ctrl K to see which ones are here."
     ),
+    "not_understood": lambda request: (
+        f'I could not place this part, so I left it out: "{_short(request.text)}".'
+    ),
+    "too_many": lambda request: (
+        f'That is a lot for one message, so I left this out: "{_short(request.text)}". Ask for it '
+        "in the next one."
+    ),
+    "research_unclear": _unclear_research,
     "order_unclear": _unclear_order,
     "alert_unclear": _unclear_alert,
     "watchlist_unclear": lambda _: (
@@ -501,18 +635,29 @@ _TOPICS: dict[str, Callable[[Request, Results], str]] = {
     "compare": _compare,
     "price": _price,
     "forecast": _forecast,
+    "rankings": _rankings,
     "stock_news": _stock_news,
     "news": _news,
     "market": _market,
     "scan": _scan,
+    "ideas": _ideas,
+    "leads": _leads,
     "sector": _sector,
     "portfolio": _portfolio,
     "cancel": _cancel,
     "backtest": _backtest,
     "research": _research,
+    "research_plan": lambda request, results: (
+        f"Here is the plan for {request.stocks[0]}. Nothing has started: tick the researchers "
+        "on the card and press Start."
+    ),
     "research_runs": _research_runs,
+    "schedule": lambda request, results: (
+        "Nothing is saved yet. The card shows the schedule, and only your press there saves it."
+    ),
     "alert": _proposal,
     "watchlist": _proposal,
+    "memory": _proposal,
     "alerts": _alerts,
     "services": _services,
 }

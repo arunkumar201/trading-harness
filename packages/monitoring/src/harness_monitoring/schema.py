@@ -166,4 +166,14 @@ _V3: tuple[str, ...] = (
     *_append_only("model_states"),
 )
 
-MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3)
+_V4: tuple[str, ...] = (
+    # News and filings that the alerts already had. An empty id says when a source was first read.
+    """CREATE TABLE seen_events (
+        source TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        seen_us INTEGER NOT NULL,
+        PRIMARY KEY (source, event_id)
+    ) STRICT, WITHOUT ROWID""",
+)
+
+MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3, _V4)

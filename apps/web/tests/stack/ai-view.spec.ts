@@ -25,6 +25,7 @@ async function withForecast(page: Page) {
     approved: true,
     trained_until: "2026-06-30",
     synthetic: true,
+    test: { sessions: 312, net_per_period: -0.0021, low: -0.006, high: 0.0012, failed_checks: 9 },
     track_record: {
       finished: 168,
       right: 69,
@@ -68,6 +69,9 @@ async function withForecast(page: Page) {
     expected_return: 0.02,
     round_trip_cost: 0.002,
     net_expected_return: 0.018,
+    reasons: [{ measure: "The price change over 20 sessions", effect: "raised" }],
+    breaks_at: 95.5,
+    watched: true,
     left_out: null,
     result: "waiting",
     actual_return: null,
@@ -112,7 +116,9 @@ test("AI view: reads the prices with no key and no forecast", async ({ page }) =
   await expect(reading(page)).toContainText(/Score \d+ \/ 100/);
   await expect(reading(page)).toContainText("Closed. Close of 18 Dec 2026");
   await expect(reading(page).getByRole("list", { name: "Reasons" })).toBeVisible();
-  await expect(reading(page).getByRole("list", { name: "Checklist" })).toContainText("Trend is up");
+  await expect(reading(page).getByRole("list", { name: "Checklist" })).toContainText(
+    "Trend is clearly up",
+  );
   await expect(view(page)).toContainText("Sample data");
   await expect(view(page).getByRole("list", { name: "Newest announcements" })).toContainText(
     "Board to consider an interim dividend",
@@ -128,6 +134,8 @@ test("AI view: says when the model and the prices disagree, always with the trac
   const forecast = view(page).getByRole("region", { name: "Forecast for ZELQORA" });
   await expect(forecast).toContainText("Chance of a gain in 5 sessions: 57%");
   await expect(forecast).toContainText("Right 41% of 168. A gain followed 52% of the time anyway.");
+  await expect(forecast).toContainText("Raised it The price change over 20 sessions");
+  await expect(forecast).toContainText("A price of ₹95.50 or lower");
   await expect(view(page)).toContainText("The model and the technical reading disagree.");
 });
 
@@ -186,8 +194,9 @@ test("AI view: researches the stock and shows what speaks for and against it", a
   await part.getByRole("button", { name: "Start research" }).click();
   const against = part.getByRole("list", { name: "Claims against" });
   await expect(against).toContainText("ZELQORA changed", { timeout: 20_000 });
-  await against.getByText("1 source").first().click();
-  await expect(against).toContainText("Daily prices of ZELQORA");
+  const change = against.getByRole("listitem").filter({ hasText: "ZELQORA changed" }).first();
+  await change.getByText("1 source").click();
+  await expect(change).toContainText("Daily prices of ZELQORA");
   await checkAccessibility(page);
   await part.getByRole("button", { name: "Open the report" }).click();
   await expect(page.getByRole("region", { name: "Report" })).toContainText("ZELQORA");

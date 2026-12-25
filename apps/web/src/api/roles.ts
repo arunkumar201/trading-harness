@@ -16,4 +16,7 @@ export function useRefusal(needed: Role, what: string): string | null {
 /** Unlike `useRefusal` this needs a known role: the admin screen has nothing to show without one. */
 export const useIsAdmin = (): boolean => useSession().data?.role === "admin";
 
+/** Runs the server. What is the same for every customer, such as the integrations, is theirs alone. */
+export const useIsOperator = (): boolean => useSession().data?.operator === true;
+
 const withArticle = (role: Role): string => (role === "admin" ? "an admin" : `a ${role}`);

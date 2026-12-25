@@ -1,4 +1,4 @@
-import { CheckIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, PanelRightOpenIcon, PlusIcon } from "lucide-react";
 import { memo, type KeyboardEvent } from "react";
 
 import { PriceMarks } from "@/components/live-price";
@@ -6,14 +6,18 @@ import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { labelOf, tickerOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
+import { openDrawer } from "@/workspace/drawer-store";
 
-import { columnClass, COLUMNS } from "./columns";
+import { columnClass, type Column } from "./columns";
 import type { ScreenerItem, SortKey } from "./screen";
 
 interface Props {
   item: ScreenerItem;
   /** Place in the whole result, from 0. */
   index: number;
+  columns: readonly Column[];
+  /** Someone chose these columns, so all of them show. */
+  isChosen: boolean;
   sortedBy: SortKey;
   showExchange: boolean;
   selected: boolean;
@@ -28,6 +32,8 @@ interface Props {
 export const ScreenerTableRow = memo(function ScreenerTableRow({
   item,
   index,
+  columns,
+  isChosen,
   sortedBy,
   showExchange,
   selected,
@@ -44,7 +50,7 @@ export const ScreenerTableRow = memo(function ScreenerTableRow({
     <tr
       // The header is row 1.
       aria-rowindex={index + 2}
-      className={cn("relative z-0", selected && "bg-accent")}
+      className={cn("group relative z-0", selected && "bg-accent")}
     >
       <td className="px-2!">
         {selected && (
@@ -68,27 +74,40 @@ export const ScreenerTableRow = memo(function ScreenerTableRow({
           <PriceMarks symbol={symbol} />
         </span>
       </td>
-      {COLUMNS.map((column) => (
-        <td key={column.key} className={cn(columnClass(column, sortedBy), "px-2!")}>
+      {columns.map((column) => (
+        <td key={column.key} className={cn(columnClass(column, sortedBy, isChosen), "px-2!")}>
           {column.cell(item)}
         </td>
       ))}
       <td className="p-0! text-center">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          tabIndex={tabIndex}
-          aria-label={
-            watched
-              ? `Remove ${labelOf(symbol)} from watchlist`
-              : `Add ${labelOf(symbol)} to watchlist`
-          }
-          title={watched ? "Remove from watchlist" : "Add to watchlist"}
-          onClick={() => onToggleWatch(symbol)}
-          className={cn("relative z-10", watched ? "text-primary" : "text-muted-foreground")}
-        >
-          {watched ? <CheckIcon /> : <PlusIcon />}
-        </Button>
+        <span className="inline-flex items-center gap-0.5">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            tabIndex={tabIndex}
+            aria-label={
+              watched
+                ? `Remove ${labelOf(symbol)} from watchlist`
+                : `Add ${labelOf(symbol)} to watchlist`
+            }
+            title={watched ? "Remove from watchlist" : "Add to watchlist"}
+            onClick={() => onToggleWatch(symbol)}
+            className={cn("relative z-10", watched ? "text-primary" : "text-muted-foreground")}
+          >
+            {watched ? <CheckIcon /> : <PlusIcon />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            tabIndex={tabIndex}
+            aria-label={`Inspect ${labelOf(symbol)}`}
+            title="Inspect details"
+            onClick={() => openDrawer("symbol", symbol)}
+            className="relative z-10 text-muted-foreground opacity-65 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          >
+            <PanelRightOpenIcon />
+          </Button>
+        </span>
       </td>
     </tr>
   );

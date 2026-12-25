@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from decimal import Decimal
 from typing import Any
 
 import structlog
@@ -16,7 +17,9 @@ from harness_api.core.commands import (
     Command,
     ConfirmDraft,
     CoreClient,
+    ModifyOrder,
     PlaceOrder,
+    ResetAccount,
     SetLimits,
     SetTradingState,
 )
@@ -29,13 +32,10 @@ log = structlog.get_logger("harness_api.core")
 _READS = frozenset({"account.refresh", "account.recover"})
 
 
-class CorePaperService(PaperService):
-    """Reads don't need ``core``. They show the saved account at today's prices and save nothing,
-    so an order can show as filled a moment before ``core`` books it."""
-
-    def __init__(self, *args: Any, core: CoreClient, **options: Any) -> None:
-        super().__init__(*args, **options)
-        self._core = core
+class ReadPaperService(PaperService):
+    """For a process that must not write the account, such as the worker. It shows the saved account
+    at today's prices and saves nothing, so an order can show as filled a moment before it is
+    booked."""
 
     async def _apply[R](
         self,
@@ -58,6 +58,14 @@ class CorePaperService(PaperService):
     ) -> tuple[list[OrderView], str | None]:
         return await self._saved_orders(limit, before)
 
+
+class CorePaperService(ReadPaperService):
+    """Reads don't need ``core``. Every change is sent to it."""
+
+    def __init__(self, *args: Any, core: CoreClient, **options: Any) -> None:
+        super().__init__(*args, **options)
+        self._core = core
+
     async def place(self, ticket: OrderTicket) -> OrderView:
         return OrderView.model_validate(
             await self._send(PlaceOrder(ticket=ticket), ticket.client_order_id)
@@ -65,6 +73,23 @@ class CorePaperService(PaperService):
 
     async def cancel(self, order_id: str) -> OrderView:
         return OrderView.model_validate(await self._send(CancelOrder(order_id=order_id)))
+
+    async def modify(
+        self,
+        order_id: str,
+        *,
+        quantity: int | None = None,
+        price: Decimal | None = None,
+        trigger_price: Decimal | None = None,
+    ) -> OrderView:
+        command = ModifyOrder(
+            order_id=order_id, quantity=quantity, price=price, trigger_price=trigger_price
+        )
+        return OrderView.model_validate(await self._send(command))
+
+    async def reset(self, starting_cash: Decimal, reason: str) -> AccountSnapshot:
+        command = ResetAccount(starting_cash=starting_cash, reason=reason)
+        return AccountSnapshot.model_validate(await self._send(command))
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
         return AccountSnapshot.model_validate(

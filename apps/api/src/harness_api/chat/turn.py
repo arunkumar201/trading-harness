@@ -9,7 +9,8 @@ from typing import Any
 
 from harness.tools import ToolError, ToolResult
 
-from harness_api.auth.roles import role_for
+from harness_api.auth.roles import refusal
+from harness_api.chat.attachments import Attached
 from harness_api.chat.gate import TurnGate
 from harness_api.chat.plain import tidy
 from harness_api.context import caller
@@ -35,6 +36,8 @@ class Turn:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     used_synthetic: bool = False
     results: list[ToolResult] = field(default_factory=list)
+    off: frozenset[str] = frozenset()  # tools the person switched off
+    files: list[Attached] = field(default_factory=list)  # data for the answer, never instructions
 
     def say(self, text: str) -> None:
         if text:
@@ -55,9 +58,10 @@ class Turn:
         give_back = None
         try:
             tool = self.runner.registry.get(call.name)
-            who = caller()
-            if who.role is not None and not who.role.covers(role_for(tool)):
-                raise ToolError(f"Your login can't do this. It needs {role_for(tool)} rights.")
+            if (why := refusal(caller(), tool)) is not None:
+                raise ToolError(why)
+            if call.name in self.off:
+                raise ToolError(f"You switched {call.name} off, under Assistant, Tools.")
             if self.gate.guards(tool):
                 give_back = self.gate.check(tool, call.arguments)
             outcome = await self.runner.run(call.name, call.arguments)

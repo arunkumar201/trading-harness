@@ -3,6 +3,7 @@ import { type RefObject, type SubmitEvent, useEffect, useId, useRef, useState } 
 import { ApiError, errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useSession } from "@/api/queries";
+import { PlaceLink } from "@/components/place-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +20,7 @@ interface Props {
 
 /** Why a change failed, or the question to sign in again. Put it outside the form it belongs to. */
 export function ActionResult({ action, button }: Props) {
+  const isAdmin = useSession().data?.role === "admin";
   if (needsNewLogin(action.error)) {
     return (
       <SignInAgain
@@ -33,6 +35,14 @@ export function ActionResult({ action, button }: Props) {
     return (
       <p role="alert" className="text-destructive">
         {errorMessage(action.error)}
+        {isAdmin && action.error instanceof ApiError && action.error.code === "plan_limit" && (
+          <>
+            {" "}
+            <PlaceLink to="/account/plan?view=plans" className="text-inherit">
+              See the plans
+            </PlaceLink>
+          </>
+        )}
       </p>
     );
   }

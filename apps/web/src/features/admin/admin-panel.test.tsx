@@ -4,8 +4,9 @@ import { expect, it, vi } from "vitest";
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { LimitSet, User } from "@/api/types";
 import { createSampleApi } from "@/api/sample";
-import { renderPanel, signedInAs } from "@/test/render";
+import { renderPanel, signedInAs, signedInAsOperator } from "@/test/render";
 
+import { InvitationsSection } from "@/features/invitations";
 import { AdminPanel } from ".";
 
 const ASHA: User = { name: "asha", role: "admin", created_at: "2026-12-01T00:00:00Z" };
@@ -57,6 +58,27 @@ it("is for admins only", async () => {
   expect(screen.getByText(/needs an admin\. You are signed in as a trader/)).toBeVisible();
 });
 
+const tabs = () => screen.getAllByRole("radio").map((tab) => tab.textContent);
+
+it("shows what is the same for every customer to an operator only", async () => {
+  window.history.replaceState(null, "", "/?admin_view=integrations");
+  const { unmount } = setup();
+  expect(await screen.findByRole("row", { name: /ravi viewer/ })).toBeVisible();
+  expect(tabs()).toEqual(["Users and limits", "AI usage"]);
+  unmount();
+  setup(signedInAsOperator());
+  await waitFor(() =>
+    expect(tabs()).toEqual([
+      "Users and limits",
+      "Integrations",
+      "Models",
+      "AI usage",
+      "Platform health",
+    ]),
+  );
+  window.history.replaceState(null, "", "/");
+});
+
 it("adds a user, with a password that is kept nowhere", async () => {
   const log = vi.spyOn(console, "log");
   const addUser = vi.fn(async () => RAVI);
@@ -84,9 +106,9 @@ it("adds a user, with a password that is kept nowhere", async () => {
   await user.type(password, `${PASSWORD}{Enter}`);
   expect(addUser).toHaveBeenCalledExactlyOnceWith({
     name: "meera",
+    email: null,
     role: "trader",
     password: PASSWORD,
-    email: null,
   });
   expect(await screen.findByText("meera was added as trader.")).toBeVisible();
   await waitFor(() => expect(listUsers).toHaveBeenCalledTimes(2));
@@ -354,4 +376,30 @@ it("shows the roles and the fixed limits in the sample, which has no users", asy
   expect(await screen.findByRole("row", { name: /^Value of one order ₹/ })).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+it("creates an invitation link using the shadcn Select", async () => {
+  const invite = vi.fn(async () => ({
+    id: "inv-1",
+    secret: "join-secret",
+    expires_at: "2026-12-30T00:00:00Z",
+    sent_to: null,
+    mail_failed: false,
+  }));
+  const { user } = renderPanel(<InvitationsSection />, {
+    ...signedInAs("admin"),
+    listInvitations: async () => [],
+    listUsers: async () => USERS,
+    getSignInWays: async () => ({
+      company: null,
+      forgot_password: false,
+      setup: null,
+    }),
+    invite,
+  });
+  await user.click(await screen.findByRole("combobox", { name: "Who is it for?" }));
+  await user.click(screen.getByRole("option", { name: "Someone new, as a trader" }));
+  await user.click(screen.getByRole("button", { name: "Make a link" }));
+  expect(invite).toHaveBeenCalledWith("trader");
+  expect(await screen.findByDisplayValue(/join#join-secret/)).toBeVisible();
 });

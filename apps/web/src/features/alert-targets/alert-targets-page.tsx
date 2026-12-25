@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2Icon, MailIcon, SendIcon, WebhookIcon, type LucideIcon } from "lucide-react";
 import { type ReactNode, type RefObject, type SubmitEvent, useId, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
@@ -6,23 +7,38 @@ import { keys, useAlertTargets } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { AlertTarget } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 
 type Channel = AlertTarget["channel"];
-const WORDS: Record<Channel, { name: string; about: string }> = {
-  email: { name: "E-mail", about: "One address, such as a shared mailbox of the desk." },
+const WORDS: Record<Channel, { name: string; about: string; icon: LucideIcon }> = {
+  email: {
+    name: "E-mail",
+    about: "One address, such as a shared mailbox of the desk.",
+    icon: MailIcon,
+  },
   webhook: {
     name: "Webhook",
     about: "Each alert is posted as signed JSON to an https address of yours on the internet.",
+    icon: WebhookIcon,
   },
   telegram: {
     name: "Telegram",
     about: "Make a bot with @BotFather, add it to your chat and write to it once.",
+    icon: SendIcon,
   },
 };
 
@@ -36,17 +52,19 @@ function Targets() {
   const { data, error, refetch } = useAlertTargets();
   if (!data) {
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
-    return <LoadingState label="Loading where alerts go" />;
+    return <LoadingState label="Loading where alerts go" variant="cards" />;
   }
   return (
-    <div className="grid gap-4">
-      <p className="max-w-prose text-muted-foreground">
+    <div className="grid gap-5">
+      <p className="max-w-prose text-sm text-muted-foreground">
         This counts for everyone in your organisation. An alert goes to the places that are on when
         it is made, so an older alert keeps the ones it had.
       </p>
-      {data.map((target) => (
-        <TargetCard key={target.channel} target={target} />
-      ))}
+      <div className="grid gap-4">
+        {data.map((target) => (
+          <TargetCard key={target.channel} target={target} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -60,7 +78,7 @@ function TargetCard({ target }: { target: AlertTarget }) {
   const [signingKey, setSigningKey] = useState("");
   const [changing, setChanging] = useState(false);
   const { channel, available, set, enabled, confirmed, shown } = target;
-  const { name, about } = WORDS[channel];
+  const { name, about, icon: Icon } = WORDS[channel];
 
   const act = async (work: () => Promise<unknown>, done: string) => {
     setSaid("");
@@ -85,113 +103,129 @@ function TargetCard({ target }: { target: AlertTarget }) {
     }
     return act(() => api.setAlertTelegram(field("token"), field("chat")), "Saved.");
   };
+
   return (
-    <section aria-label={name} className="grid gap-3 rounded-lg border bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="grid min-w-0 gap-1">
-          <h2 className="flex items-center gap-2 font-medium">
-            {name}
-            {set && (
-              <Badge variant={enabled && confirmed ? "secondary" : "outline"}>
-                {!confirmed ? "Not confirmed" : enabled ? "On" : "Off"}
-              </Badge>
-            )}
-          </h2>
-          <p className="break-all text-muted-foreground">{set ? shown : about}</p>
-        </div>
-        {set && (
-          <div className="flex flex-wrap gap-2">
-            {confirmed && (
-              <>
+    <section aria-label={name}>
+      <Card className="gap-4 py-5">
+        <CardHeader>
+          <CardTitle>
+            <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold tracking-tight">
+              <Icon aria-hidden className="size-4 text-primary" />
+              <span>{name}</span>
+              {set && (
+                <Badge variant={!confirmed ? "warning" : enabled ? "up" : "outline"}>
+                  {!confirmed ? "Not confirmed" : enabled ? "On" : "Off"}
+                </Badge>
+              )}
+            </h2>
+          </CardTitle>
+          <CardDescription className="break-all">{set ? shown : about}</CardDescription>
+          {set && (
+            <CardAction>
+              <div className="flex flex-wrap justify-end gap-2">
+                {confirmed && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={action.busy}
+                      onClick={() => void act(() => api.testAlertTarget(channel), "It was sent.")}
+                    >
+                      Send a test
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={action.busy}
+                      onClick={() =>
+                        void act(
+                          () => api.switchAlertTarget(channel, !enabled),
+                          enabled ? "It is off." : "It is on.",
+                        )
+                      }
+                    >
+                      {enabled ? "Turn off" : "Turn on"}
+                    </Button>
+                  </>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={action.busy}
-                  onClick={() => void act(() => api.testAlertTarget(channel), "It was sent.")}
+                  onClick={() => setChanging(!changing)}
+                  aria-expanded={changing}
                 >
-                  Send a test
+                  Change
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={action.busy}
-                  onClick={() =>
-                    void act(
-                      () => api.switchAlertTarget(channel, !enabled),
-                      enabled ? "It is off." : "It is on.",
-                    )
-                  }
+                  onClick={() => void act(() => api.removeAlertTarget(channel), "It is removed.")}
                 >
-                  {enabled ? "Turn off" : "Turn on"}
+                  Remove
                 </Button>
-              </>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={action.busy}
-              onClick={() => setChanging(!changing)}
-              aria-expanded={changing}
+              </div>
+            </CardAction>
+          )}
+        </CardHeader>
+
+        <CardContent className="grid gap-3">
+          {!available && (
+            <p className="text-sm text-muted-foreground">
+              {channel === "email"
+                ? "This server can’t send mail yet. Whoever runs it can set that up."
+                : "This server can’t keep such secrets yet. Whoever runs it can set that up."}
+            </p>
+          )}
+          {set && !confirmed && (
+            <Form
+              label="Confirm the address"
+              submit="Confirm"
+              busy={action.busy}
+              onSave={(given) =>
+                act(() => api.confirmAlertEmail(String(given.get("code") ?? "")), "Confirmed.")
+              }
             >
-              Change
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={action.busy}
-              onClick={() => void act(() => api.removeAlertTarget(channel), "It is removed.")}
+              <Field name="code" label="Code from the mail" autoComplete="one-time-code" />
+            </Form>
+          )}
+          {available && (!set || changing) && (
+            <Form
+              label={`Set up ${name}`}
+              submit="Save"
+              busy={action.busy}
+              button={button}
+              onSave={save}
             >
-              Remove
-            </Button>
-          </div>
-        )}
-      </div>
-      {!available && (
-        <p>
-          {channel === "email"
-            ? "This server can’t send mail yet. Whoever runs it can set that up."
-            : "This server can’t keep such secrets yet. Whoever runs it can set that up."}
-        </p>
-      )}
-      {set && !confirmed && (
-        <Form
-          label="Confirm the address"
-          submit="Confirm"
-          busy={action.busy}
-          onSave={(given) =>
-            act(() => api.confirmAlertEmail(String(given.get("code") ?? "")), "Confirmed.")
-          }
-        >
-          <Field name="code" label="Code from the mail" autoComplete="one-time-code" />
-        </Form>
-      )}
-      {available && (!set || changing) && (
-        <Form
-          label={`Set up ${name}`}
-          submit="Save"
-          busy={action.busy}
-          button={button}
-          onSave={save}
-        >
-          <Fields channel={channel} />
-        </Form>
-      )}
-      <ActionResult action={action} button={button} />
-      <p role="status" className={said ? "font-medium" : "sr-only"}>
-        {said}
-      </p>
-      {signingKey && (
-        <div className="grid gap-1.5 rounded-md border bg-background p-3">
-          <p>
-            Your receiver checks each message with this key. Copy it now, because it is shown only
-            once.
-          </p>
-          <code className="font-mono text-xs break-all">{signingKey}</code>
-          <Button size="sm" variant="ghost" className="w-fit" onClick={() => setSigningKey("")}>
-            Close
-          </Button>
-        </div>
-      )}
+              <Fields channel={channel} />
+            </Form>
+          )}
+          <ActionResult action={action} button={button} />
+          {said ? (
+            <Alert role="status" variant="info">
+              <CheckCircle2Icon aria-hidden />
+              <AlertDescription>{said}</AlertDescription>
+            </Alert>
+          ) : (
+            <p role="status" className="sr-only" />
+          )}
+          {signingKey && (
+            <div className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3.5">
+              <p className="text-sm text-foreground">
+                Your receiver checks each message with this key. Copy it now, because it is shown
+                only once.
+              </p>
+              <code className="rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs break-all select-all">
+                {signingKey}
+              </code>
+              <Button size="sm" variant="ghost" className="w-fit" onClick={() => setSigningKey("")}>
+                Close
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </section>
   );
 }

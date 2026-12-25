@@ -1,0 +1,87 @@
+"""A saved forecast is watched on live prices, and a broken one becomes a message in the app."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from api_support import Client, Connect, until
+from harness.calendar import IST
+from harness.market import SyntheticProvider
+from harness_api.forecast_watch import ForecastWatch
+from harness_market.providers import practice_clock
+from harness_prediction import DataKind, NoForecast
+from test_forecast_views import CALENDAR, STOCK, SYMBOLS, get, model, move, save, say
+
+# The session before the one that the sample prices of this moment belong to.
+DAY = CALENDAR.previous_session(practice_clock()().astimezone(IST).date())
+PRICES = SyntheticProvider()
+
+
+def close(symbol: str) -> float:
+    return float(PRICES.panel([symbol])["close"][symbol].iloc[-1])
+
+
+async def messages(client: Client) -> list[dict[str, Any]]:
+    reply = await client.post("/api/v1/tools/list_notifications", json={"arguments": {}})
+    assert reply.status_code == 200, reply.text
+    found: list[dict[str, Any]] = reply.json()["data"]["notifications"]
+    return found
+
+
+async def look(client: Client) -> None:
+    services = client.services
+    assert services.alerts_by_organisation is not None
+    await ForecastWatch(services.sessions, services.alerts_by_organisation, synthetic=True).look()
+
+
+async def test_a_price_against_the_forecast_becomes_one_message(connect: Connect) -> None:
+    async with connect(live_sample_ticks_per_second=2000) as client:
+        await model(client, stage="shadow")
+        # The price is now about 5% below where the first starts, and 3% proves it wrong.
+        broken = say(STOCK, DAY, 0.62, reference_close=close(STOCK) * 1.05)
+        fine = say(SYMBOLS[1], DAY, 0.62, reference_close=close(SYMBOLS[1]) * 0.95)
+        await save(client, broken, fine)
+        await look(client)
+
+        async def came() -> bool:
+            return bool(await messages(client))
+
+        await until(came, 30)
+        (found,) = await messages(client)
+        assert STOCK in found["title"] and "no longer holds" in found["title"]
+        assert found["is_sample"] is True
+        assert found["body"].startswith("A bullish forecast over 5 sessions. The price ")
+        assert "limit 3%" in found["body"]
+
+        await look(client)  # a repeat, as after a restart, adds nothing
+        service = client.services.alerts
+        assert service is not None
+        assert len(service.service.forecasts.list()) == 2
+        assert len(await messages(client)) == 1
+
+        (shown,) = (await get(client, f"/stocks/{STOCK}"))["forecasts"]
+        assert shown["watched"] is True
+        assert shown["breaks_at"] == broken.reference_close * 0.97
+
+
+async def test_only_fair_forecasts_of_these_prices_are_watched(client: Client) -> None:
+    await model(client, stage="shadow")
+    await model(client, "real", is_sample=False)
+    await save(client, say(SYMBOLS[0], DAY, 0.6), late=True)
+    await save(client, say(SYMBOLS[1], DAY, 0.6), reason="direction_unclear")
+    await save(client, say(SYMBOLS[2], DAY, 0.6, "real", data_kind=DataKind.REAL))
+    none = say(SYMBOLS[3], DAY, 0.5).model_dump(include=set(NoForecast.model_fields))
+    await save(client, NoForecast(**none, reason="no trade"))
+    over = move(DAY, -9)  # its last day has passed
+    await save(client, say(SYMBOLS[4], over, 0.6))
+    await look(client)
+    service = client.services.alerts
+    assert service is not None
+    assert service.service.forecasts.list() == ()
+    (late,) = (await get(client, f"/stocks/{SYMBOLS[0]}"))["forecasts"]
+    assert late["watched"] is False
+
+
+def test_the_day_is_one_that_the_clock_has_passed() -> None:
+    assert datetime.now(IST).date() > DAY

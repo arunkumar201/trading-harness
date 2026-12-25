@@ -1,20 +1,26 @@
 import { RefreshCwIcon } from "lucide-react";
 import { useMemo } from "react";
 
+import { useAccountIsSample } from "@/api/queries";
+import { ColumnPicker } from "@/components/column-picker";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatQuantity, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { COLUMNS } from "./columns";
 import { FilterBar } from "./filter-bar";
 import { filterItems, listedOn, NO_FILTERS, sortItems, type Filters } from "./screen";
+import { SavedScreens } from "./saved-screens";
+import { Flows } from "./flows";
 import { ScreenerTable } from "./screener-table";
 import { useScreen } from "./url-params";
 import { useSnapshot } from "./use-snapshot";
 
 export function ScreenerPanel() {
-  const { items, meta, loadedAt, error, refreshFailed, refreshing, refresh } = useSnapshot();
+  const { items, flows, meta, loadedAt, error, refreshFailed, refreshing, refresh } = useSnapshot();
+  const saidAbove = useAccountIsSample();
   const { filters: asked, sort, change, setSort } = useScreen();
 
   const sectors = useMemo(
@@ -32,6 +38,11 @@ export function ScreenerPanel() {
     [items, filters, sort],
   );
 
+  const hasDelivery = useMemo(
+    () => items?.some(({ delivery_pct }) => delivery_pct !== null) ?? false,
+    [items],
+  );
+
   const issues = meta?.issues ?? [];
 
   if (!items) {
@@ -43,13 +54,18 @@ export function ScreenerPanel() {
   }
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col">
-      <FilterBar filters={filters} sectors={sectors} onChange={change} />
+    <div data-columns-of="screener" className="@container flex h-full min-h-0 flex-col">
+      <FilterBar filters={filters} sectors={sectors} hasDelivery={hasDelivery} onChange={change} />
       <div className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-2 border-b px-3 py-0.5 text-xs">
         <span role="status" className="font-medium">
           {formatQuantity(matches.length)} of {formatQuantity(listed.length)} match
         </span>
-        {meta?.synthetic && <SampleBadge />}
+        {meta?.synthetic && !saidAbove && <SampleBadge />}
+        <Flows flows={flows} />
+        <span className="ml-auto flex min-w-0 items-center">
+          <SavedScreens filters={filters} sort={sort} onOpen={change} />
+          <ColumnPicker table="screener" columns={COLUMNS} />
+        </span>
       </div>
       {matches.length ? (
         <ScreenerTable
@@ -81,7 +97,9 @@ export function ScreenerPanel() {
             }
           >
             {listed.length
-              ? "Turn one off or change the text."
+              ? !hasDelivery && filters.presets.includes("high_delivery")
+                ? "No delivery data is loaded, so that filter matches no stock."
+                : "Turn one off or change the text."
               : items.length
                 ? "Choose another exchange above."
                 : "Refresh once prices have loaded."}

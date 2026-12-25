@@ -74,11 +74,22 @@ export function shiftSection(sections: Arrangement, id: SectionId, by: -1 | 1): 
   return { ...sections, [region]: sections[region].with(from, other).with(from + by, id) };
 }
 
+/** To a place in a column: before `before`, or at the end. For a section that was dragged there. */
+export function placeSection(
+  sections: Arrangement,
+  id: SectionId,
+  to: Column,
+  before: SectionId | null = null,
+): Arrangement {
+  if (!isColumnSection(id) || before === id) return sections;
+  const without = hideSection(sections, id);
+  const at = before ? without[to].indexOf(before) : -1;
+  return { ...without, [to]: without[to].toSpliced(at < 0 ? without[to].length : at, 0, id) };
+}
+
 /** To the end of another column. */
 export function moveSection(sections: Arrangement, id: SectionId, to: Column): Arrangement {
-  if (!isColumnSection(id) || sections[to].includes(id)) return sections;
-  const without = hideSection(sections, id);
-  return { ...without, [to]: [...without[to], id] };
+  return sections[to].includes(id) ? sections : placeSection(sections, id, to);
 }
 
 /**

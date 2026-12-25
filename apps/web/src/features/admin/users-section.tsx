@@ -1,4 +1,4 @@
-import { EllipsisVerticalIcon } from "lucide-react";
+import { EllipsisVerticalIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 import { UserDialog } from "./user-dialog";
 import { USER_STEPS, type StepName } from "./user-steps";
 
-const MANY = 8;
+const MANY = 4;
 
 interface Props {
   title?: string;
@@ -57,27 +57,49 @@ export function UsersSection({ title = "Users", heading: Heading = "h3" }: Props
       ref={section}
       tabIndex={-1}
       aria-label="Users"
-      className="@container border-b outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @3xl:overflow-y-auto @3xl:border-b-0"
+      className="@container border-b border-border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @3xl:overflow-y-auto @3xl:border-b-0"
     >
-      <div className="flex min-h-9 items-center justify-between gap-2 border-b px-3 py-1">
-        <Heading className="font-medium">{title}</Heading>
-        {users && users.length > MANY && (
-          <Input
-            type="search"
-            aria-label="Find a user"
-            placeholder="Find a user"
-            value={find}
-            onChange={(event) => setFind(event.target.value)}
-            className="ml-auto h-7 max-w-44"
-          />
-        )}
-        {users && <UserDialog user={null} first={!users.length} onDone={setDone} />}
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+        <div className="flex items-center gap-2">
+          <Heading className="text-sm font-semibold text-foreground">{title}</Heading>
+          {users && users.length > 0 && (
+            <Badge variant="outline" className="tabular-nums">
+              {users.length}
+            </Badge>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {users && users.length > MANY && (
+            <div className="relative">
+              <SearchIcon
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                aria-label="Find a user"
+                placeholder="Find a user"
+                value={find}
+                onChange={(event) => setFind(event.target.value)}
+                className="h-7 max-w-44 pl-7 text-xs"
+              />
+            </div>
+          )}
+          {users && <UserDialog user={null} first={!users.length} onDone={setDone} />}
+        </div>
       </div>
-      <p role="status" className={done ? "border-b px-3 py-1.5" : "sr-only"}>
+      <p
+        role="status"
+        className={
+          done
+            ? "border-b border-border bg-info-fill px-4 py-2 text-xs font-medium text-info"
+            : "sr-only"
+        }
+      >
         {done}
       </p>
       {!users && error && <ErrorState error={error} onRetry={() => void refetch()} />}
-      {!users && !error && <LoadingState label="Loading users" rows={3} />}
+      {!users && !error && <LoadingState label="Loading users" variant="table" rows={3} />}
       {users?.length === 0 && (
         <EmptyState title="No users yet">
           {session?.required
@@ -87,41 +109,43 @@ export function UsersSection({ title = "Users", heading: Heading = "h3" }: Props
         </EmptyState>
       )}
       {shown && users && users.length > 0 && (
-        <table className="data-table">
-          <caption className="sr-only">People who may sign in</caption>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Role</th>
-              <th scope="col" className="hidden @2xl:table-cell">
-                Two-step
-              </th>
-              <th scope="col" className="hidden @xl:table-cell">
-                Last sign-in
-              </th>
-              <th scope="col" className="hidden @3xl:table-cell">
-                Added
-              </th>
-              <th scope="col">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((user) => (
-              <UserRow
-                key={user.name}
-                user={user}
-                isSelf={user.name === session?.name}
-                onDone={setDone}
-                onAsk={(step, from) => ask(user, step, from)}
-              />
-            ))}
-          </tbody>
-        </table>
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <caption className="sr-only">People who may sign in</caption>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Role</th>
+                <th scope="col" className="hidden @2xl:table-cell">
+                  Two-step
+                </th>
+                <th scope="col" className="hidden @xl:table-cell">
+                  Last sign-in
+                </th>
+                <th scope="col" className="hidden @3xl:table-cell">
+                  Added
+                </th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((user) => (
+                <UserRow
+                  key={user.name}
+                  user={user}
+                  isSelf={user.name === session?.name}
+                  onDone={setDone}
+                  onAsk={(step, from) => ask(user, step, from)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {shown?.length === 0 && users && users.length > 0 && (
-        <p className="p-3 text-muted-foreground">Nobody has a name like that.</p>
+        <p className="p-4 text-xs text-muted-foreground">Nobody has a name like that.</p>
       )}
       {asked && (
         <Question
@@ -166,7 +190,7 @@ function UserRow({ user, isSelf, onDone, onAsk }: RowProps) {
         scope="row"
         // The table's own style is for the head of a column.
         className={cn(
-          "static! border-b py-1 text-sm! font-medium break-words whitespace-normal! shadow-none!",
+          "static! border-b py-1.5 text-sm! font-medium break-words whitespace-normal! shadow-none!",
           !user.disabled && "text-foreground!",
         )}
       >
@@ -178,7 +202,7 @@ function UserRow({ user, isSelf, onDone, onAsk }: RowProps) {
           </Badge>
         )}
         {user.must_change_password && !user.disabled && (
-          <Badge variant="outline" className="ml-0.5">
+          <Badge variant="warning" className="ml-0.5">
             Temporary password
           </Badge>
         )}
@@ -188,12 +212,12 @@ function UserRow({ user, isSelf, onDone, onAsk }: RowProps) {
           </span>
         )}
       </th>
-      <td>{user.role}</td>
+      <td className="capitalize">{user.role}</td>
       <td className="hidden @2xl:table-cell">{user.two_step ? "On" : "Off"}</td>
-      <td className="hidden @xl:table-cell">
+      <td className="hidden tabular-nums @xl:table-cell">
         {user.last_login_at ? formatDateTime(user.last_login_at) : "Never"}
       </td>
-      <td className="hidden @3xl:table-cell">{formatDate(user.created_at)}</td>
+      <td className="hidden tabular-nums @3xl:table-cell">{formatDate(user.created_at)}</td>
       <td>
         <div className="flex justify-end gap-1">
           <UserDialog user={user} isSelf={isSelf} onDone={onDone} />
@@ -284,7 +308,7 @@ function Question({ user, step, isSelf, onClose, onFocusBack }: QuestionProps) {
           <Button
             ref={button}
             disabled={action.busy}
-            className={safe ? undefined : "bg-destructive text-background hover:bg-destructive/90"}
+            variant={safe ? "default" : "destructive"}
             onClick={async () => {
               if (await action.run(() => run(api, user.name))) onClose(done(user.name));
             }}

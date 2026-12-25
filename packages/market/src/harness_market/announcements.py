@@ -1,6 +1,7 @@
 """What companies told NSE, from the files that ``oq sync-announcements`` saves.
 
-Nothing is downloaded here. With no file there is a small made-up set about the demo companies.
+Nothing is downloaded here. With no file there is a small made-up set about the demo companies, or,
+beside real prices, nothing and a line that says so.
 ``category``, ``subject`` and ``attachment`` are untrusted text.
 """
 
@@ -26,6 +27,7 @@ from harness_market.session import IST
 SYMBOL = r"^[A-Z0-9&_-]{1,32}$"
 
 _COLUMNS = ["date", "symbol", "category", "subject", "attachment"]
+NOT_LOADED = "No company announcements are loaded yet."
 _OLD_DAYS = 7  # longer than any run of holidays
 
 
@@ -62,6 +64,8 @@ class Announcements:
     rejected: int
     """Rows of the whole file that could not be used."""
     issues: list[str]
+    loaded: bool = True
+    """False when there is no file, and so nothing to show."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +80,7 @@ class AnnouncementFeed:
     synthetic: bool
     rejected: int
     issues: list[str]
+    loaded: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +106,10 @@ class AnnouncementStore:
         paths: DataPaths | None = None,
         *,
         clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
+        samples: bool = True,
     ) -> None:
+        """``samples`` is False beside real prices: made-up news never stands next to them."""
+        self._samples = samples
         self._paths = paths or get_paths()
         self._clock = clock
         self._lock = threading.Lock()
@@ -118,6 +126,7 @@ class AnnouncementStore:
             synthetic=loaded.synthetic,
             rejected=loaded.rejected,
             issues=_issues(loaded, at),
+            loaded=_is_loaded(loaded),
         )
 
     def newest(
@@ -143,6 +152,7 @@ class AnnouncementStore:
             synthetic=loaded.synthetic,
             rejected=loaded.rejected,
             issues=_issues(loaded, at),
+            loaded=_is_loaded(loaded),
         )
 
     def _moment(self, at: dt.datetime | None) -> dt.datetime:
@@ -157,7 +167,8 @@ class AnnouncementStore:
         try:
             files = sorted(self._paths.announcements.glob("year=*/data.parquet"))
             if not files:
-                return _sample(self._clock())
+                now = self._clock()
+                return _sample(now) if self._samples else _Loaded((), now, {}, 0)
             stamp = tuple((f, s.st_mtime_ns, s.st_size) for f in files for s in (f.stat(),))
             with self._lock:
                 if self._cached is None or self._cached.stamp != stamp:
@@ -206,7 +217,13 @@ def _source(loaded: _Loaded) -> str:
     return "Sample announcements (made up)" if loaded.synthetic else "NSE announcements"
 
 
+def _is_loaded(loaded: _Loaded) -> bool:
+    return bool(loaded.stamp) or loaded.synthetic
+
+
 def _issues(loaded: _Loaded, at: dt.datetime) -> list[str]:
+    if not _is_loaded(loaded):
+        return [NOT_LOADED]
     out = []
     if loaded.synthetic:
         out.append("These announcements are made-up samples. No company said this.")

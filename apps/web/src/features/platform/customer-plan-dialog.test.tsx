@@ -50,14 +50,16 @@ it("sends an AI budget in dollars as the backend counts it", async () => {
     setCustomerPlan,
   });
   const form = within(await screen.findByRole("form", { name: "Plan and limits" }));
-  await user.selectOptions(form.getByLabelText("AI budget"), "own");
+  await user.click(form.getByRole("combobox", { name: "AI budget" }));
+  await user.click(screen.getByRole("option", { name: "A limit of its own" }));
   const budget = form.getByLabelText("AI budget for each month, in US dollars");
   await user.clear(budget);
   await user.click(form.getByRole("button", { name: "Save" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("give a number");
   expect(setCustomerPlan).not.toHaveBeenCalled();
   await user.type(budget, "7.5");
-  await user.selectOptions(form.getByLabelText("People with an account"), "none");
+  await user.click(form.getByRole("combobox", { name: "People with an account" }));
+  await user.click(screen.getByRole("option", { name: "No limit" }));
   await user.click(form.getByRole("button", { name: "Save" }));
   expect(setCustomerPlan).toHaveBeenCalledExactlyOnceWith("beta", {
     limits: { ai_cost: 7_500_000, seats: null },

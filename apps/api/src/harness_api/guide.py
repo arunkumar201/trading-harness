@@ -51,8 +51,10 @@ class Guide:
             on = UserRow.disabled_at.is_(None)
             admin = UserRow.role == Role.ADMIN.value
             people = select(func.count()).select_from(UserRow).where(on).scalar_subquery()
-            everyone = {
-                "admin": exists().where(on, admin),
+            # Only the first organisation can be used with the owner's password, without an account.
+            if who.organisation_id == FIRST_ORGANISATION:
+                everyone["admin"] = exists().where(on, admin)
+            everyone |= {
                 "admins_two_step": exists().where(on, admin)
                 & ~exists().where(on, admin, UserRow.totp_enabled_at.is_(None)),
                 "people": people >= 2,

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { exchangeOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
 import { tickSize } from "@/lib/tick";
+import { cn } from "@/lib/utils";
 import { selectLast, useFeed, useQuoteValue } from "@/live/hooks";
 
 import {
@@ -175,12 +176,14 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
         // With every field off nothing in here takes focus, and the keyboard must still scroll it.
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={blocked ? 0 : undefined}
-        className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="min-h-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <fieldset disabled={blocked}>
-          <div className="flex flex-col gap-2.5 px-3 py-2.5">
+          <div className="flex flex-col gap-2 px-3 py-2">
             <SegmentedControl
               legend="Side"
+              // The first choice of an order, so the biggest target.
+              className="[&_label]:h-10 [&_label]:text-sm"
               value={draft.side}
               options={onlySells ? ONLY_SELL : SIDES}
               onChange={(side) => change({ ...draft, side })}
@@ -193,7 +196,9 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
                 className="text-xs"
                 onChange={(type) => change(withType(draft, type, readLast(), exchange, least))}
               />
-              <p className="text-2xs text-muted-foreground">{typeHelp(draft.type, kind)}</p>
+              <p className="text-2xs text-muted-foreground">
+                {typeHelp(draft.type, kind, account.fills_in)}
+              </p>
             </div>
             <NumberField
               label="Quantity"
@@ -213,9 +218,9 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
                   <Button
                     key={percent}
                     type="button"
-                    variant="secondary"
+                    variant="outline"
                     size="xs"
-                    className="flex-1"
+                    className="h-7 min-w-0 flex-1 px-0 tabular-nums shadow-none"
                     aria-label={`${percent}% of what you can ${draft.side === "BUY" ? "buy" : "sell"}`}
                     onClick={() => pick(percent)}
                   >
@@ -249,7 +254,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
           </div>
         </fieldset>
       </div>
-      <div className="flex flex-col gap-2 border-t px-3 py-2">
+      <div className="flex shrink-0 flex-col gap-2 border-t px-3 py-2.5">
         <ValueLines order={toOrder(symbol, draft)} account={account} />
         {buyIsOff && !blocked && (
           <p id={offId} className="text-xs text-destructive">
@@ -259,7 +264,11 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
         <Button
           type="submit"
           size="sm"
-          className="max-lg:h-10"
+          // In the side's colour, as the button that places it is, so a sell can't pass for a buy.
+          className={cn(
+            "h-10 font-semibold text-white dark:text-neutral-950",
+            draft.side === "BUY" ? "bg-up hover:bg-up/90" : "bg-down hover:bg-down/90",
+          )}
           disabled={blocked || buyIsOff || placement.isPending}
           aria-describedby={buyIsOff ? offId : undefined}
         >

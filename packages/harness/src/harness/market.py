@@ -16,7 +16,7 @@ from oq_data import corporate_actions, storage
 from oq_data.config import DataPaths, get_paths
 from pydantic import BaseModel, Field
 
-from harness.calendar import SessionCalendar
+from harness.calendar import SessionCalendar, sample_calendar
 from harness.domain import DataMeta, Instrument
 from harness.quality import check_bars
 from harness.tools import ToolError
@@ -106,6 +106,10 @@ class _FrameProvider:
 
     def last_session(self) -> date:
         return cast("pd.Timestamp", self._panel()["close"].index[-1]).date()
+
+    def every_symbol(self) -> list[str]:
+        """Also the stocks that no longer trade, which a fair test of the past must hold."""
+        return [str(symbol) for symbol in self._panel()["close"].columns]
 
     def _known(self, symbols: list[str], close: pd.DataFrame) -> list[str]:
         wanted = list(dict.fromkeys(s.strip().upper() for s in symbols))
@@ -252,7 +256,7 @@ class SyntheticProvider(_FrameProvider):
         self._seed = seed
         self._end = end
         self._years = years
-        self._calendar = calendar or SessionCalendar(assume_weekdays=True)
+        self._calendar = calendar or sample_calendar()
         self._lock = threading.Lock()
         self._cached: tuple[date, Panel] | None = None
         self._instruments = [

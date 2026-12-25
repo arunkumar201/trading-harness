@@ -2,13 +2,16 @@ import { useQueryState } from "nuqs";
 import { lazy, Suspense, type ReactNode } from "react";
 
 import { useAccountIsSample } from "@/api/queries";
+import { ColumnPicker } from "@/components/column-picker";
 import { LoadingState } from "@/components/panel-states";
 import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RiskPanel } from "@/features/risk";
 
 import { OnlySells } from "../account/only-sells";
+import { ResetAccount } from "../account/reset-account";
 import { PORTFOLIO_PARAM, PORTFOLIO_VIEWS, type PortfolioView } from "../url-params";
+import { HOLDING_COLUMNS } from "./columns";
 import { Holdings } from "./holdings";
 import { HoldingsExport } from "./holdings-export";
 
@@ -28,7 +31,7 @@ export function PositionsPanel() {
   const [open, setOpen] = useQueryState("portfolio", PORTFOLIO_PARAM);
   const saidAbove = useAccountIsSample();
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div data-columns-of="holdings" className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-1.5 py-0.5">
         <ToggleGroup
           type="single"
@@ -51,7 +54,9 @@ export function PositionsPanel() {
         {open === "holdings" && (
           <span className="flex items-center gap-1">
             {!saidAbove && <SamplePricesBadge />}
+            <ColumnPicker table="holdings" columns={HOLDING_COLUMNS} />
             <HoldingsExport />
+            <ResetAccount />
           </span>
         )}
       </div>

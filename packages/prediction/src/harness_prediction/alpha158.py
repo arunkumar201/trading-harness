@@ -1,8 +1,8 @@
 """The copied Alpha158 set of ``vendor/vibe-factors`` behind the interface of ``features``.
 
-The models don't use it yet. Pass some of its specs to ``build_features`` to try them. Import this
-module only where the ``vibe-factors`` package is installed. The rest of this package does not
-need it.
+A model gets them with ``TrainSettings(features="core+alpha158")``, and is approved only if it then
+earns more than with our own features alone, see ``challengers``. Import this module only where the
+``vibe-factors`` package is installed. The rest of this package does not need it.
 """
 
 from __future__ import annotations

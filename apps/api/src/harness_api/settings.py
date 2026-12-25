@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
 from harness_monitoring.notify.settings import Address as EmailAddress
-from harness_monitoring.notify.settings import NotifySettings
+from harness_monitoring.notify.settings import EmailSettings, NotifySettings
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
@@ -36,6 +36,21 @@ class _NotifySource(PydanticBaseSettingsSource):
         for source in reversed(self._sources):  # these hold lower-case names and no empty values
             found |= {name.upper(): value for name, value in source.env_vars.items() if value}
         return {"notify": NotifySettings.from_env(found)}
+
+
+class _IntegrationSource(_NotifySource):
+    """Hands over what the integrations ask of ``.env``, so that none of it needs a field here."""
+
+    def __call__(self) -> dict[str, dict[str, SecretStr]]:  # type: ignore[override]  # its field
+        from harness_api.integrations.catalogue import catalogue  # its files import settings too
+
+        found: dict[str, SecretStr] = {}
+        names = {value.name for spec in catalogue().values() for value in spec.env}
+        for source in reversed(self._sources):
+            for name in names:
+                if value := source.env_vars.get(name.lower()):
+                    found[name] = SecretStr(value)
+        return {"integration_env": found}
 
 
 class Settings(BaseSettings):
@@ -71,6 +86,8 @@ class Settings(BaseSettings):
     # Encrypts where the alerts of each organisation go: webhooks and bot tokens. Without it none
     # can be set up in the app.
     alert_targets_secret: SecretStr | None = None
+    # Encrypts the login tokens of people's brokers. Without it only the practice broker connects.
+    broker_tokens_secret: SecretStr | None = None
     # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
     two_step_secret: SecretStr | None = None
     # Where people open the app, such as https://trade.example.com. It goes in e-mails and to a
@@ -118,6 +135,9 @@ class Settings(BaseSettings):
     # Made-up live prices for the real-time analysis, across all stocks. 0 turns them off.
     # Only used with the synthetic market provider. With Redis the market process makes them.
     live_sample_ticks_per_second: float = Field(default=40.0, ge=0, le=5000)
+    # Paper orders fill at those prices within seconds, also while the market is shut. Without it,
+    # or with real prices, they wait for the next close.
+    practice_fills: bool = True
 
     # Alerts, their messages and the forecast record: one SQLite file, whatever DATABASE_URL says.
     monitoring_db: Path = Path("data/monitoring.db")
@@ -132,8 +152,13 @@ class Settings(BaseSettings):
     # Whose daily prices the worker keeps up to date. nse and bse download the exchange's files.
     daily_prices: Annotated[list[Literal["sample", "nse", "bse"]], NoDecode] = ["sample"]
     market_data_dir: Path = Path("data/market")
-    # Load each session's NSE file for the app's own prices, when MARKET_PROVIDER is bhavcopy.
+    # With MARKET_PROVIDER=bhavcopy, the integration nse_prices is on until an operator changes it.
     market_sync: bool = True
+    # Load what companies told NSE each session evening. Off until someone has read NSE's terms.
+    announcements_sync: bool = False
+    # How many of the evening's leads are researched for each organisation. 0 turns it off.
+    # Not set: 3, and 0 where plans are sold, because each run counts in the customer's plan.
+    idea_desk_stocks: int | None = Field(default=None, ge=0, le=10)
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
@@ -142,13 +167,20 @@ class Settings(BaseSettings):
     chat_max_tokens: int = Field(default=200_000, ge=1)
     # The longest single reply. With it, a call can be charged before it is made.
     chat_max_output_tokens: int = Field(default=8192, ge=256)
-    # What the model costs, in US dollars for a million tokens. The budget of each organisation
-    # counts with these. They are assumed ceilings: set the real ones of GEMINI_MODEL.
+    # What the model costs, in US dollars for a million tokens. The budget of each organisation and
+    # the spending limits in Admin count with these. They are assumed ceilings: set the real ones of
+    # GEMINI_MODEL.
     ai_input_usd_per_million: float = Field(default=2.0, ge=0)
     ai_output_usd_per_million: float = Field(default=12.0, ge=0)
     chat_tool_timeout_seconds: float = Field(default=30.0, gt=0)
     chat_total_timeout_seconds: float = Field(default=120.0, gt=0)
     chat_history_messages: int = Field(default=20, ge=0, le=200)
+    # Files added to a question.
+    chat_file_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)  # an image or a PDF
+    chat_text_file_max_bytes: int = Field(default=200 * 1024, ge=1024)
+    chat_message_max_files: int = Field(default=5, ge=1, le=20)
+    chat_message_files_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    chat_person_files_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
     chat_tool_result_chars: int = Field(default=6000, ge=500)
 
     # Run queued research inside the API. Turn off where a worker process runs it.
@@ -178,6 +210,9 @@ class Settings(BaseSettings):
     worldmonitor_page_wait_seconds: float = Field(default=2.5, gt=0)
     worldmonitor_cache_seconds: float = Field(default=60.0, ge=0)
 
+    # What the files in integrations/catalogue ask for, by name. Read it with env_value.
+    integration_env: dict[str, SecretStr] = {}
+
     @classmethod
     def settings_customise_sources(
         cls,
@@ -188,7 +223,15 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         notify = _NotifySource(settings_cls, env_settings, dotenv_settings)
-        return init_settings, notify, env_settings, dotenv_settings, file_secret_settings
+        integrations = _IntegrationSource(settings_cls, env_settings, dotenv_settings)
+        return (
+            init_settings,
+            notify,
+            integrations,
+            env_settings,
+            dotenv_settings,
+            file_secret_settings,
+        )
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -224,7 +267,9 @@ class Settings(BaseSettings):
             raise ValueError("HARNESS_PASSWORD must have at least 12 characters")
         return value
 
-    @field_validator("core_secret", "two_step_secret", "alert_targets_secret")
+    @field_validator(
+        "core_secret", "two_step_secret", "alert_targets_secret", "broker_tokens_secret"
+    )
     @classmethod
     def _hard_to_guess(cls, value: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
         if value is not None and len(value.get_secret_value()) < 32:
@@ -296,8 +341,42 @@ class Settings(BaseSettings):
             raise ValueError("CORS_ORIGINS must list exact origins, not *")
         return self
 
+    def env_value(self, name: str) -> str | None:
+        """What ``.env`` holds for an integration, by the name in its ``EnvValue``."""
+        field = name.lower()
+        known = field in type(self).model_fields
+        value = getattr(self, field) if known else self.integration_env.get(name)
+        if isinstance(value, SecretStr):
+            value = value.get_secret_value()
+        return str(value) if value else None
+
+    @property
+    def idea_desk_runs(self) -> int:
+        if self.idea_desk_stocks is not None:
+            return self.idea_desk_stocks
+        return 3 if self.billing_provider == "none" else 0
+
+    @property
+    def alert_mail(self) -> EmailSettings:
+        """The mail server for the alerts of all organisations: the one of the alerts if it is on,
+        else the one that mails people about their sign-in."""
+        if self.notify.email.enabled or self.smtp_host is None:
+            return self.notify.email
+        return EmailSettings(
+            enabled=True,
+            host=self.smtp_host,
+            port=self.smtp_port,
+            security=self.smtp_security,
+            username=self.smtp_username,
+            password=self.smtp_password,
+            from_address=self.smtp_from,
+        )
+
     def secret_values(self) -> list[str]:
         """Strings the logger must never print."""
+        from harness_api.integrations.catalogue import catalogue
+
+        keys = {value.name for spec in catalogue().values() for value in spec.env if value.secret}
         secrets = [
             self.harness_password,
             self.harness_api_token,
@@ -305,6 +384,7 @@ class Settings(BaseSettings):
             self.two_step_secret,
             self.smtp_password,
             self.alert_targets_secret,
+            self.broker_tokens_secret,
             self.gemini_api_key,
             self.worldmonitor_api_key,
             self.redis_url,
@@ -314,5 +394,6 @@ class Settings(BaseSettings):
             self.notify.webpush.vapid_private_key,
             self.notify.webhook.url,
             self.notify.webhook.signing_key,
+            *(value for name, value in self.integration_env.items() if name in keys),
         ]
         return [s.get_secret_value() for s in secrets if s is not None and s.get_secret_value()]

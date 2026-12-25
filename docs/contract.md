@@ -27,13 +27,13 @@ class MarketDataProvider(Protocol):
     def last_session(self) -> date
 class ShareAction(BaseModel): symbol, ex_date, ratio   # one share held before is `ratio` shares
 class SyntheticProvider    # seeded, repeatable, labelled synthetic
-class BhavcopyProvider     # reads the oq_data Parquet store; empty store -> ToolError that says so
+class BhavcopyProvider     # reads the old oq_data store. The app reads harness_market.StoredHistory (harness_api/prices.py)
 class UnknownSymbol(ToolError)
 
-# harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
+# harness/calendar.py    SessionCalendar: NSE's trading days with special sessions; raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
 # harness/regime.py      market_regime(provider, as_of=None) -> MarketRegime
-# harness/screener.py    screener(provider, limit=..., offset=0) -> ScreenerData
+# harness/screener.py    screener(provider, limit=..., offset=0) -> ScreenerData, screen(rows, ScreenFilters) -> (rows, ScreenSort)
 # harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
 # harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
@@ -43,8 +43,10 @@ class UnknownSymbol(ToolError)
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get_market_regime`, `run_backtest`,
 `replay_backtest`, `start_backtest`, `get_backtest`, `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
-`get_stock_forecast`, which reads the saved forecasts, and `get_paper_performance`, which reads the saved history.
+`get_stock_forecast`, which reads the saved forecasts (with real prices only those of a model in use; the others stand in `held_back`
+without figures), `get_forecast_rankings`, which ranks them, and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
+The API adds `get_stock_timeline {symbol, limit}`, which only reads, so a viewer and an MCP key may use it: its data is `StockTimeline` below.
 
 ## `apps/api` (FastAPI, port 8000)
 
@@ -68,6 +70,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/status` | `StatusView` below: each part of the app and the age of its data, in words for a customer. It names no setting |
 | `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
 | `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
+| `GET /api/v1/preferences/workspace` | `{"workspace":Workspace\|null,"version":0}`: how the caller arranged the app, with their other watchlists and saved screens. Null until one was saved |
+| `POST /api/v1/preferences/workspace` body `{"workspace":Workspace,"version":int}` | the saved one with its new `version`, by the same rule as the watchlist: 409 when `version` isn't the newest. Any role may |
 | `POST /api/v1/admin/export` body `{}` | a ZIP file: what everyone in the caller's organisation shares, and its activity log. An admin with a recent login; see data and closing an account |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
@@ -80,34 +84,54 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
-| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
-| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
-| `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
+| `GET /api/v1/market/timeline/{symbol}?limit=30` | `StockTimeline` below, newest first: announcements, linked news and large price moves of one stock. `limit` is at most 100. Unknown symbol 404 |
+| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source that is collected or was, and `announcements` when `ANNOUNCEMENTS_SYNC` is on or was |
+| `GET /api/v1/data/backfills` | `{"backfills":[Backfill]}`: past days being loaded, the newest 20 requests first |
+| `POST /api/v1/data/backfills` body `{"source":"sample\|nse\|bse","start":"2026-01-01","end":"2026-12-18"}` | `Backfill`, for an operator. Complete days are left alone, so asking again is safe, and one day as both dates retries it. 409 `integration_off` while the source is off, 422 for days without a holiday list or file |
+| `POST /api/v1/data/backfills/{id}/cancel` | `Backfill`, for an operator. A running one stops within seconds and keeps the days it has |
+| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&country=IN&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail","synthetic"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"`. Off with nothing stored -> made-up headlines with `synthetic:true`, never stored, and none beside real prices (`MARKET_PROVIDER=bhavcopy`): then the list is empty and `detail` says so |
+| `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`, or beside real prices no events and a `detail` that says the news is not loaded; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
+| `GET /api/v1/macro/series` | `{"series":[MacroSeries],"meta":{"source","notice","terms_url","synthetic":bool}}`: the macro series that an operator chose. Show the notice and the link with them. `meta.synthetic` says that all of them are made up, see [Integrations](#integrations). 409 `integration_off` while OpenBB is off |
+| `GET /api/v1/macro/series/{id}?days=365` | `{"series":MacroSeries,"points":[{"date","value"}],"corrected":0,"links":[{"symbol"\|"sector","when_up":"up\|down\|unclear","strength","reason","source_url"}],"meta"}`. `links` are hand-written rules about a rise of the series, not forecasts. `days` is 30 to 3650 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
 | `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
 | `GET /api/v1/forecasts/rankings?horizon=5&allow_experimental=false` | `ForecastRankings` of the newest session. Without `allow_experimental` only an `active` model is ranked |
 | `POST /api/v1/research/backtests` body `BacktestSpec`, and `"strategy_version":int\|null,"force":bool` | 202 `BacktestRun`, `queued`; 200 when the same run is done already; 400 when it can't work, 429 when too many wait |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary],"jobs":[BacktestJob]}` / `BacktestRun`. Only your own. `engine` of a summary is `paper` (with the risk limits of the paper account) or `quick` (an estimate without them) |
 | `POST /api/v1/research/backtests/{id}/cancel` | `BacktestRun`; 409 if it is done or has failed |
+| `GET /api/v1/research/options` | `{"model":str\|null,"depths":[{"depth":"standard"\|"committee","open":bool,"reason":str\|null,"max_cost_usd","rounds","runs_per_day"}]}`: what research may be started now, and the most it can cost |
+| `GET /api/v1/research/runs/{run_id}/events?after=0` | Server-sent events. `run` at the start and at each change: `{"run_id","symbol","question","depth","status","error","created_at","updated_at","steps":[names in order]}`. `step`: `{"id","step","state":"working"\|"done"\|"failed","detail","at"}`, every one behind the id `after`. The stream closes once the run has ended. Only your own runs; another's is 404 |
+| `GET /api/v1/factors` | `{"factors":[{"id","name","themes","formula"}],"sectors":[str],"horizons":[int],"max_stocks":int}`. Like the four below, 409 `integration_off` while `vibe_factors` is off |
+| `POST /api/v1/factor-runs` body `{"factor":"roc20","horizon":5,"sector":str\|null,"years":3}` | 202 `FactorRun`, `queued`, for a trader. 400 when it can't work, 429 at the person's limit |
+| `GET /api/v1/factor-runs` / `/{run_id}` | `{"runs":[FactorRun],"tried":int}`, newest first and without results / `FactorRun` with its `result`. `tried` is how many different factors this person has tested. Only your own |
+| `POST /api/v1/factor-runs/{run_id}/cancel` | `FactorRun`; 409 when it has ended |
+| `GET /api/v1/admin/ai-usage?days=30` | For an admin, about their own organisation: `{"model","input_usd_per_million","output_usd_per_million","days","features":[{"feature","integration","title","state","month_usd","monthly_cap_usd","daily_cap_usd_per_person"}],"rows":[{"day","owner","name","feature","calls","failed","input_tokens","output_tokens","cost_usd"}],"budget_used_usd","budget_usd":number|null}`. The budget is `ai_cost` of `GET /billing`. Days are in UTC, and `days` is at most 90 |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
 | `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
 | `GET /api/v1/paper/performance` | `PaperPerformance`: the daily equity curve, return, risk and a benchmark |
 | `GET /api/v1/audit?before=120&limit=100&person=&since=&until=&kind=orders` | `{"entries":[AuditEntry],"next":int\|null}`, newest first. `next` is the `before` of the following page; `limit` is at most 200. `person` is the start of a name and finds what they did and what is about them; `owner` finds the nameless login. `since` and `until` are days in India (`2026-12-22`), both included. `kind` is `orders`, `safety` (stops and limits), `people` (sign-ins and users) or `system` (the app itself) |
 | `GET /api/v1/paper/orders?limit=50&cursor=` | `{"orders":[OrderView],"next_cursor":str\|null}`, newest first. Send `next_cursor` as `cursor` for older ones; null means there are none. `limit` is at most 200 |
-| `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
+| `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order, and with a different order it gives 409 `conflict`. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
+| `PATCH /api/v1/paper/orders/{id}` body `{"quantity"?:int,"price"?:str,"trigger_price"?:str}` | `OrderView`: the same order, changed in one step. See [Change a waiting order](#change-a-waiting-order) |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
+| `POST /api/v1/paper/reset` body `{"starting_cash":str,"reason":str}` | `AccountSnapshot`: the practice account started again. For an admin with a recent login; see [Reset the practice account](#reset-the-practice-account) |
+| `GET /api/v1/paper/drafts` | `{"drafts":[Draft],"synthetic":bool}`: the caller's own that still wait; see drafts below |
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
-| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
+| `GET /api/v1/analysis/scan?signal&trend&pattern&sector&text&sort&descending&offset&limit` | `Scan`: `{"rows":[ScanRow],"total","read","stocks","loading","sectors","session","price_time","live","synthetic","source","score_version","score_tested"}`. Filtered, sorted (`score`, `change_pct`, `rsi`, `volume_ratio`, `symbol`) and paged (`limit` up to 200) on the server. `total` counts what fits. Its shape is in `harness_analysis/scan.py`. 409 `integration_off` while Live analysis is off |
+| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404. 409 `integration_off` while Live analysis is off, and an open stream then ends |
 | `GET /api/v1/preferences/layouts` | `{"layouts":[Layout]}`, by name: the caller's own |
 | `POST /api/v1/preferences/layouts` body `Layout` | `Layout`. Replaces the one of the same name, whatever its capitals; 409 with 30 already |
 | `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
 | `GET /api/v1/preferences/watchlist` | `{"symbols":["RELIANCE"]\|null,"version":0}`: the caller's own, in their order. Null until one was saved |
 | `POST /api/v1/preferences/watchlist` body `{"symbols":[..500 at most],"version":int}` | the saved list with its new `version`. Send the `version` you changed, 0 for the first; 409 when it isn't the newest: read it again and put your change on top. Any role may |
-| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one |
+| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false,"replaces":null,"attachment_ids":[]}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one. `replaces` is the text of the last question, to edit it: the new one and its answer take their place; 409 when that answer made a draft or a suggestion, or ran an order tool |
+| `POST /api/v1/chat/attachments?name=chart.png`, the file itself as the body | `{"id","name","media_type","size"}`. PNG, JPEG, WebP or PDF up to 5 MB; TXT, CSV or MD up to 200 KB; 100 MB for each person. 422 another kind or content that doesn't fit its name, 413 too large. Send the ids as `attachment_ids`: 5 files and 10 MB a message. A file that no message took is removed after 24 hours |
+| `GET /api/v1/chat/attachments/{id}` | the file. Only your own, 404 otherwise. A file goes with its chat; a retry or an edit keeps it. Without an AI model files are saved and not read, and the answer says so. With one they go to the model provider, as data and never as instructions |
+| `DELETE /api/v1/chat/attachments/{id}` | 204. Only your own, 404 otherwise |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}`. Only your own. The list has the newest 100; `?search=` looks in the titles and in what was written |
 | `PATCH /api/v1/chat/conversations/{id}` body `{"title":str}` | the conversation, as in the list |
 | `DELETE /api/v1/chat/conversations/{id}` | 204. Its messages go with it; orders, alerts and runs that came from it stay |
@@ -143,7 +167,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // price. A price that grows old is sent again with `quality:"stale"`. A comment line comes at least every 15 seconds.
 // Intraday bars are {"time":"ISO, UTC","open","high","low","close","volume"}, counted from 09:15 IST, the last one still
 // open. They cover the newest day the feed saw and `days` is ignored. They start with the feed, or with the API where
-// prices come over Redis, and there a high or low that lasted under 0.05 seconds can be missing. `meta.issues` says when
+// prices come over Redis, and there a high or low that lasted under 0.005 seconds can be missing. `meta.issues` says when
 // the first bar is after the open and when trades may be missing.
 // LinkedEvent  the headline as in Event ("title" and "source" are untrusted text) and its links:
 {"id","title","source","url":null,"country":null,"occurred_at":null,"links":[{"basis":"rule","rule_ids":["crude-ioc"],
@@ -155,17 +179,33 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // DailySourceStatus: the daily prices that the worker collects. Dates are sessions. One is expected from 08:00 IST
 // the next day, and "late" means that the expected one is not complete. "rows" and the rejected rows are those of
 // the last complete session. "problem" is set when a year has no holiday list, and then the gaps are not known.
-{"source":"sample|nse|bse","synthetic":false,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
+{"source":"sample|nse|bse|announcements","synthetic":false,"collecting":true,"on_screen":true,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
  "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
  "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
+// "collecting": the worker asks for each new day. "on_screen": these are the prices that the app shows.
+// MacroSeries. "day" and "value" are null before the first collection. "old": there should be a newer value by now.
+// "known_at" is when this app got the newest value, not when it was published, so never backtest with these.
+{"id":"DGS10","title","group":"rates|commodities|currency|inflation|india","unit":"%","every":"day|month","owner","day":"date"|null,
+ "value":4.1|null,"previous":4.0|null,"recent":[4.0,4.1],"known_at":"ISO"|null,"old":false}
+// Backfill. "sessions" is null until the worker has looked, and "not_ok" counts the days without a good file.
+{"id","source":"sample|nse|bse","start":"date","end":"date","status":"queued|running|done|failed|cancelled","stopping":false,
+ "sessions":240|null,"done":60,"not_ok":1,"error":str|null,"created_at","updated_at"}
 
 // Layout: a saved screen, without stocks or orders. "panels" may name one that this version lacks: skip it and say so.
 // Null in "chart" keeps what is on the screen. A share is a percent of its group.
 {"version":1,"name":"Morning","panels":["watchlist","orders"],"sizes":{"columns":{"left":19,"centre":58,"right":23}},
  "chart":{"timeframe":"1d"|null,"style":"candles|line"|null,"indicators":{"rsi":true}},
  "sections":null|{"left":["markets","movers"],"dock":["positions","orders"]}}
+// "sections" may hold "integration": ["vibe_factors"], the screen that the Integrations panel opens on.
 // "sections" says what stands in each place of the screen, in order. What it doesn't name is hidden. A layout from before
-// this field has none, or null: the places stay as they are.
+// this field has none, or null: the places stay as they are. The screen of an integration is a tab named "integration_<id>".
+
+// Workspace: how one person arranged the app. Other people of the organisation never see it
+{"arrangement":null|{"sections":{"left":["markets"],"dock":["orders"]},"sizes":{"columns":{"left":19,"centre":58,"right":23}}},
+ "columns":{"screener":["last","sector"]},                                    // a table that isn't named shows what fits
+ "watchlists":[{"name":"Banks","symbols":["HDFCBANK"]}],                      // 20 at most, with 100 stocks each
+ "screens":[{"name":"Dips","exchange":"NSE"|"BSE"|null,"text":"","sector":"Banks"|null,"presets":["oversold"],"sort":"rsi_14",
+             "descending":false}]}                                            // 30 at most
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
@@ -184,21 +224,36 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   A past day with real prices still holds today's stocks, not those that left the market since. `meta.issues` says so.
 
 // ScreenerData. `total` counts the rows of every page
-{"rows":[{"symbol":"ZELQORA","name":"...","sector":"IT","last":101.5,"change_pct":0.42,"volume":1200,"rsi_14":55.1|null,
- "sma_50":98.2|null,"high_52w":120.0,"low_52w":80.5}],"total":40,"meta":DataMeta}
+{"rows":[{"symbol":"ZELQORA","name":"...","sector":"IT","last":101.5,"change_pct":0.42,"volume":1200,
+ "volume_ratio":1.8|null,"delivery_pct":61.2|null,"rsi_14":55.1|null,"sma_50":98.2|null,"high_52w":120.0,"low_52w":80.5}],
+ "total":40,"flows":{"fii_net_cr":-1234.5,"dii_net_cr":987.0}|null,"meta":DataMeta}
 // From daily bars up to `meta.as_of` only, adjusted as `meta.adjusted` says. `change_pct` is from the stock's previous close.
 // `rsi_14` is Wilder's over at most 400 days, null under 15 sessions. `sma_50` is null under 50 sessions. The 52-week high
 // and low use the day's high and low of the last 365 days, or since listing. A stock with no price in the newest session
-// or none before it has no row, and `meta.issues` names it.
+// or none before it has no row, and `meta.issues` names it. `volume_ratio` is the volume over the mean of the 20 sessions
+// before it, null under 21 sessions. `delivery_pct` is the percent of the traded shares that were delivered, and `flows` what
+// foreign and Indian institutions bought less what they sold in the whole market, in crore rupees. Nothing loads these two
+// for real prices yet, so there they are null. With sample prices they are made up, under the same `meta.synthetic`.
 
 // AnnouncementList: what a company told NSE. "category", "subject" and "attachment" are untrusted text.
 {"symbol":"INFY","announcements":[{"date":"2026-12-21","category":"Board Meeting","subject":"...","attachment":null|"https://..."}],
- "meta":{"source":"...","as_of":"ISO","synthetic":false,"rejected":0,"issues":[str]}}
-// It comes from the files of `oq sync-announcements`; with none, it is a made-up sample. "rejected" counts the invalid rows
+ "meta":{"source":"...","as_of":"ISO","synthetic":false,"rejected":0,"issues":[str],"loaded":true}}
+// It comes from the files of `oq sync-announcements`. With none, it is a made-up sample beside sample prices. Beside real
+// prices the list is then empty, with "loaded":false and the reason in "issues", and the service says `not_configured`. "rejected" counts the invalid rows
 // of the files. They hold a day and no time, so a row counts as public from the end of its day in India, or from when its
 // file was written if that was earlier.
 
 // AnnouncementFeed {"announcements":[as above, and "symbol"],"more":bool,"meta":as above}. "more" says that older ones are left out.
+
+// StockTimeline: what happened to one stock in the last 90 days. "title", "detail", "source" and "url" are untrusted text.
+{"symbol":"INFY","items":[{"id":"announcement:9f...","kind":"announcement|news|price_move","date":"2026-12-21","time":"ISO"|null,
+  "title":"...","detail":"..."|null,"source":"...","url":null|"https://...","synthetic":false}],
+ "more":false,"meta":{"as_of":"ISO","days":90,"large_move_pct":5.0,"synthetic":false,"issues":[str]}}
+// It is joined at each read from what is stored already, so an item is there once and keeps its "id". "date" is the day in
+// India. An announcement and a close have no time, so "time" is null. A price move is a close at least `large_move_pct` away
+// from the one before, or the live price of a day without a close yet. News is there when a rule links it to the stock, with
+// the strongest reason in "detail". Each made-up item has its own `synthetic:true`, and there is none beside real prices. A
+// source that can't be read is named in "issues", and the others still show.
 
 // BacktestSpec
 {"strategy":"momentum|mean_reversion|equal_weight","symbols":[]|null,"start":null,"end":null,"lookback":126,"top_n":5,
@@ -217,8 +272,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "forecast":ForecastView}],"bearish":[..],"nearest":[ForecastView],"considered":40,"left_out":{"direction_unclear":3},"without_forecast":0,"synthetic"}
 // ForecastView {"id","symbol","model_id","model_retired":bool,"horizon":5,"as_of":"date","target_day":"date","made_at","late":bool,
 //   "probability":0.57,"probability_target","probability_loss","target":0.03,"loss":0.03,"expected_return","round_trip_cost",
-//   "net_expected_return","left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
-// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","track_record":TrackRecord}
+//   "net_expected_return","reasons":[{"measure":"The price change over 20 sessions","effect":"raised|lowered"}]|null,"breaks_at":106.0,"watched":true,"left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
+// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","test":ModelTest|null,"track_record":TrackRecord}
+// ModelTest {"sessions":312,"net_per_period":0.001|null,"low":-0.003|null,"high":0.005|null,"failed_checks":9}
 // TrackRecord {"finished":132,"right":71,"right_share":0.54|null,"gain_share":0.52|null,"sessions":14,"since":"date"|null,"needed":100,
 //   "enough":true,"waiting":40,"without_result":1,"late":0,"calibration":[{"low":0.5,"high":0.6,"forecasts":80,"mean_probability",
 //   "gain_share","gain_low","gain_high"}]}
@@ -253,9 +309,11 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // "actor" of a sign-in or sign-out is the session it began or ended, "session:asha:1a2b3c4d". A refused one is "anonymous", or
 // "anonymous:asha" when that name exists.
 // AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null,"orders":[AuditOrder],
-//   "user":"ravi"|null,"user_change":{"role_before":"viewer"|null,"role_after":"trader"|null,"done":["turned_off|turned_on|new_password|temporary_password"]}|null}
+//   "user":"ravi"|null,"user_change":{"role_before":"viewer"|null,"role_after":"trader"|null,"done":["turned_off|turned_on|new_password|temporary_password|new_email"]}|null,
+//   "integration":"Factor lab"|null}
 // "user" is whose account or sign-in it is about. "user_change" is there when an admin asks and a user was added, changed or
 //   removed: a role is null on the side that has none, and on both when it stayed the same.
+// "integration" is the title of the one that was turned on or off or got new settings.
 // AuditOrder {"id":str|null,"symbol","side","quantity"}: what the entry is about, as it was after the change. `id` is null for
 //   a draft, whose order only an admin sees. A sign-in, a stop and a change of limits have none.
 // Books = "ok|pending|differences|unreadable|unknown"
@@ -268,6 +326,13 @@ Forecasts are saved by the worker each evening, and the API only reads them:
 - A track record is of one model. It counts each forecast made in time whose result is known, also those that a limit kept out of
   the ranking. `right`: a gain followed a chance of 50% or more, or none followed a lower one. `gain_share` is how often a gain
   followed at all, so compare `right_share` with it. Many forecasts end on the same day, and `sessions` counts the days.
+- `test` is what the model did on past sessions it was not trained on, before its first forecast: what its picks made on average
+  over one horizon after costs, with 90% confidence, and how many of the checks for approval it failed. It is no track record.
+- `reasons` are the inputs that weighed most in `probability`, strongest first. They say how the model got there, not why the
+  price will move. Empty: the model gives every stock the same chance. Null: the forecast didn't keep them.
+- `breaks_at` is the price that would prove the forecast wrong: `loss` against its direction, from the close it starts from. A
+  `watched` forecast is checked against every live price until its last day, and each organisation gets a message under Alerts
+  when the price has been there. Late ones, those a limit kept out and, with real prices, those of a model on trial aren't.
 - `enough` is false below `needed` (100) finished forecasts. Say then that the track record is too short.
 - Results come from the app's prices at each new session and are not stored. `result` is `none` when nobody could trade the stock
   or a price is missing.
@@ -292,7 +357,8 @@ stream and in a saved chat has plain dates and rupees and no ids. The model gets
 
 With no Gemini key the chat runs in `commands` mode. Plain questions work there: fixed rules
 (`harness_api/chat/understand.py`) pick the tools, and the answer is worded from their data (`chat/script.py`). What the
-rules can't place gets an answer that says so. It names no setting, since customers read it too. Text from outside is never repeated in such an
+rules can't place gets an answer that says so, naming no setting, since customers read it too. A message may hold up to 4 asks: each gets its tools and its answer in
+order, and what was left out is named. An order is still read from the whole message, never from a part of it. Text from outside is never repeated in such an
 answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
@@ -304,6 +370,19 @@ earlier message holds, or leaves out the track record of a forecast, the app add
 `create_alert` with `alert`, or changes the watchlist in the browser. The chat may use them only when the person's own
 message is about an alert or the watchlist, and it can never call `create_alert` itself.
 
+`screen_stocks {text, sector, presets}` finds stocks with the filters of the screener. The model only picks the filters:
+`presets` of `gainers`, `losers`, `oversold`, `overbought`, `above_sma`, `near_high`, `high_volume` (over 1.5 times the usual
+volume) and `high_delivery` (over 60% delivered). Code finds the stocks, from the same figures as `/market/screener`. Its data is
+`{"filters":{"text","sector","presets"},"sort":{"key","descending"},"matches","rows":[at most 10 ScreenerRow],"total","flows","meta"}`,
+where `sector` is written as in the rows. The web app shows the filters on a card that opens them in the screener, to change or
+save. `packages/harness/tests/screen_cases.json` keeps the filters of the chat and of the screen the same.
+With no model, the fixed rules don't use this tool yet.
+
+`get_daily_leads {day?}` gives the data of `GET /leads`, and `get_lead_record {limit: 1-50}` that of `GET /leads/record`. Both only
+read what the worker saved. A viewer, a goal and a person's own assistant (MCP) may use them, as they may `screen_stocks`. The
+titles of sources are marked as text from outside. With no model, "What are today's leads and why?" and "How did past leads do?"
+use them, and so does the fixed summary of a goal.
+
 A tool in the chat needs the same role as in `POST /tools/{name}`.
 
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.
@@ -313,7 +392,7 @@ invented (for example `ZELQORA`), so real tickers are unknown until a real provi
 sends a `: still working` comment line every 15 seconds.
 
 ```jsonc
-// ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at"}
+// ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at","attachments":[{"id","name","media_type","size"}]}
 // Conversations list {"conversations":[{"id","title","created_at","updated_at"}]}
 // OrderTicket also takes "client_order_id". It is required when you place an order. OrderView also has "price","trigger_price".
 // OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.
@@ -325,7 +404,9 @@ sends a `: still working` comment line every 15 seconds.
   the charges of each day. It sends the orders of the strategy through a paper account of its own, with the default
   risk limits, and never touches yours. It runs in the same worker processes, time limit and rate limit, and nothing is
   saved. Its data is `{"spec","metrics","warnings",...,"orders_filled","orders_refused","stopped_on","equity":[{"date","value"}]}`.
-- A `client_order_id` works once. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
+- Shares can't be sold on the day they were bought. From the next day on they can (T+1), also before that day's close.
+  `sellable_quantity` is what an order placed now can sell.
+- A `client_order_id` works once. Used again with a different order it gives 409 `conflict` and places nothing. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
   and places nothing.
 - A backtest that is posted runs in a worker, with whole-share orders through the paper account (`engine` is `paper`).
   Read `/{id}` or the list once a second while it is `queued` or `running`; `progress` counts sessions. A `running`
@@ -336,7 +417,14 @@ sends a `: still working` comment line every 15 seconds.
   don't compare the two. `start_backtest` and `get_backtest` are the background run.
 - `figures` and `run_card` come from `packages/backtest`; its README says what is in them. `dp` is the depository charge.
   The web app reads `orders_filled`, `orders_refused` and `orders_cancelled` (a count for each reason) and `stopped_on`
-  of `figures`, and `versions`, `commit`, `uncommitted`, `result_hash` and `spec.limits` of `run_card`.
+  of `figures`, its `whole_period`, and `versions`, `commit`, `uncommitted`, `result_hash` and `spec.limits` of `run_card`.
+- If a risk limit stops a run before its last session, `metrics` and `folds` (and `from`, `to`, `sessions` and the other
+  figures of `figures`) end on `stopped_on`. `figures.whole_period` then has every session, held stocks included:
+  `{"from","to","sessions","metrics","not_defined","before_costs","benchmark","sharpe_interval"}`. It is null for any
+  other run, and missing from runs saved before this. `equity` always has every session. `replay_backtest` has
+  the same `whole_period`, and `get_backtest` gives `stopped_on` and `whole_period` beside its metrics.
+- `figures.lookahead` says whether the strategy version reads future prices: `[]` when nothing was found, null when there
+  were too few prices to check, else `[{"day","scrambled_after","symbols","error"}]` and the first of `warnings` says so.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
   outcome isn't confirmed),
@@ -357,7 +445,7 @@ sends a `: still working` comment line every 15 seconds.
 
 ## Real-time analysis (`packages/analysis`)
 
-Tools: `get_quote`, `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
+Tools: `get_quote`, always there, and while the integration `live_analysis` is on `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
 The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status` is `live`, `stale` or `closed`.
 The summary of `get_live_analysis` names the newest candlestick pattern, if there is one.
 A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
@@ -410,16 +498,36 @@ with the routes below. Alerts are tools, run with
 - E-mail leaves through the server's own mail server, so nobody names a host. A webhook must be https and on the public internet. That is
   looked at when it is saved and again at every send, which goes to the address that was checked, and redirects are not followed.
 - The first organisation's own target takes the place of the one in the settings.
-- `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. Without live prices, all are, and the `monitoring` service says `not_configured`, so the web app keeps price alerts in the browser.
+- `event` alerts hear of each newly loaded announcement (`"kinds":["announcement"]`, with its category as a tag) and each newly stored story
+  (`"kinds":["news"]`, with its category as a tag, for the stocks in its `impacts`), within about 30 seconds and once each, also after a
+  restart. What was there before the alert never fires it, nor does a story older than 6 hours or an announcement older than 5 days. They are
+  linked to NSE shares only, so another exchange's `instrument_id` is refused (400). What comes from sample announcements has `is_sample`
+  true and `[SAMPLE]` in the title, and never ends an alert that waits for real ones. Sample headlines fire nothing.
+- `daily_loss` alerts look at the organisation's own paper account every 30 seconds and fire once a session. The loss of a session counts until
+  the next one opens, because with daily prices it is known only after the close.
+- On sample prices without the live feed, alerts that need a price are refused (400), and the `monitoring` service says `not_configured`, so
+  the web app keeps price alerts in the browser.
+- With real daily prices and no live ones, the worker checks alerts once each evening, after the day's prices load, and never on the prices
+  of an earlier session. It takes `price_level`, `percent_move` without `window_seconds`, and `volume_jump` with `"interval":"1d"`, which is
+  the day's volume beside the average of the last `lookback_bars` sessions. Others that need a price are refused (400), and so is `1d` for volume on live prices.
+  A rule fires at most once for each session. The title and body name the day of the close, and the body has what the company told NSE that
+  day. An alert whose `expires_at` is before the evening check misses that day's close.
 - One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.
 - From the chat, alerts can be read but not changed.
 
 ## When paper orders fill
 
-- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the next
-  close. If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour
-  of a session (from 15:00 IST on a normal day) or later, it is for the next session. Screens should
-  say "waits for the next session's close".
+- With sample prices and `PRACTICE_FILLS` (on by default), a waiting order fills at the first sample price that is newer
+  than it and that it takes, within seconds for a market order. While the market is shut, that is a practice session on
+  the last trading day. Every fill passes the risk limits and the kill switch again. When no sample price comes, the
+  order is tried at the next close, as below. Real prices never fill an order this way.
+- `fills_in` and `fills_on` of an `OrderView` say where the order is tried next, or where it filled: `CLOSE`, `DAY` (a
+  trade while the market is open) or `PRACTICE`, and the day. `fills_in` of `AccountSnapshot` is where an order placed now
+  is tried first. Shares can't be sold in the session they were bought in, so such a sale waits for the next one.
+- In a practice session an order can be placed on a day without a session. It is then for the next one.
+- Otherwise an order is tried at the next close. It never fills when it is placed: it comes back `OPEN` (or `REJECTED`).
+  If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour of a session (from 15:00
+  IST on a normal day) or later, it is for the next session. Screens should then say "waits for the next session's close".
 - On a day without a session an order is `REJECTED` with `reason_code` `NO_SESSION`. The reason names
   the holiday and the next session. Weekends count too, and so does a year with no holiday list,
   unless the prices are sample prices.
@@ -431,6 +539,32 @@ with the routes below. Alerts are tools, run with
   is taken once for each stock and day.
 - A split or bonus changes the shares held from the morning of its ex-date, pays cash for any part of
   a share, and cancels the orders placed before it (`reason_code` `CORPORATE_ACTION`).
+
+## Change a waiting order
+
+`PATCH /api/v1/paper/orders/{id}` takes a new `quantity` (shares in all), `price` and `trigger_price`. What is left out
+stays; the stock, side and type never change.
+
+- It is one step. A fill or a cancel at the same moment comes before it or after it, and the answer says which.
+- Every risk limit and the kill switch are checked again, without counting the order twice. A refusal is 409 `conflict`
+  with the reason, and the order waits on unchanged. One for a loss limit also stops trading, as for a new order.
+- A changed order is as new: no price from before the change fills it, and a change in the last half hour of a session or
+  later is for the next one.
+- 404 for an order that isn't there, 409 for one that no longer waits, 422 for a price that its type doesn't take.
+- After a change, the `client_order_id` with the first values gives 409 and places nothing.
+
+## Reset the practice account
+
+`POST /api/v1/paper/reset` starts the account of the caller's organisation again with `starting_cash`, from `10000` to
+`100000000` rupees. It needs an admin who signed in a few minutes ago. The API token and the chat get 403.
+
+- Waiting orders are cancelled (`reason_code` `ACCOUNT_RESET`). Shares, profits and charges start at nothing. The day's
+  loss stays counted until the next session, so a reset is no way around the daily loss limit.
+- Nothing is deleted. New ledger entries of the kind `RESET` take the old balances out, `GET /paper/orders` and the audit
+  log (`trading.reset`) keep what came before, and `reset_at` of `AccountSnapshot` says when it was. `orders` there and
+  `GET /paper/performance` begin at the reset.
+- The risk limits stay, and so does the trading state: a stopped account stays stopped until an admin allows trading.
+- 409 while the books don't match.
 
 ## Login
 
@@ -496,10 +630,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions","email":str|null}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users` and `/billing`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **viewer** reads: every GET but `/users`, `/billing`, `/integrations`, `/admin/...` and `/platform/...`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
-- **admin** also changes limits, sets trading back to `ACTIVE`, manages users and chooses the plan.
+- **admin** also changes limits, sets trading back to `ACTIVE`, manages users, chooses the plan and sees what the AI costs, all of their own organisation.
 
 A route that writes must be on a line of `harness_api/auth/permissions.py`, which is what the Roles screen shows. A test compares the two.
 
@@ -541,6 +675,7 @@ E-mail and company sign-in, both off unless the server's settings turn them on:
 - An address belongs to one user of an organisation. Only an admin sets it, or an invitation that had it, because whoever reads its
   mail can choose a new password. A change ends the links that were sent before, and the old address is told.
 - With `SMTP_HOST`, links go by e-mail and are shown to nobody. When one can't be sent, `mail_failed` is true and the secret is shown.
+  A new link to an address ends the earlier one.
   An organisation may make 100 links an hour. Addresses are in no log and not in the activity log.
 - A link for a forgotten password works for one hour, and three are sent an hour. None goes to an account that is off, or to an operator.
   Asking counts apart from the sign-in tries, with the same limits.
@@ -590,8 +725,59 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
   `WEB_REQUESTS_PER_SECOND` from one address, 413 for a body over 1 MB, and 503 `unavailable` while the API starts.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
   So does every WebSocket handshake, with or without a cookie, unless it brings the token.
-- Changing limits or users, and allowing more trading, need a person whose login is under 5 minutes old
+- Changing limits, users or integrations, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
+
+## Platform health
+
+For an operator only. Its jobs and events are those of every customer. A retry and a cancel need a recent sign-in and are in the audit log as `job.retry` and `job.cancel`, in the same
+transaction. The payload of a job or an event is never sent. Shapes: `harness_api/platform_health.py`.
+`Level = "ok"|"warning"|"down"|"not_configured"`.
+
+| Endpoint | Result |
+|---|---|
+| `GET /api/v1/platform/health` | `{"at","parts":[{"name","level","detail"}],"processes":[{"process","level","instances","heard_at"}]}`. A process is `ok` when it was heard from in the last minute |
+| `GET /api/v1/platform/jobs?status&kind&offset&limit` | `{"jobs":[JobView],"total","counts","kinds"}`, the last changed first |
+| `POST /api/v1/platform/jobs/{key}/retry` | `JobView`. A failed or cancelled job starts from the beginning. 409 for any other |
+| `POST /api/v1/platform/jobs/{key}/cancel` | `JobView`. 409 when it has ended |
+| `GET /api/v1/platform/events?waiting&limit` | `{"relay","detail","waiting","lag_seconds","events":[EventView]}` |
+| `GET /api/v1/platform/backups` | `{"level","detail","archiving","last_archived_at","last_failed_at","failed_count","runs":[BackupRun]}`. `infra/backup/take.sh` writes a run when it has finished |
+
+## Integrations
+
+An integration is an open source project or an outside service that an operator turns on and off for every customer while the app runs. Each is one file in
+`apps/api/src/harness_api/integrations/catalogue/`.
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/v1/integrations/summary` | `{"integrations":[{"id","title","on":bool,"state":State}]}`, for every role. `on` is whether its screens and tools work now |
+| `GET /api/v1/integrations` | `{"integrations":[Integration]}`, for an operator |
+| `PATCH /api/v1/integrations/{id}` body `{"revision":int,"enabled"?:bool,"settings"?:{}}` | `Integration`. `settings` has only the fields to change. 409 `conflict` when `revision` isn't the newest, 422 when a setting doesn't fit |
+| `POST /api/v1/integrations/{id}/test` body `{"settings"?:{}}` | `{"ok":bool,"health":Health,"detail"}`: asks the service, with these settings if there are any. Nothing is saved. `ok` is true for `ok`, and for `degraded` while it shows a sample: it can be turned on. With a value missing in `.env` it is `not_configured`, and `detail` names it |
+
+```jsonc
+// State = "off" | "needs_setup" | "starting" | "live" | "degraded" | "error". The operator picks on or off; the app works out the rest.
+// Integration
+{"id":"worldmonitor","title","summary","category","licence","setup":"what to do on the server first","adds":["what stops when it is off"],
+ "enabled":true,"state":State,"detail","checked_at":"ISO"|null,"revision":3,
+ "settings":{"cache_seconds":60},"settings_schema":{/* JSON Schema of settings */},
+ "env":[{"name":"WORLDMONITOR_API_KEY","label","required":false,"set":true}],
+ "processes":[{"process":"api|worker|market","state":State,"detail","checked_at"}],"updated_by":str|null,"updated_at":"ISO"|null}
+```
+
+- The last three routes need an operator at the screen, and the last two a recent sign-in. A token and the chat can't call them. Each change is in the audit
+  log as `integration.on`, `integration.off` or `integration.settings`, in the same transaction.
+- Keys and addresses stay in `.env`. `env` says only whether each is set.
+- Every process takes a change over within 15 seconds, or at once with PostgreSQL. It is `live` only when each process it needs has the
+  newest revision and says that it works.
+- Until an operator first uses the switch, what `.env` sets up is on: WorldMonitor with `WORLDMONITOR_URL`, AI chat with
+  `GEMINI_API_KEY`, and the NSE and BSE prices named in
+  `DAILY_PRICES`. `MARKET_PROVIDER=bhavcopy` turns the NSE prices on too, unless `MARKET_SYNC` is false. LightGBM, AI research and live analysis are on too, because
+  what they do is older than their switches. Everything else is off.
+- OpenBB and WorldMonitor need an address. Without one, and while the app's prices are made up too, they show made-up figures instead of
+  `needs_setup`: `degraded`, with `synthetic:true` in what they send. Nothing of it is stored, and beside real prices there is no sample.
+- While it is off, its tools are in neither `/tools` nor the chat, its jobs don't run, and its own routes answer 409 `integration_off`.
+  `/intelligence/events` is older than this and stays 200 with what is stored.
 
 ## Data and closing an account
 
@@ -600,12 +786,13 @@ Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, be
 organisation; another gets 429.
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
-- Your own: login, sessions, watchlist, layouts, chats, backtests, research, order drafts and what the activity log says about you.
+- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research, order drafts and what the activity log says about you.
 - The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
-- Closing deletes the login, sessions, watchlist, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
-  stay, because they are shared. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
+- Closing deletes the login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research and drafts at once. Paper orders and alerts
+  stay, because they are shared,
+  and so do the costs of AI calls, because the month's cap of the organisation counts them. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
 - When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.
 
 Both hold only the caller's organisation, and the public news, models and forecasts. `tenancy` picks the rows, as for every other query.
@@ -646,6 +833,159 @@ screen says "Price not set". No call takes a card.
   retries too, and deleting a chat gives nothing back. A backtest that was done before, a request for research that is already
   waiting and work that doesn't start are not counted.
 
+## Your brokers and your own assistant
+
+A person connects their own broker to see what they hold. It reads only: no address here places, changes or cancels
+an order. The only brokers are practice ones inside the app (`practice` for India, `practice-global`,
+`practice-currency`), so no real account is reached. A connection is its owner's alone, also inside an organisation.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/brokers` | | `Brokers = {"brokers":[{"id","title","sample":bool,"markets":[str],"currencies":[str],"notice","state":"not_connected\|waiting\|connected\|login_needed","account_label":str\|null,"connected_at","expires_at"}]}` |
+| `POST /api/v1/brokers/{broker}/connect` | | `{"state","login_url":str\|null}`. Trader, a person, signed in a few minutes ago. With no `login_url` the app shows the login itself and the code is `practice` |
+| `POST /api/v1/brokers/{broker}/callback` | `{"state","code"}` | `Brokers`; 409 when `state` ran out (10 minutes) or was used |
+| `DELETE /api/v1/brokers/{broker}` | | `Brokers`; 404 when it isn't connected |
+| `GET /api/v1/brokers/{broker}/portfolio` | | `{"holdings":[{"symbol","market","asset_type":"equity\|etf\|currency_future","currency","quantity","multiplier","average_price","last_price","value","profit"}],"cash":[{"currency","amount"}],"as_of"}`. Amounts are text and stay in their own currency. 409 when a login is needed: each day's ends at 06:00 India time |
+| `GET /api/v1/mcp-keys` | | `Keys = {"path":"/api/v1/mcp","keys":[{"id","name","created_at","expires_at","last_used_at"}]}` |
+| `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days. A password change, a forced sign-out or turning the account off removes them |
+| `DELETE /api/v1/mcp-keys/{id}` | | `Keys` |
+| `POST /api/v1/mcp` | MCP (JSON-RPC, streamable HTTP, stateless) | Opens with `Authorization: Bearer <key>` and nothing else. Offers the tools that only read, `get_broker_holdings` among them, as its maker. At most 60 tool calls a minute |
+
+## Goals: reports that the assistant writes by itself
+
+A goal is a saved wish such as "Each evening, check my watchlist and my brokers and tell me what changed", with a time in
+India, daily or on chosen weekdays, and a last day. The worker runs it as its owner and saves a report. A goal is its owner's
+alone, also inside an organisation.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/goals` | | `Goals = {"goals":[{"id","text","at":"18:00","weekdays":[0-6],"ends_on":date,"created_at","state":"active\|paused\|ended","next_run_at":datetime\|null,"newest_run":GoalRun\|null}],"most_active":5}`. `weekdays` 0 is Monday, and an empty list is every day |
+| `POST /api/v1/goals` | `{"text","at","weekdays","ends_on"}` | 201 `Goals`; 409 with 5 active ones; 422 for a slash command or a last day more than 90 days ahead |
+| `PUT /api/v1/goals/{id}` | as `POST` | `Goals`. Changes it in place and keeps its reports; a new time never runs for one that has passed. 409 when an ended one has no room to start again |
+| `PATCH /api/v1/goals/{id}` | `{"paused":bool}` | `Goals`; 409 when there is no room for it, or it has ended |
+| `DELETE /api/v1/goals/{id}` | | `Goals`. Its reports go too |
+| `POST /api/v1/goals/{id}/runs` | | 202 `GoalRuns`: one more run now, as `waiting`. 409 while one waits or runs, or when the goal has ended. Counts as a chat message for the rate limit |
+| `GET /api/v1/goals/{id}/runs` | | `GoalRuns = {"runs":[GoalRun]}`, the newest 100. `GoalRun = {"id","scheduled":bool,"status":"waiting\|running\|done\|failed","error":str\|null,"created_at","finished_at"}` |
+| `GET /api/v1/goals/{id}/runs/{run_id}` | | `GoalRun` with `"report"` (Markdown) and `"tool_calls"`, which are as in a chat message |
+
+- Reading needs a viewer. The rest needs a trader who is a person: a script, the chat and a goal can't do it.
+- **A run only reads.** It has the rights of a viewer, and never counts as a person at the screen. It may use the tools a
+  viewer may, `get_broker_holdings` among them, and `propose_alert` and `propose_watchlist_change`, which change nothing
+  until a person presses the card in the report. The two also need the goal's own words to be about them. Everything else
+  is refused in code, whatever the model asks for: orders, drafts, stops, limits, backtests and research. Slash commands do
+  nothing.
+- A goal runs at most once a day by the clock. A worker that was off runs what it missed in the last 6 hours, and no more.
+- With no AI model the report is a fixed summary of the market, the watchlist, the brokers and the paper account.
+- Each run counts as an assistant message of the plan, and its AI cost counts in the month's budget. `CHAT_TOTAL_TIMEOUT_SECONDS`
+  is its time limit. A failed run says why in `error`. One that is not done after an hour counts as failed.
+- Nothing runs for someone who was turned off, who is no trader any more or who still has to finish their sign-in, nor in an
+  organisation that is suspended or closed. Removing a person removes their goals and reports.
+- The activity log has `goal.create`, `goal.change`, `goal.delete`, `goal.run_now` and `goal.run`, without the words of the goal.
+- The worker is needed: without `python -m harness_api.worker`, a run stays `waiting`.
+
+## Daily leads
+
+A lead is one stock worth looking at after a session, with reasons and what speaks against it. It is not an order or
+advice. The worker saves one list for each session and it is never changed. Sample and real lists are kept apart, and
+these routes answer with the kind that `MARKET_PROVIDER` shows.
+
+| Method and path | Answer |
+|---|---|
+| `GET /api/v1/leads?day=YYYY-MM-DD` | `Leads = {"day":date\|null,"synthetic":bool,"recorded_at":datetime\|null,"unlisted_day":date\|null,"leads":[Lead],"issues":[str]}`. Without `day`, the newest list. `day` is null when nothing is saved. An empty `leads` with a `day` means that the rules found nothing that day. `unlisted_day`, only without `day`, is a newer session that has prices and no list |
+| `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int}`, newest first. `totals` is over all leads, `rows` is one page |
+
+- `Lead = {"instrument_id","symbol","name","rank":1-10,"rules":[str],"reasons":[str],"against":[str],"close":str,"invalid_below":str,"sources":[{"title","url":str\|null}]}`. `close` is the close of `day`. A source's title is untrusted text.
+- `LeadRecordRow = {"day","instrument_id","symbol","name","rank","rules","close","invalid_below","broken":bool\|null,"results":[{"horizon","status":"open\|done\|no_result","ended_on","return_pct","average_pct"}]}`
+- `LeadTotal = {"horizon","finished","open","without_result","beat_average","mean_return_pct","mean_average_pct","enough":bool}`
+- Both need a viewer. Nothing over HTTP writes a list.
+
+The rule behind a lead can be tested on past prices. The worker does it, one at a time. The same rule, prices and version of
+the app are tested once, for everyone.
+
+| Method and path | Answer |
+|---|---|
+| `POST /api/v1/leads/rule-tests` | Body `{"rule":"breakout\|announcement"}`. `LeadRuleTest`, with 202, or 200 when it was done before. Asking again for a failed one starts it again. Needs a trader. 400 `tool_error` when the rule needs announcements and none are loaded. Counts in the backtests per minute, not in the plan |
+| `GET /api/v1/leads/rule-tests/{test_id}` | `LeadRuleTest`. Read it every few seconds until `state` is `done` or `failed`. Needs a viewer |
+
+- `LeadRuleTest = {"id","rule","state":"queued\|running\|done\|failed","synthetic":bool,"error":str\|null,"report":LeadRuleReport\|null}`
+- `LeadRuleReport = {"source","synthetic":bool,"data_version","first":date,"last":date,"days","quiet_days","stocks","charges":str,"needed":100,"results":[LeadRuleResult],"cautions":[str]}`. The rule was asked on `days` sessions from `first` to `last`, for at most ten leads each, and found none on `quiet_days`. `charges` says in words what was taken off. With `synthetic`, the result proves nothing.
+- `LeadRuleResult = {"horizon","leads","lead_days","open","without_result","stopped","gained_pct","beat_average_pct","before_charges_pct","mean_return_pct","mean_average_pct","difference_pct","error_pct","worst_run":{"first","last","days","difference_pct"}\|null}`. `leads` are the finished ones. The figures are percent, after charges except `before_charges_pct`, and null when no lead has finished.
+
+### The evening brief: the top leads, researched
+
+Once for each session, the worker researches the first `IDEA_DESK_STOCKS` leads (not set: 3, or 0 where plans are sold; 0 turns it off) for each organisation that is
+not suspended, and saves one ranked brief. It never drafts or places an order.
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/v1/ideas?day=YYYY-MM-DD` | `{"synthetic":bool,"stocks":int,"brief":IdeaBrief\|null,"waiting_day":date\|null}`. Without `day`, the newest brief. `stocks` is the setting. `waiting_day`, only without `day`, is a newer list of leads that has no brief, or not yet. Needs a viewer |
+
+- `IdeaBrief = {"day":date,"synthetic":bool,"made_at":datetime,"analysed":bool,"ideas":[Idea]}`. Without an AI model `analysed` is false, and the facts are listed and not weighed. A day without leads has a brief without ideas.
+- `Idea = {"rank","lead_rank","instrument_id","symbol","name","close":str,"invalid_below":str,"reasons":[str],"against":[str],"why_not":str\|null,"proven_for":int,"proven_against":int,"speaks_for":[IdeaPoint],"speaks_against":[IdeaPoint],"facts":[IdeaPoint],"unknown":[str],"notes":[str],"synthetic":bool}`. `reasons` and `against` are those of the lead. `why_not` says why a stock was not researched.
+- `IdeaPoint = {"text","opinion":bool,"synthetic":bool,"sources":[{"title","url":str\|null}]}`. A model that had read the web may have written the text: show it as plain text. `synthetic` marks what rests on made-up samples.
+- Fixed rules make the order: researched stocks first, then how many more proven points speak for a stock than against it, then the order of the leads.
+- The runs are ordinary research runs under the switch `ai_research`. They count in the plan's research runs, in the organisation's AI budget, and in the caps of a person called "Idea desk". What can't be started is in the brief with the reason.
+- The brief is saved when all runs have ended, or after two hours or at the next open with what there is.
+
+### The evening's leads by e-mail
+
+Off until a person turns it on for themselves. It goes to the e-mail address of their own account and nowhere else.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/lead-messages` | | `LeadMessages = {"on":bool,"when_empty":bool,"available":bool,"email":str\|null,"last":{"day":date,"sent":bool}\|null}`, about the caller alone. `available` is false without a mail server (`SMTP_HOST`) or without an address |
+| `PUT /api/v1/lead-messages` | `{"on":bool,"when_empty":bool}` | `LeadMessages`. `when_empty` asks for a message on a day without a lead too. 409 to turn it on without a mail server, an address or an account of one's own |
+
+- Reading needs a viewer. Changing it needs a trader who is a person, not a script.
+- At most one for each person and day. It is sent within a minute or so after the list is saved, by the API and not the worker.
+- Quiet hours start at 22:00 IST: a list that is saved later, or on a later day, is not mailed. It is in the app.
+- The day is marked before the mail leaves, so a message that fails is not tried again. `last.sent` is then false.
+- Sample leads say so in the subject and in the first words.
+- Nothing goes to someone who was turned off, who is no trader any more or who still has to finish their sign-in, nor in an
+  organisation that is suspended or closed. Removing a person removes their choice.
+- The activity log has `lead_messages.change`, without the address.
+
+## Assistant settings
+
+What a person wants of the assistant. Theirs alone, also inside an organisation. Scheduled goal runs follow
+the instructions and the saved facts too, before the rules of a goal, which win. They leave the limits aside, and do not
+use a tool that is switched off.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/assistant/settings` | | `Settings = {"instructions":str,"max_steps":int\|null,"max_tokens":int\|null,"most_steps":int,"most_tokens":int,"model":str\|null}`. A null limit is the server's own, `most_steps` or `most_tokens`. `model` is null with no AI model |
+| `PUT /api/v1/assistant/settings` | `{"instructions","max_steps","max_tokens"}` | `Settings`. 403 for a viewer or anyone who is not a person who logged in; 422 for more than 4000 characters or a limit above the server's |
+| `GET /api/v1/assistant/tools` | | `{"tools":[{"name","description","effect":"read\|simulate\|act\|admin","on":bool}]}` |
+| `PUT /api/v1/assistant/tools/{name}` | `{"on":bool}` | The same list. 403 as above; 404 for a name that is no tool |
+| `GET /api/v1/assistant/skills` | | `Skills = {"skills":[{"id","name","description","body","updated_at"}],"most":20}`, by name |
+| `POST /api/v1/assistant/skills` | `{"name","description","body"}` | `Skills`. 403 as above; 409 `conflict` for a name already used or a 21st skill; 422 for a name over 60 characters or a description over 200 (each one line), or a body over 4000 |
+| `PUT /api/v1/assistant/skills/{skill_id}` | `{"name","description","body"}` | `Skills`. As above; 404 for a skill that isn't yours |
+| `DELETE /api/v1/assistant/skills/{skill_id}` | | `Skills`. 404 for a skill that isn't yours |
+| `GET /api/v1/assistant/memory` | | `Memory = {"facts":[{"id","fact","created_at"}],"most":50}`, oldest first |
+| `POST /api/v1/assistant/memory` | `{"fact"}` | `Memory`. A fact already kept stays as it is. 403 as above; 409 `conflict` for a 51st; 422 for more than 300 characters or more than one line |
+| `DELETE /api/v1/assistant/memory/{fact_id}` | | `Memory`. 404 for a fact that isn't yours |
+
+- A tool that is off is not offered to the model and is refused, in the person's chats and in their goal runs.
+- The instructions go to the model after the built-in rules, marked as the person's own. They never count as asking for
+  an order, an alert or a change: the gate reads only the message.
+- A skill is a note in Markdown. In chats, not in scheduled runs, the model sees each name and description and opens one
+  with the tool `load_skill`, which is only offered to someone who has a skill and hasn't switched it off. A skill's
+  words never count as asking for an order, an alert or a change.
+- The activity log has `assistant.skill` with `add`, `edit` or `delete`, never a name or a word of it. A data export has
+  `skills.json`, and removing a person removes their skills.
+- The chat tool `propose_schedule {text, at, weekdays}` only suggests a schedule: its result data is
+  `{"proposal":{"kind":"schedule","text","at","weekdays"}}`, and the person's press on the card calls
+  `POST /api/v1/goals`. It needs the person's own words to ask for something regular, needs a trader, and a
+  scheduled run can't use it.
+- The chat tool `propose_memory` only suggests a fact: its result data is `{"proposal":{"kind":"memory","fact"}}`, the
+  web app shows a card, and only the person's press saves it. It needs the person's own message to ask, or to say
+  something about themselves ("remember", "I prefer"). Saved facts go to the model in chats and in scheduled goal runs, and
+  never count as asking for an order, an alert or a change. The log has `assistant.memory` with `save` or `delete`,
+  never the fact. A data export has `memory.json`, and removing a person removes their facts.
+- The model itself can't be chosen: the server has one, and AI cost is counted at its prices.
+- The activity log has `assistant.settings` with the limits, never the words. A data export has `assistant.json`, and
+  removing a person removes their settings.
+
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is
@@ -660,6 +1000,10 @@ account, symbol, side, quantity, order type and prices.
 - 409 `draft_changed` when the saved order is not the one that was shown. This press placed nothing.
 - 404 unknown or someone else's, 410 `draft_expired` (after 5 minutes, `DRAFT_MINUTES`) or `draft_dismissed`, 422 without a `draft_hash`.
 - The risk limits are checked again. A refused order comes back with status `REJECTED` and its `reason`.
+
+`GET /api/v1/paper/drafts` lists the caller's own drafts that are not confirmed, dismissed or expired, newest first, for the
+Assistant's Approvals page. Each is the `draft` object above, ready for the same Confirm and Dismiss. `synthetic` is true when
+the prices behind the estimates are sample data. Nobody sees another person's drafts, an admin neither.
 
 A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 
@@ -691,9 +1035,11 @@ POST /commands   Authorization: Bearer $CORE_SECRET
 | `command.type` | Fields | Reply |
 |---|---|---|
 | `PlaceOrder` | `ticket` (an `OrderTicket`) | `OrderView` |
+| `ModifyOrder` | `order_id`, `quantity`, `price`, `trigger_price` (null: as it is) | `OrderView` |
 | `CancelOrder` | `order_id` | `OrderView` |
 | `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in, and `ACTIVE` an admin |
 | `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs an admin who just logged in |
+| `ResetAccount` | `starting_cash`, `reason` | `AccountSnapshot`. Needs an admin who just logged in |
 | `ConfirmDraft` | `draft_id`, `draft_hash` | `OrderView`. A second one returns the same order |
 | `Refresh` | | `AccountSnapshot`. `core` sends it to itself every 5 seconds, to book what new prices fill |
 
@@ -719,13 +1065,20 @@ An order that was on its way when `core` stopped is never sent again. It ends `R
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
 The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
 
+## Factor lab
+
+`FactorRun`: `{"id","factor","horizon","sector","years","stocks":int,"state":"queued"|"running"|"done"|"failed"|"canceled","error":str|null,
+"created_at","updated_at","result":null|{"report":FactorICReport,"coverage":0..1,"days":[{"date","ic","average":float|null}]}}`. A
+worker does the test, so it survives a restart of the API. Judge a factor by `t_stat_non_overlapping`: `t_stat` counts overlapping
+returns as if each were new. `average` is over 60 sessions.
+
 Screens with an address of their own: `/account/...`, `/start` (first steps), `/help` and `/help/<topic>`, `/status`, and
 `/legal/risk`, `/legal/terms` and `/legal/privacy`, which open without a sign-in. The three notices are drafts for a lawyer:
 what only the company can say stands in square brackets.
 
 ## Research agents (`packages/research`)
 
-Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
+Tools: `plan_research {symbol, question}`, `start_research {symbol, question, depth?, researchers?}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
 `cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. A run belongs to the person who started it. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
@@ -739,8 +1092,38 @@ the claims against the stock beside those for it, and end with `points_to_weigh`
 report holds no advice, price target or odds. `as_of` is the publisher's own time and `available_at` is when
 this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""` and
 `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement:
-it shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed`
-or `cancelled`.
+it shows what the company told the exchange, not that it is true. `strategy-1` is a quick backtest, which counts
+against the plan's backtests, and `forecast-N` a saved forecast for N sessions. In `forecast-unproven-N` the model
+is not proven or the forecast was made late, and each claim that cites it is a `neutral` opinion with low confidence.
+A claim whose sources are all `news-N` is a related headline that nobody checked: it is always `neutral`, never one of
+`points_to_weigh`, and the app lists it apart from the findings. Only news of the company, its sector or a rule about
+the stock is used, not news about the whole market. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
+
+`plan_research` starts nothing and needs no key. It gives `{"plan":{"symbol","question","steps":[{"name",
+"title","does","sources":[str],"optional"}],"reviewer","gaps":[str],"cost"}}`, shown as a card. The person ticks
+who runs and presses Start, which calls `start_research` with `researchers`. `price`, `risk` and the reviewer
+always run. Without `researchers`, as when they type "research INFY", all run at once.
+
+`depth` is `standard` (the default) or `committee`, which the chat starts only when the person's message says
+"committee". A committee run adds a debate and a risk review after the reviewer, and its report has
+`"debate":{"points":[{"id","side","round","text","claims":[places in claims, from 1],"sources","answers":id|null}],
+"risks","unsettled","invalidation":[{"text","claims","sources"}],"balance":"leans_for"|"leans_against"|"mixed"|
+"too_little"|null,"sources",...}`, or `null` when the debate broke off, which `warnings` then says. `balance` weighs the evidence and
+is never advice.
+
+Three switches rule the AI: `ai_chat`, `ai_research` and `research_committee` (which needs `ai_research` too). Off means: the chat
+takes commands only, `start_research` is refused, a run under way ends as `cancelled` with the reason, and finished reports stay
+readable. `ai_chat` is on by itself where `GEMINI_API_KEY` is set, and `ai_research` is on until an operator turns it off, since without a
+key it costs nothing.
+
+One meter hangs on the model and counts every call once, for all limits: the most it can cost before it is made and the real cost
+after, at `AI_INPUT_USD_PER_MILLION` and `AI_OUTPUT_USD_PER_MILLION`. A call has to fit all of these, or it is not made:
+
+- the AI budget of the organisation for the month (`ai_cost`, see Plans and usage), for all uses together. It is set by the plan or an operator.
+- the caps in the settings of each switch: one person's day (UTC) and the organisation's month (India), each for that use alone.
+
+`ai_usage` keeps each call with its person, use and cost. A call that the provider refused costs nothing, and one that was cut off stays
+counted in full. New research is refused at once when the budget or a cap is used up.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
 `compose.yaml` and `scripts/dev.sh` do.
@@ -768,3 +1151,24 @@ API trades by itself. A difference ends the job as `failed`. `GET /api/v1/status
 | `GET /healthz` | 200 `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"ready": bool}`: 200 when it can do its job, else 503. `market` is ready while prices come in and go out, or when it has no feed to run. `core` is ready only after recovery |
 | `GET /metrics` | Prometheus text |
+
+## Forecast models
+
+What the Models screen of the admin uses. Every route needs an operator and the integration `lightgbm`. Those that change something also need
+a recent sign-in. They show how a model was tested, and never a forecast.
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/v1/admin/models` | `{"models":[Model],"trainings":[Training],"stage_changes":[...],"prices":{"ready","is_sample","source","as_of","detail"},"specs":[{"spec","horizon","target","loss"}]}`, newest first |
+| `GET /api/v1/admin/models/{id}` | `{"model":Model,"report":Report\|null}`: checks, the simple rules on the same sessions, calibration and test periods. Null for a model from before migration 0083 |
+| `POST /api/v1/admin/models/trainings` body `{"spec","features"?:"core"\|"core+alpha158"}` | 202 `Training`. The larger set needs the integration `qlib`, else 409 `integration_off`. 409 `conflict` when the same one waits or runs, or when the prices can't be used |
+| `POST /api/v1/admin/models/trainings/{id}/cancel` | `Training`. 409 `conflict` when it has ended |
+| `POST /api/v1/admin/models/{id}/stage` body `{"stage":"shadow"\|"active"\|"retired","reason"}` | 202 with the model, whose `moving_to` is set until the worker is done. 409 `conflict` for `active` while a check fails |
+| `GET /api/v1/admin/experiments` | `{"experiment","runs":[Run],"attempts":{spec:int},"is_complete":bool,"read_at","problem":str\|null}` from MLflow, newest first, 200 at most. Needs the integration `mlflow`. While its server is down, the last answer with `problem`, or 503 |
+| `GET /api/v1/admin/experiments/{run_id}` | `{"run":Run,"settings":{},"calibration_error":{}}` |
+
+- A training runs in the worker, in a process with a time and a memory limit. Its model starts as a `candidate`. Nothing promotes one by itself.
+- With made-up prices a training works too, and the check `real_data` fails, so such a model can't be promoted.
+- With real prices the universe is the most traded stocks of each past quarter, with those that left later. The check `no_survivorship_bias`
+  fails when the price store didn't keep enough of them.
+- MLflow only keeps and compares runs. Which model is in use stands in the app's own table, and an answer never holds the server's address.
