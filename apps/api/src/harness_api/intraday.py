@@ -19,6 +19,7 @@ from harness.calendar import IST
 from harness.domain import Clock
 from harness.intraday import OpenSession, Trade
 from harness.market import MarketDataProvider
+from harness.markets import market_abroad
 from harness.tools import ToolError
 from harness_market import Flag, InstrumentId, MarketFeed, Phase, Quality, Quote
 from harness_market.providers import practice_clock
@@ -59,6 +60,8 @@ class SampleTrades:
     def of(self, symbols: Iterable[str]) -> dict[str, Trade]:
         found = {}
         for symbol in symbols:
+            if market_abroad(symbol) is not None:
+                continue  # the feed is India's
             name = InstrumentId.of(symbol)
             quote = self._feed.hub.latest.get(name)
             if quote is None or not self._usable(quote):

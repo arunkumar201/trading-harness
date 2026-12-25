@@ -23,7 +23,8 @@ The command changes no order, balance or version number, and may be run again.
 
 An account that has, or ever had, another currency than rupees can't go back to a version that knows
 only rupees, with or without this command: the older one refuses it and its trading stays stopped,
-rather than taking dollars for rupees.
+rather than taking dollars for rupees. The same goes for an account that has been in the US market
+and a version that knows only Indian days.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from harness.orders import TRANSITIONS
-from harness.paper import CURRENCIES_VERSION, STATE_VERSION
+from harness.paper import CURRENCIES_VERSION, MARKETS_VERSION, STATE_VERSION
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,7 +51,7 @@ from harness_api.db import (
 )
 from harness_api.settings import Settings
 
-_SPLIT = {STATE_VERSION: 3, CURRENCIES_VERSION: 5}
+_SPLIT = {STATE_VERSION: 3, CURRENCIES_VERSION: 5, MARKETS_VERSION: 7}
 """The version of the split document by that of the whole one. ``PaperAccount`` refuses these."""
 _WHOLE = {split: whole for whole, split in _SPLIT.items()}
 _ENDS = frozenset(state.value for state, after in TRANSITIONS.items() if not after)

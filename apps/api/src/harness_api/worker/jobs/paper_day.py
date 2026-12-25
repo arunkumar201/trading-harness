@@ -9,7 +9,7 @@ The books are worked out again from the fills (``core.reconcile``). Each fill si
 must lie within what its stock traded at that day, in the exchange's daily file. A difference fails
 the job, which raises the alert JobsFailing. The check only reads the account: what it brings level
 to compare is rolled back. It waits until the day's prices are in and the account has reached the
-day, and a day is checked on its own evening or never.
+day, and a day is checked on its own evening or never. A fill in New York is of the night before.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import orjson
 import structlog
 from harness.calendar import IST, SessionCalendar, close_of
 from harness.market import MarketDataProvider
+from harness.markets import market_abroad
 from harness.money import exact, money
 from harness.tools import ToolError
 from sqlalchemy import select
@@ -31,6 +32,7 @@ from sqlalchemy import select
 from harness_api.account_checks import KIND, OWN
 from harness_api.audit import Audit
 from harness_api.core.reconcile import Difference, Report, examine
+from harness_api.core.usa import american_markets
 from harness_api.db import AuditRow, DomainEventRow, PaperAccountRow, Sessions
 from harness_api.money_code import fingerprint
 from harness_api.paper_run import CHECKED
@@ -77,6 +79,7 @@ class PaperDays:
         self._audit = audit
         self._provider = provider
         self._clock = clock
+        self._abroad = american_markets(clock)
         self._code = fingerprint()  # now, so that it is of the code this process has loaded
 
     def functions(self) -> Mapping[str, JobFunction]:
@@ -185,19 +188,31 @@ class PaperDays:
                 continue  # a made-up trade while the market was shut
             fill, day = each["entry"]["fill"], date.fromisoformat(each["entry"]["session"])
             symbol, price = fill["symbol"], Decimal(fill["price"])
+            market = market_abroad(symbol)
+            if market is not None and market.code not in self._abroad:
+                continue  # closed since, so nobody has its prices any more
             what = f"{symbol} price of fill {fill['fill_id']}"
             try:
-                (bar,), _ = self._provider.bars(symbol, day, day)
-                traded = self._provider.raw_closes([symbol], day, day).to_numpy()[0, 0]
+                low, high = self._traded(symbol, day)
             except ToolError:
                 found.append(Difference("fills", what, f"in the prices of {day}", str(price)))
                 continue
-            # Bars may be adjusted for a later split; a fill is at the price as traded.
-            factor = exact(traded) / exact(bar.close)
-            low, high = money(exact(bar.low) * factor), money(exact(bar.high) * factor)
             if not low - _room(low) <= price <= high + _room(high):
                 found.append(Difference("fills", what, f"from {low} to {high}", str(price)))
         return found
+
+    def _traded(self, symbol: str, day: date) -> tuple[Decimal, Decimal]:
+        """The lowest and highest price of that day, as traded."""
+        if (market := market_abroad(symbol)) is not None:
+            prices = self._abroad[market.code].bars(symbol, day, day)
+            if not prices:
+                raise ToolError(f"{symbol} has no prices on {day}.")
+            return money(prices[0].low), money(prices[0].high)
+        (bar,), _ = self._provider.bars(symbol, day, day)
+        traded = self._provider.raw_closes([symbol], day, day).to_numpy()[0, 0]
+        # Bars may be adjusted for a later split; a fill is at the price as traded.
+        factor = exact(traded) / exact(bar.close)
+        return money(exact(bar.low) * factor), money(exact(bar.high) * factor)
 
     async def _look(self, account_id: str) -> Report:
         async with self._sessions() as session:  # never committed

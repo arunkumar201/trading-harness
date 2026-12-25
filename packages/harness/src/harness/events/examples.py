@@ -11,13 +11,14 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from harness.domain import InstrumentId, Money, Price, Quality, Quantity
+from harness.domain import HeldId, InstrumentId, Money, Price, Quality, Quantity
 from harness.events import catalogue as c
 from harness.events.envelope import EventEnvelope, Payload, Producer
 
 _START = datetime(2026, 12, 22, 4, 31, tzinfo=UTC)
 _ACCOUNT = "paper-main"
 _RELIANCE = InstrumentId("NSE:RELIANCE")
+_HELD = HeldId("NSE:RELIANCE")
 _BAR = _START - timedelta(minutes=1)
 
 
@@ -31,7 +32,7 @@ _STORY: tuple[tuple[Producer, str, Payload], ...] = (
         _ACCOUNT,
         c.OrderInitialized(
             order_id="paper-1",
-            instrument_id=_RELIANCE,
+            instrument_id=_HELD,
             side="BUY",
             quantity=Quantity(100),
             order_type="LIMIT",
@@ -48,7 +49,7 @@ _STORY: tuple[tuple[Producer, str, Payload], ...] = (
         c.OrderPartiallyFilled(
             order_id="paper-1",
             fill_id="fill-1",
-            instrument_id=_RELIANCE,
+            instrument_id=_HELD,
             side="BUY",
             quantity=Quantity(40),
             price=Price("1499.50"),
@@ -63,7 +64,7 @@ _STORY: tuple[tuple[Producer, str, Payload], ...] = (
         c.OrderFilled(
             order_id="paper-1",
             fill_id="fill-2",
-            instrument_id=_RELIANCE,
+            instrument_id=_HELD,
             side="BUY",
             quantity=Quantity(60),
             price=Price("1500.00"),
@@ -88,7 +89,7 @@ _STORY: tuple[tuple[Producer, str, Payload], ...] = (
         "core",
         _ACCOUNT,
         c.PositionChanged(
-            instrument_id=_RELIANCE,
+            instrument_id=_HELD,
             quantity=Quantity(100),
             sellable_quantity=Quantity(0),
             cost=Money("149980.00"),
@@ -276,7 +277,7 @@ _STORY: tuple[tuple[Producer, str, Payload], ...] = (
             strategy_id="momentum",
         ),
     ),
-    ("core", _ACCOUNT, c.SharesSplit(instrument_id=_RELIANCE, ratio="2", shares=100)),
+    ("core", _ACCOUNT, c.SharesSplit(instrument_id=_HELD, ratio="2", shares=100)),
     (
         "core",
         _ACCOUNT,

@@ -21,6 +21,7 @@ from harness.paper import (
 )
 from harness.tools import ToolError
 from harness_api.core.usa import SampleRates, american_markets
+from harness_market.exchange_rates import Rate, sample_rates
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from two_markets import FRI, FRI20, IN, MON, TUE, US, Week, order, statuses
@@ -234,6 +235,54 @@ def test_a_stop_reaches_the_orders_of_both_markets() -> None:
         assert order(account, symbol, 1).reason_code == "TRADING_HALTED"
     week.at(24, 12)
     assert account.snapshot().positions == []
+
+
+@pytest.mark.parametrize("why", ["none", "too old"])
+def test_without_a_rate_known_lately_only_the_us_order_is_refused(
+    monkeypatch: pytest.MonkeyPatch, why: str
+) -> None:
+    week = Week()
+    account = week.account()
+    order(account, US, 10)
+    week.at(24, 12)
+    account.refresh()
+    worth = account.equity()
+
+    def published(start: date, end: date) -> list[Rate]:
+        """Nothing since Wednesday 18 November, or nothing at all."""
+        return [] if why == "none" else sample_rates(start, date(2026, 11, 18))
+
+    monkeypatch.setattr("harness_api.core.usa.sample_rates", published)
+    week.at(25, 21)  # the rate of the 18th is over five days old
+    refused = order(account, US, 1)
+    assert (refused.status, refused.reason_code) == ("REJECTED", "NO_EXCHANGE_RATE")
+    assert order(account, IN, 1).status == "OPEN"
+    # What is held still counts, by the last rate that was known.
+    assert account.snapshot().total is not None and abs(account.equity() - worth) < 1000
+    assert account.set_kill_switch(True, "Lunch").trading_state == "HALTED"
+
+
+def test_a_loss_in_new_york_stops_the_account_in_india_too() -> None:
+    week = Week()
+    account = week.account()
+    # 100 shares at 51.34 plus 5 bps are 5,137 dollars, or 4,40,754.60 rupees at 85.80.
+    limits = RiskLimits(max_order_value=D("440754.59"), max_daily_loss=D(4_000))
+    account.set_limits(limits, operator="arun", reason="small")
+    assert order(account, US, 100).reason_code == "MAX_ORDER_VALUE"
+    more = limits.model_copy(update={"max_order_value": D("440754.60")})
+    account.set_limits(more, operator="arun", reason="one paisa more")
+    assert order(account, US, 100).status == "OPEN"
+    week.at(25, 21)
+    order(account, US, 5, order_type="LIMIT", price="48.00")
+    assert account.trading_state == "ACTIVE"
+    # Wednesday's close in New York is 53 cents lower: 53 dollars, or 4,542.10 rupees at 85.70.
+    week.at(26, 2, 45)
+    shown = account.snapshot()
+    assert shown.trading_state == "HALTED"
+    assert "in the session of 2026-11-25" in (shown.trading_state_reason or "")
+    assert {o.status for o in shown.orders} == {"CANCELLED", "COMPLETE", "REJECTED"}
+    week.at(26, 12)
+    assert order(account, IN, 1).reason_code == "TRADING_HALTED"
 
 
 def test_the_day_of_the_account_stays_the_indian_one() -> None:
