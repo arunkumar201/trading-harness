@@ -39,6 +39,7 @@ TEST = "webhook.test.v1"
 EVENTS: Mapping[str, str] = {
     "order.accepted.v1": "A paper order was accepted and waits",
     "order.triggered.v1": "A stop order reached its trigger price",
+    "order.modified.v1": "The quantity or price of a waiting paper order was changed",
     "order.partially_filled.v1": "A part of a paper order was filled",
     "order.filled.v1": "A paper order was filled whole",
     "order.canceled.v1": "A paper order was cancelled",

@@ -99,6 +99,17 @@ webhook-signature: v1,<base64>
 
 Receivers check the signature with a library from https://www.standardwebhooks.com, answer 2xx within 5 seconds, and ignore an id they had.
 
-## E-mail, Telegram and one webhook for alerts
+`order.modified.v1` is among the events to choose from: the quantity or price of a waiting order was changed. It makes no line in the feed.
+Switching a webhook off also drops what was being queued for it at that moment; the log shows it as `failed`, "The webhook was switched off."
 
-Those are the alert targets that exist: `GET /alert-targets` and the calls beside it. They carry alerts only, not orders.
+## What exists and what does not
+
+| Channel | State |
+|---|---|
+| Feed in the app, one for each person | Works |
+| Live stream while the app is open | Works |
+| Signed webhooks to other systems | Work. An admin adds them; the server needs `ALERT_TARGETS_SECRET` |
+| E-mail, Telegram and one webhook for alerts | Work, for alerts only and not for orders: `GET /alert-targets` and the calls beside it |
+| Push to the browser while the app is closed | Not built. Show no switch for it |
+| Webhooks that other systems send to this app | Not built. Show no address to paste elsewhere |
+| A person's own choice of what they are told, and quiet hours | Not built for this feed |

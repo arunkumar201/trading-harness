@@ -88,6 +88,12 @@ const run: BacktestRun = {
       orders_refused: { "Paper trading is stopped.": 212 },
       orders_cancelled: { "Replaced by a newer decision.": 2 },
       stopped_on: "2026-05-27",
+      whole_period: {
+        from: "2024-06-28",
+        to: "2026-12-21",
+        sessions: 613,
+        metrics: { annual_return: -0.05, sharpe: null, max_drawdown: -0.27, final_value: 891890 },
+      },
     },
     run_card: {
       versions: { data: "d1", code: "c1", limits: "1-l1", charges: "NSE-2024-10-01-r1" },
@@ -143,6 +149,9 @@ const account: AccountSnapshot = {
       placed_at: "2026-12-21T05:00:00Z",
       filled_at: "2026-12-21T10:00:00Z",
       state: "FILLED",
+      fills_in: "PRACTICE",
+      fills_on: "2026-12-21",
+      synthetic: true,
     },
   ],
   limits: {
@@ -155,6 +164,8 @@ const account: AccountSnapshot = {
   trading_state: "HALTED",
   trading_state_reason: "Stop",
   kill_switch: { engaged: true, reason: "Stop" },
+  fills_in: "PRACTICE",
+  reset_at: "2026-12-20T05:00:00Z",
   synthetic: true,
   as_of: "2026-12-21",
 };
@@ -170,6 +181,7 @@ const conversation: Conversation = {
       tool_calls: [
         { call_id: "1", name: "news", arguments: { a: 1 }, ok: false, result: null, error: "No" },
       ],
+      attachments: [],
       created_at: "2026-12-21T10:00:00Z",
     },
   ],
@@ -521,7 +533,14 @@ describe("answers from the backend", () => {
       announcements: [
         { date: "2026-12-21", category: "Board Meeting", subject: "Results", attachment: null },
       ],
-      meta: { source: "NSE", as_of: "x", synthetic: false, rejected: 2, issues: ["Old"] },
+      meta: {
+        source: "NSE",
+        as_of: "x",
+        synthetic: false,
+        rejected: 2,
+        issues: ["Old"],
+        loaded: true,
+      },
     };
     const first = apiFor(said);
     expect(await first.api.getAnnouncements("M&M")).toEqual(said);
@@ -663,7 +682,7 @@ describe("goals", () => {
         id: "g/1",
         text: "Check my watchlist",
         at: "18:00",
-        weekday: 4,
+        weekdays: [4],
         ends_on: "2027-01-31",
         created_at: "2026-12-21T09:00:00Z",
         state: "active",
@@ -685,7 +704,7 @@ describe("goals", () => {
 
   it("asks at the right addresses", async () => {
     const { api, calls } = apiFor(goals);
-    const goal = { text: "Check it", at: "18:00", weekday: null, ends_on: "2027-01-31" };
+    const goal = { text: "Check it", at: "18:00", weekdays: [], ends_on: "2027-01-31" };
     await api.createGoal(goal);
     await api.pauseGoal("g/1", true);
     await api.deleteGoal("g/1");

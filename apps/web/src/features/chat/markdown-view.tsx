@@ -56,7 +56,7 @@ function Link({ node, href }: ComponentProps<"a"> & { node?: unknown }) {
       href={link.url}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-primary underline underline-offset-2"
+      className="text-link underline decoration-primary underline-offset-2"
     >
       <bdi>{link.label}</bdi>
       {/* The label can say anything, so show where the link really goes. */}

@@ -1,7 +1,8 @@
-import { ArrowLeftIcon, LockIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, type LucideIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { useSession } from "@/api/queries";
+import { PageBody, PageHeader } from "@/components/page";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -20,8 +21,6 @@ export interface SidePlace {
   path: string;
   title: string;
   icon: LucideIcon;
-  /** For admins only, and this person is none. */
-  locked?: boolean;
 }
 
 /**
@@ -36,6 +35,7 @@ export function SideScreen({
   path,
   title,
   lead,
+  icon,
   children,
 }: {
   /** What the group of pages is called. */
@@ -46,11 +46,20 @@ export function SideScreen({
   path: string;
   title: string;
   lead: ReactNode;
+  /** The page's icon, when it is not one of `groups`. */
+  icon?: LucideIcon | undefined;
   children?: ReactNode;
 }) {
   const session = useSession().data;
   const isStandalone =
     Boolean(session?.required && !session.authenticated) || back.title === "Sign in";
+  const places = groups.flatMap((group) => group.places);
+  const pageIcon =
+    icon ??
+    (
+      places.find((place) => place.path === path) ??
+      places.find((place) => path.startsWith(`${place.path}/`))
+    )?.icon;
 
   if (isStandalone) {
     return (
@@ -93,13 +102,12 @@ export function SideScreen({
             aria-labelledby="side-title"
             className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
-            <div className="grid max-w-4xl gap-6 p-4 sm:p-6 lg:p-8">
-              <div className="grid gap-1">
-                <Title key={path}>{title}</Title>
-                <div className="max-w-prose text-muted-foreground">{lead}</div>
-              </div>
+            <PageBody>
+              <Title key={path} icon={pageIcon} title={title}>
+                {lead}
+              </Title>
               {children}
-            </div>
+            </PageBody>
           </main>
         </div>
       </div>
@@ -115,7 +123,7 @@ export function SideScreen({
       mainLabelledBy="side-title"
       mainClassName="min-w-0 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      <div className="mx-auto grid w-full max-w-5xl gap-6 p-4 sm:p-6 lg:p-8">
+      <PageBody>
         <div className="grid gap-3 border-b pb-5">
           <Breadcrumb>
             <BreadcrumbList>
@@ -142,10 +150,9 @@ export function SideScreen({
             </BreadcrumbList>
           </Breadcrumb>
 
-          <div className="grid gap-1">
-            <Title key={path}>{title}</Title>
-            <div className="max-w-prose text-sm text-muted-foreground">{lead}</div>
-          </div>
+          <Title key={path} icon={pageIcon} title={title}>
+            {lead}
+          </Title>
 
           {groups.length > 0 && (
             <nav aria-label={name} className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -165,30 +172,41 @@ export function SideScreen({
           )}
         </div>
 
-        <div className="grid max-w-4xl gap-6">{children}</div>
-      </div>
+        <div className="grid grid-cols-1 gap-6">{children}</div>
+      </PageBody>
     </AppShell>
   );
 }
 
 /** As with a new page, a screen reader starts at the top of what changed. */
-function Title({ children }: { children: string }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus(), []);
+function Title({
+  icon,
+  title,
+  children,
+}: {
+  icon: LucideIcon | undefined;
+  title: string;
+  children: ReactNode;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   return (
-    <h1
-      ref={title}
+    <PageHeader
+      as="h1"
+      icon={icon}
+      title={title}
+      ref={heading}
       id="side-title"
       tabIndex={-1}
-      className="text-xl font-semibold tracking-tight outline-none"
+      className="outline-none"
     >
       {children}
-    </h1>
+    </PageHeader>
   );
 }
 
 function NavLink({
-  place: { path, title, icon: Icon, locked = false },
+  place: { path, title, icon: Icon },
   isHere,
   isInside,
 }: {
@@ -210,18 +228,12 @@ function NavLink({
     >
       <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="truncate">{title}</span>
-      {locked && (
-        <>
-          <LockIcon aria-hidden className="ml-auto size-3 shrink-0 text-muted-foreground" />
-          <span className="sr-only">(for admins)</span>
-        </>
-      )}
     </PlaceLink>
   );
 }
 
 function PillLink({
-  place: { path, title, icon: Icon, locked = false },
+  place: { path, title, icon: Icon },
   isHere,
   isInside,
 }: {
@@ -244,12 +256,6 @@ function PillLink({
     >
       <Icon aria-hidden className="size-3.5 shrink-0" />
       <span>{title}</span>
-      {locked && (
-        <>
-          <LockIcon aria-hidden className="size-3 shrink-0 opacity-70" />
-          <span className="sr-only">(for admins)</span>
-        </>
-      )}
     </PlaceLink>
   );
 }

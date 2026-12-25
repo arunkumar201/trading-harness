@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 import structlog
 from harness.market import SyntheticProvider
@@ -17,7 +18,7 @@ from harness_api.db import create_engine, create_sessions
 from harness_api.integrations.spec import AnySpec, IntegrationSettings
 from harness_api.integrations.switches import Parts, Switches
 from harness_api.market.channel import QuoteSender, connect
-from harness_api.market.feed import sample_feed
+from harness_api.market.feed import sample_feed, sample_feed_over
 from harness_api.runtime import Process, run
 from harness_api.settings import Settings
 
@@ -25,6 +26,7 @@ log = structlog.get_logger("harness_api.market")
 
 FEED_AGE = Gauge("market_feed_age_seconds", "Time since the last price from the provider")
 _FIRST_LOOK_SECONDS = 5.0
+_HOURS_SECONDS = 5.0
 
 
 class Feeds(Parts):
@@ -66,13 +68,20 @@ async def work(process: Process) -> None:
         async with _following(settings, feeds) as switches:
             while not process.stop.is_set():
                 changed = switches.changed
-                feed = feeds.first() or await _sample(settings)
+                given = feeds.first()
+                feed = given or await _sample(settings)
                 if feed is None:
                     log.info("market_idle", reason="no live provider for these settings")
                     process.ready()
                     await _first_of(process.stop, changed)
                 else:
-                    await stream_prices(process, feed, redis, until=changed)
+                    over = asyncio.Event()
+                    watching = asyncio.create_task(_watch_hours(feed, over)) if not given else None
+                    try:
+                        await stream_prices(process, feed, redis, until=(changed, over))
+                    finally:
+                        if watching is not None:
+                            watching.cancel()
     finally:
         await redis.aclose()
 
@@ -102,6 +111,15 @@ async def _following(settings: Settings, feeds: Feeds) -> AsyncIterator[Switches
         await engine.dispose()
 
 
+async def _watch_hours(feed: MarketFeed, over: asyncio.Event) -> None:
+    """Sets ``over`` when a new sample feed has to start: the market has opened, or the session that
+    this one is in has ended. The new one starts a practice session, if the market is shut."""
+    while not sample_feed_over(feed.clock(), datetime.now(UTC)):  # noqa: ASYNC110 - a look at the time
+        await asyncio.sleep(_HOURS_SECONDS)
+    log.info("sample_session_over")
+    over.set()
+
+
 async def _first_of(*events: asyncio.Event) -> None:
     waiting = [asyncio.create_task(event.wait()) for event in events]
     try:
@@ -112,9 +130,9 @@ async def _first_of(*events: asyncio.Event) -> None:
 
 
 async def stream_prices(
-    process: Process, feed: MarketFeed, redis: Redis, *, until: asyncio.Event | None = None
+    process: Process, feed: MarketFeed, redis: Redis, *, until: Iterable[asyncio.Event] = ()
 ) -> None:
-    """Until asked to stop, or ``until`` is set. Ready while prices come in and go out.
+    """Until asked to stop, or one of ``until`` is set. Ready while prices come in and go out.
 
     Closed bars and feed events are on ``feed.hub`` too. To put them on the event bus (issue #40),
     start one more task here that reads its own ``feed.hub.subscribe()``.
@@ -129,7 +147,7 @@ async def stream_prices(
     process.ready(ready)
     async with asyncio.TaskGroup() as tasks:
         running = [tasks.create_task(feed.run()), tasks.create_task(sender.run())]
-        await _first_of(process.stop, *([until] if until else []))
+        await _first_of(process.stop, *until)
         for task in running:
             task.cancel()
 

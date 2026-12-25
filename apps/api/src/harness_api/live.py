@@ -16,17 +16,16 @@ import structlog
 from harness.market import MarketDataProvider, SyntheticProvider
 from harness.tools import ToolError
 from harness_analysis import AnalysisService, LiveAnalysisEngine, MarketQuotes
-from harness_market import MarketFeed
 from harness_market.providers import practice_clock
 
 from harness_api.market.channel import QuoteReader, connect
-from harness_api.market.feed import sample_feed
+from harness_api.market.feed import SampleSessions, sample_feed
 from harness_api.quotes import LivePrices
 
 log = structlog.get_logger("harness_api.live")
 
 
-Feed = MarketFeed | QuoteReader
+Feed = SampleSessions | QuoteReader
 """The one source of prices. Both have a ``hub`` to listen to and the ``clock`` of the feed."""
 
 
@@ -38,7 +37,8 @@ async def live_prices(
     if not isinstance(provider, SyntheticProvider) or sample_ticks_per_second <= 0:
         return None
     if redis_url is None:
-        return await asyncio.to_thread(sample_feed, provider, sample_ticks_per_second)
+        feed = await asyncio.to_thread(sample_feed, provider, sample_ticks_per_second)
+        return SampleSessions(provider, sample_ticks_per_second, feed) if feed else None
     return _reader(redis_url)
 
 

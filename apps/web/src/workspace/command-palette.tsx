@@ -15,10 +15,9 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
-import { resetChat, useAssistantView } from "@/features/chat";
+import { resetChat } from "@/features/chat";
 import { INTEGRATION_PANELS } from "@/features/integrations/panels";
-import { useGoalsView } from "@/features/goals";
-import { navigate } from "@/lib/route";
+import { isWorkspacePath, navigate } from "@/lib/route";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
 import { useIsAllowed } from "./allowed";
@@ -28,8 +27,10 @@ import { openLayout } from "./layouts/open-layout";
 import { openLayouts } from "./layouts/dialog-store";
 import { PRESETS } from "./layouts/presets";
 import { returnFocus } from "./focus-return";
+import { useNavGroups } from "./nav-items";
 import { closePalette, openPalette, usePalette } from "./palette-store";
 import { phraseTitle, readPhrase, type Phrase } from "./phrases";
+import { useGoTo } from "./use-go-to";
 import {
   useIntents,
   usePreferences,
@@ -136,6 +137,13 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
   );
 }
 
+/** The workspace, for what only it can show. On it, the view stays. */
+function useToDesk(): () => void {
+  return () => {
+    if (!isWorkspacePath(window.location.pathname)) navigate("/workspace");
+  };
+}
+
 /** What was typed, passed on for the phrases. It starts empty each time the box opens. */
 function Search({
   input,
@@ -163,9 +171,11 @@ function Search({
 /** Opens a filled-in form. It sends nothing. */
 function PhraseItem({ phrase }: { phrase: Phrase | null }) {
   const { openTicket, openAlert, openPanel } = useIntents();
+  const toDesk = useToDesk();
   const run = () => {
     if (!phrase) return;
     closePalette();
+    toDesk();
     if (phrase.kind === "ticket") {
       const { symbol, side, quantity, price } = phrase;
       openTicket({ symbol, side, quantity, price });
@@ -191,12 +201,14 @@ function PhraseItem({ phrase }: { phrase: Phrase | null }) {
 /** Puts the words in the chat box. The person still presses send. */
 function AskItem({ text }: { text: string }) {
   const askInChat = useIntents((state) => state.askInChat);
+  const toDesk = useToDesk();
   return (
     <CommandGroup heading="Assistant">
       <CommandItem
         value={ASK}
         onSelect={() => {
           closePalette();
+          toDesk();
           askInChat(text);
         }}
       >
@@ -225,26 +237,38 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
     const own = INTEGRATION_PANELS.find(({ tab }) => tab === panel);
     return !own || integrations?.some((item) => item.id === own.id && item.on) === true;
   };
-  const openAssistant = useAssistantView().open;
-  const openGoals = useGoalsView().open;
-  const actions: [string, () => void][] = [
-    [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
-    [`Sell ${labelOf(symbol)}`, () => openTicket({ symbol, side: "SELL" })],
+  const goTo = useGoTo();
+  const toDesk = useToDesk();
+  const places = useNavGroups().flatMap(({ items }) => items);
+  // The sidebar may call a panel something else, and that finds it too.
+  const sidebarName = (id: string) => places.find((item) => item.id === id)?.label;
+  const desk = (run: () => void) => () => {
+    toDesk();
+    run();
+  };
+  const actions: [string, () => void, string?][] = [
+    [`Buy ${labelOf(symbol)}`, desk(() => openTicket({ symbol, side: "BUY" }))],
+    [`Sell ${labelOf(symbol)}`, desk(() => openTicket({ symbol, side: "SELL" }))],
     watched
       ? [`Remove ${labelOf(symbol)} from the watchlist`, () => removeFromWatchlist(symbol)]
       : [`Add ${labelOf(symbol)} to the watchlist`, () => addToWatchlist(symbol)],
-    ["Open the assistant", openAssistant],
-    ["Open Goals", openGoals],
+    ["Open the assistant", () => goTo({ view: "assistant" })],
+    ["Open Goals", () => goTo({ view: "goals" })],
+    ["Open Trading Desk", () => goTo({ view: "desk" })],
     ...PANELS.filter(([id]) => isAllowed(id) && isOn(id)).map(
-      ([id, title]): [string, () => void] => [
+      ([id, title]): [string, () => void, string?] => [
         `Open ${title}`,
-        () => {
-          openPanel(id);
-          focusPanel(placeOf(id).panel);
-        },
+        // The store knows the old names of views, which the address doesn't.
+        id === "risk" || id === "performance"
+          ? desk(() => {
+              openPanel(id);
+              focusPanel(placeOf(id).panel);
+            })
+          : () => goTo({ panel: id }),
+        sidebarName(id),
       ],
     ),
-    ...DRAW.map(([kind, title]): [string, () => void] => [title, () => startDrawing(kind)]),
+    ...DRAW.map(([kind, title]): [string, () => void] => [title, desk(() => startDrawing(kind))]),
     ...TIMEFRAMES.map((timeframe): [string, () => void] => [
       `Chart in ${timeframe} bars`,
       () => setTimeframe(timeframe),
@@ -260,18 +284,17 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
     ["Keyboard shortcuts", () => openDialog("shortcuts")],
     ...PRESETS.map(({ layout }): [string, () => void] => [
       `Start from the ${layout.name} layout`,
-      () => openLayout(layout),
+      desk(() => openLayout(layout)),
     ]),
     ["Save or manage layouts", openLayouts],
     ...layouts.map((layout): [string, () => void] => [
       `Open the layout ${layout.name}`,
-      () => openLayout(layout),
+      desk(() => openLayout(layout)),
     ]),
-    ["Open Help", () => navigate("/help")],
-    ["Open First steps", () => navigate("/start")],
-    ["Open Status", () => navigate("/status")],
+    ...places.flatMap(({ label, place }): [string, () => void][] =>
+      "to" in place ? [[`Open ${label}`, () => navigate(place.to)]] : [],
+    ),
     ["Open Risk notice", () => navigate("/legal/risk")],
-    ["Open Account", () => navigate("/account")],
     ["Density: compact", () => setDensity("compact")],
     ["Density: comfortable", () => setDensity("comfortable")],
     ["Theme: light", () => setTheme("light")],
@@ -295,9 +318,10 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   }
   return (
     <CommandGroup heading="Actions">
-      {actions.map(([title, run]) => (
+      {actions.map(([title, run, also]) => (
         <CommandItem
           key={title}
+          keywords={also ? [also] : undefined}
           onSelect={() => {
             closePalette();
             run();
@@ -313,6 +337,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
 function Stocks() {
   const { data } = useInstruments();
   const setSymbol = usePreferences((state) => state.setSymbol);
+  const toDesk = useToDesk();
   return (
     <CommandGroup heading="Stocks">
       {data?.instruments.map(({ symbol, name }) => (
@@ -321,6 +346,7 @@ function Stocks() {
           value={`${tickerOf(symbol)} ${exchangeOf(symbol)} ${name}`}
           onSelect={() => {
             closePalette();
+            toDesk();
             setSymbol(symbol);
           }}
         >

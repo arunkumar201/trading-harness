@@ -178,10 +178,14 @@ class WebhookSender:
             if claimed is None:  # another process has it
                 return
             sealed = await session.scalar(
-                select(WebhookEndpointRow.sealed).where(WebhookEndpointRow.id == claimed.webhook_id)
+                select(WebhookEndpointRow.sealed).where(
+                    WebhookEndpointRow.id == claimed.webhook_id, WebhookEndpointRow.enabled
+                )
             )
-        if sealed is None:
-            return
+            if sealed is None:
+                # It was switched off while this one was being queued.
+                await drop_waiting(session, claimed.webhook_id, now)
+                return
         status: int | None = None
         pause = timedelta(0)
         final = False

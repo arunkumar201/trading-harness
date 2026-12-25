@@ -23,6 +23,7 @@ from harness_api import (
     broker_routes,
     company_routes,
     goal_routes,
+    idea_routes,
     lead_message_routes,
     lead_routes,
     platform_health_routes,
@@ -115,6 +116,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
         RequestMiddleware,
         check=check,
         max_body_bytes=settings.max_body_bytes,
+        max_file_bytes=settings.chat_file_max_bytes,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -150,6 +152,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     app.include_router(broker_routes.api)
     app.include_router(goal_routes.api)
     app.include_router(lead_routes.api)
+    app.include_router(idea_routes.api)
     app.include_router(lead_message_routes.api)
     app.include_router(assistant_routes.api)
     app.include_router(trust_routes.api)

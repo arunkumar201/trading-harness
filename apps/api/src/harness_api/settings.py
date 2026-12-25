@@ -135,6 +135,9 @@ class Settings(BaseSettings):
     # Made-up live prices for the real-time analysis, across all stocks. 0 turns them off.
     # Only used with the synthetic market provider. With Redis the market process makes them.
     live_sample_ticks_per_second: float = Field(default=40.0, ge=0, le=5000)
+    # Paper orders fill at those prices within seconds, also while the market is shut. Without it,
+    # or with real prices, they wait for the next close.
+    practice_fills: bool = True
 
     # Alerts, their messages and the forecast record: one SQLite file, whatever DATABASE_URL says.
     monitoring_db: Path = Path("data/monitoring.db")
@@ -153,6 +156,9 @@ class Settings(BaseSettings):
     market_sync: bool = True
     # Load what companies told NSE each session evening. Off until someone has read NSE's terms.
     announcements_sync: bool = False
+    # How many of the evening's leads are researched for each organisation. 0 turns it off.
+    # Not set: 3, and 0 where plans are sold, because each run counts in the customer's plan.
+    idea_desk_stocks: int | None = Field(default=None, ge=0, le=10)
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
@@ -169,6 +175,12 @@ class Settings(BaseSettings):
     chat_tool_timeout_seconds: float = Field(default=30.0, gt=0)
     chat_total_timeout_seconds: float = Field(default=120.0, gt=0)
     chat_history_messages: int = Field(default=20, ge=0, le=200)
+    # Files added to a question.
+    chat_file_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)  # an image or a PDF
+    chat_text_file_max_bytes: int = Field(default=200 * 1024, ge=1024)
+    chat_message_max_files: int = Field(default=5, ge=1, le=20)
+    chat_message_files_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    chat_person_files_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
     chat_tool_result_chars: int = Field(default=6000, ge=500)
 
     # Run queued research inside the API. Turn off where a worker process runs it.
@@ -337,6 +349,12 @@ class Settings(BaseSettings):
         if isinstance(value, SecretStr):
             value = value.get_secret_value()
         return str(value) if value else None
+
+    @property
+    def idea_desk_runs(self) -> int:
+        if self.idea_desk_stocks is not None:
+            return self.idea_desk_stocks
+        return 3 if self.billing_provider == "none" else 0
 
     @property
     def alert_mail(self) -> EmailSettings:

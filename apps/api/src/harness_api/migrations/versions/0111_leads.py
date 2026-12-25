@@ -1,7 +1,7 @@
 """The daily lead lists. Rows are only added.
 
-Revision ID: 0102
-Revises: 0084
+Revision ID: 0111
+Revises: 0110
 """
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0102"
-down_revision = "0084"
+revision = "0111"
+down_revision = "0110"
 branch_labels = None
 depends_on = None
 

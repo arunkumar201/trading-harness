@@ -18,10 +18,10 @@ from api_support import Client, Connect, until
 from harness_api.context import Caller, acting_as
 from harness_api.db import WebhookDeliveryRow, WebhookEndpointRow
 from harness_api.notify.sender import _AT_ONCE, _EACH, WAITS
-from harness_api.notify.webhooks import EVENTS, KEEP, MOST, Outgoing
+from harness_api.notify.webhooks import EVENTS, KEEP, MOST, Outgoing, _delivery
 from harness_monitoring.clock import SystemClock
 from harness_monitoring.notify.webhook import SignedPost, Streams
-from sqlalchemy import func, select, update
+from sqlalchemy import func, insert, select, update
 from test_organisations import BETA, two
 
 URL = "/api/v1/webhooks"
@@ -372,6 +372,44 @@ async def test_one_that_hangs_does_not_hold_up_the_others(
         hanging = [headers for _, headers, _ in receiver.got if headers["Host"] == "slow.test"]
         assert len(hanging) == _EACH
         assert slow["id"] != quick["id"]
+
+
+async def test_one_queued_while_it_was_switched_off_is_not_sent(
+    connect: Connect, receiver: Receiver
+) -> None:
+    async with ready(connect, receiver) as client:
+        made = await add(client)
+        await client.patch(f"{URL}/{made['id']}", json={"enabled": False})
+        async with client.services.sessions.begin() as session:
+            now = datetime.now(UTC)
+            late = _delivery(made["id"], "late", STOPPED, now, {}, sample=True)
+            await session.execute(insert(WebhookDeliveryRow).values(late))
+        await settle(client)
+        assert receiver.got == []
+        (entry,) = await log_of(client, made["id"])
+        assert (entry["status"], entry["error"]) == ("failed", "The webhook was switched off.")
+
+
+async def test_a_changed_order_is_told(connect: Connect, receiver: Receiver) -> None:
+    async with ready(connect, receiver) as client:
+        await add(client, "order.modified.v1")
+        order = {
+            "symbol": "ZELQORA",
+            "side": "BUY",
+            "quantity": 2,
+            "order_type": "LIMIT",
+            "price": 100,
+        }
+        placed = await client.post("/api/v1/paper/orders", json=order)
+        assert placed.is_success, placed.text
+        order_id = placed.json()["id"]
+        changed = await client.patch(f"/api/v1/paper/orders/{order_id}", json={"quantity": 1})
+        assert changed.is_success, changed.text
+        await client.services.fan_out.look()
+        await settle(client)
+        ((_, _, body),) = receiver.got
+        data = json.loads(body)["data"]
+        assert (data["order_id"], data["quantity"]) == (order_id, 1)
 
 
 async def test_the_background_sender_sends_by_itself(connect: Connect, receiver: Receiver) -> None:

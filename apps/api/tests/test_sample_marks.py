@@ -24,11 +24,14 @@ NO_PRICES = {
     "DELETE /api/v1/session",
     "GET /api/v1/services",
     "GET /api/v1/tools",
-    "GET /api/v1/intelligence/events",
+    "GET /api/v1/intelligence/events",  # marks its own headlines: test_sample_events.py
     "GET /api/v1/intelligence/impacts",  # marks its own headlines and stocks: test_api.py
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
     "PATCH /api/v1/chat/conversations/{conversation_id}",
+    "POST /api/v1/chat/attachments",
+    "GET /api/v1/chat/attachments/{attachment_id}",
+    "DELETE /api/v1/chat/attachments/{attachment_id}",
     "DELETE /api/v1/chat/conversations/{conversation_id}",
     "GET /api/v1/audit",  # who did what; a price in it is one a person typed, not a market price
     "GET /api/v1/users",
@@ -46,9 +49,9 @@ NO_PRICES = {
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
     "GET /api/v1/permissions",
-    "GET /api/v1/assistant/settings",
+    "GET /api/v1/assistant/settings",  # the person's own words and limits
     "PUT /api/v1/assistant/settings",
-    "GET /api/v1/assistant/tools",
+    "GET /api/v1/assistant/tools",  # names of tools
     "PUT /api/v1/assistant/tools/{name}",
     "GET /api/v1/assistant/skills",
     "POST /api/v1/assistant/skills",
@@ -158,6 +161,7 @@ NO_PRICES = {
     "DELETE /api/v1/mcp-keys/{key_id}",
     "GET /api/v1/goals",
     "POST /api/v1/goals",
+    "PUT /api/v1/goals/{goal_id}",
     "PATCH /api/v1/goals/{goal_id}",
     "DELETE /api/v1/goals/{goal_id}",
     "POST /api/v1/goals/{goal_id}/runs",
@@ -181,8 +185,10 @@ LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 # Those of an integration are there only while it is on, and it is off here.
 NO_PRICE_TOOLS = {
     "load_skill",
+    "propose_schedule",
     "propose_memory",
     "get_service_status",
+    "plan_research",  # prices nothing; it names the researchers and the cost
     "start_research",
     "get_research_report",  # says so itself once there is a report: test_research_chat.py
     "list_research_runs",
@@ -218,9 +224,12 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_stock_news": {"symbol": SYMBOL},
     "get_event_impacts": {},
     "get_company_announcements": {"symbol": SYMBOL},
+    "get_stock_timeline": {"symbol": SYMBOL},
     "get_stock_forecast": {"symbol": SYMBOL},
     "get_forecast_rankings": {},
     "screen_stocks": {"presets": ["near_high"]},
+    "get_daily_leads": {},
+    "get_lead_record": {},
 }
 
 
@@ -246,10 +255,12 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
             "meta"
         ],
+        "timeline": (await ask("GET", "/api/v1/market/timeline/{symbol}", symbol=SYMBOL))["meta"],
     }
 
     (found["daily prices"],) = (await ask("GET", "/api/v1/data/status"))["sources"]
     found["leads"] = await ask("GET", "/api/v1/leads")
+    found["ideas"] = await ask("GET", "/api/v1/ideas")
     found["lead record"] = await ask("GET", "/api/v1/leads/record")
     tests = "/api/v1/leads/rule-tests"
     started = (await client.post(tests, json={"rule": "breakout"})).json()
@@ -270,6 +281,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     (found["backtest list"],) = (await ask("GET", runs))["runs"]
 
     found["order"] = placed = await ask("POST", paper + "/orders", order)
+    found["changed"] = await ask(
+        "PATCH", paper + "/orders/{order_id}", {"quantity": 2}, order_id=placed["id"]
+    )
     found["cancelled"] = await ask("DELETE", paper + "/orders/{order_id}", order_id=placed["id"])
     forecasts = "/api/v1/forecasts"
     found["ranked forecasts"] = await ask("GET", forecasts + "/rankings")
@@ -303,6 +317,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     found["kill switch"] = await ask("POST", paper + "/kill-switch", stop)
     state = {"state": "HALTED", "reason": "test"}
     found["trading state"] = await ask("POST", paper + "/trading-state", state)
+
+    again = {"starting_cash": 500_000, "reason": "test"}
+    found["reset"] = await ask("POST", paper + "/reset", again)
 
     refused = await client.post(paper + "/orders", json=order)
     found["refused order"] = refused.json()

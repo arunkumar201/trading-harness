@@ -260,20 +260,30 @@ def backtest_tools(runs: BacktestRuns, provider: MarketDataProvider) -> Iterable
 
 
 def _done(run: dict[str, Any]) -> ToolResult:
-    report = run["report"]
+    report, figures = run["report"], run["report"]["figures"] or {}
     metrics, equity, meta = report["metrics"], report["equity"], report["meta"]
+    whole = figures.get("whole_period")  # set only if a risk limit stopped the run before its end
+    end = equity[-1 if whole is None else figures["sessions"] - 1]
     capital = report["spec"]["initial_capital"]
     name = report["spec"]["strategy"].replace("_", " ").capitalize()
+    after = ""
+    if whole is not None:
+        after = (
+            f" A risk limit stopped trading that day. Up to {whole['to']}, with what was still "
+            f"held, it returned {_percent(equity[-1]['net'], capital)}."
+        )
     return ToolResult(
-        summary=f"{name} from {equity[0]['date']} to {equity[-1]['date']} returned "
-        f"{_percent(equity[-1]['net'], capital)} after costs, against "
-        f"{_percent(equity[-1]['benchmark'], capital)} for holding every stock equally. "
-        f"Worst fall: {_percent(metrics['net_max_drawdown'])}.",
+        summary=f"{name} from {equity[0]['date']} to {end['date']} returned "
+        f"{_percent(end['net'], capital)} after costs, against "
+        f"{_percent(end['benchmark'], capital)} for holding every stock equally. "
+        f"Worst fall: {_percent(metrics['net_max_drawdown'])}.{after}",
         data={
             "run_id": run["id"],
             "state": run["state"],
             # The daily curves are left out: the panel shows them, and a model has no use for them.
             **{k: report[k] for k in ("spec", "warnings", "metrics", "costs", "folds", "meta")},
+            "stopped_on": figures.get("stopped_on"),
+            "whole_period": whole,
         },
         source=meta["source"],
         as_of=meta["as_of"],

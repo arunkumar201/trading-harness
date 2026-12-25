@@ -25,7 +25,7 @@ export function PlaceLink({
       }}
       className={cn(
         "rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        !plain && "text-primary underline underline-offset-2 hover:no-underline",
+        !plain && "text-link underline decoration-primary underline-offset-2 hover:no-underline",
         className,
       )}
     />
