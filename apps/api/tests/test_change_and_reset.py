@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
-from api_support import Client, Connect, client_for, until
+from api_support import PROVIDER, Client, Connect, client_for, until
 from harness_api.audit import verify
 from harness_api.context import Caller, Role, acting_as
+from harness_api.core import reconcile
 from harness_api.core.reconcile import examine
-from harness_api.db import AuditRow, DomainEventRow, OrderRow, OutboxRow, PaperOrderRow
+from harness_api.db import AuditRow, DomainEventRow, FillRow, OrderRow, OutboxRow, PaperOrderRow
 from harness_api.http import ApiError
 from sqlalchemy import select
 from test_auth import age
@@ -228,6 +230,34 @@ async def test_the_order_tables_agree_after_a_change_and_a_reset(
             return report.fills == 2
 
         await until(both_are_booked)  # core books what new prices fill a moment later
+
+
+async def test_a_fill_during_the_check_of_the_books_is_no_difference(
+    through_core: Any, core: CoreProcess, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check reads the account first and its ledger later, but both as of one moment."""
+    account_id = core.core.paper.account_id
+    read_ledger = reconcile._ledger
+
+    async with through_core() as client:
+
+        async def is_booked() -> bool:
+            async with client.services.sessions() as session:
+                return await session.scalar(select(FillRow.id)) is not None
+
+        async def after_a_fill(*arguments: Any) -> Any:
+            PROVIDER.next_session()
+            with suppress(TimeoutError):  # it may also have to wait until the check is over
+                await until(is_booked, 1)
+            return await read_ledger(*arguments)
+
+        await client.post(ORDERS, json=ORDER)
+        with monkeypatch.context() as patch:
+            patch.setattr(reconcile, "_ledger", after_a_fill)
+            async with client.services.sessions() as session:
+                report = await examine(session, account_id)
+        assert report.ok, report.differences
+        await until(is_booked)
 
 
 async def test_a_reset_of_an_account_that_never_traded(start: Start) -> None:
