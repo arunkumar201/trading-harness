@@ -26,6 +26,7 @@ from harness.testing import SessionClock
 from harness_api.app import create_app
 from harness_api.context import Caller, set_caller
 from harness_api.db import create_engine, create_sessions, migrate
+from harness_api.integrations.catalogue import catalogue
 from harness_api.services import Overrides
 from harness_api.settings import Settings
 from harness_api.worker.queue import JobQueue
@@ -51,6 +52,8 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.delenv(name.upper(), raising=False)
     for name in [n for n in os.environ if n.startswith("HARNESS_NOTIFY_")]:
         monkeypatch.delenv(name)
+    for name in (value.name for spec in catalogue().values() for value in spec.env):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("OPENQUANT_DATA_DIR", str(tmp_path / "openquant"))  # nor their data
 
 
@@ -181,6 +184,45 @@ class RedisServer:
         _docker("rm", "--force", "--volumes", self._container)
 
 
+class LocalRedis(RedisServer):
+    """The same from the ``redis-server`` program of this machine, whatever its version."""
+
+    def __init__(self, folder: Path) -> None:
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            self._port = str(free.getsockname()[1])
+        self.url = f"redis://127.0.0.1:{self._port}/0"
+        self._folder = folder
+        self._process: subprocess.Popen[bytes] | None = None
+        self.start()
+
+    def command(self, *arguments: str) -> str:
+        return subprocess.run(  # noqa: S603 - fixed commands
+            ["redis-cli", "-p", self._port, *arguments],  # noqa: S607
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout.strip()
+
+    def stop(self) -> None:
+        assert self._process is not None
+        self._process.terminate()
+        self._process.wait(30)
+
+    def start(self) -> None:
+        self._process = subprocess.Popen(  # noqa: S603 - fixed command
+            [
+                *("redis-server", "--port", self._port, "--bind", "127.0.0.1"),
+                *("--appendonly", "yes", "--maxmemory-policy", "noeviction"),
+                *("--dir", str(self._folder)),
+            ],
+            stdout=subprocess.DEVNULL,
+        )
+
+    def remove(self) -> None:
+        self.stop()
+
+
 class PostgresServer:
     """A PostgreSQL of its own, for a test that stops it. It keeps its data and its address."""
 
@@ -223,8 +265,12 @@ def own_postgres() -> Iterator[PostgresServer]:
 
 
 @pytest.fixture(scope="session")
-def _redis() -> Iterator[RedisServer]:
-    server = RedisServer()
+def _redis(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RedisServer]:
+    no_docker = _docker("info").returncode != 0 and not os.environ.get("CI")
+    if no_docker and shutil.which("redis-server") and shutil.which("redis-cli"):
+        server: RedisServer = LocalRedis(tmp_path_factory.mktemp("redis"))
+    else:
+        server = RedisServer()
     try:
         server.wait()
         yield server
@@ -234,7 +280,7 @@ def _redis() -> Iterator[RedisServer]:
 
 @pytest.fixture
 def redis_server(_redis: RedisServer) -> RedisServer:
-    """A running, empty Redis of the version in compose.yaml."""
+    """A running, empty Redis: that of compose.yaml, or without Docker the one of this machine."""
     _redis.command("flushall")
     return _redis
 
@@ -332,7 +378,7 @@ def connect(database_url: str, migrated: Path) -> Connect:
                 provider_factory=make_provider,
                 clock=SessionClock(PROVIDER),
                 chat_model=model,
-                worldmonitor_transport=worldmonitor,
+                transports={"worldmonitor": worldmonitor} if worldmonitor else {},
                 core_transport=core,
                 company_transport=company,
                 send_mail=mail,

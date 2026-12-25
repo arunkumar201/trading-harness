@@ -33,6 +33,9 @@ interface Props {
   notAllowed: string | null;
   isPending: boolean;
   send: () => Promise<AccountSnapshot>;
+  /** What the change needs to know. `isReady` is asked before it is sent. */
+  fields?: ReactNode;
+  isReady?: () => boolean;
   /** The button that opens the question. */
   children: ReactNode;
 }
@@ -50,6 +53,8 @@ export function ConfirmChange({
   notAllowed,
   isPending,
   send,
+  fields,
+  isReady,
   children,
 }: Props) {
   const id = useId();
@@ -79,7 +84,7 @@ export function ConfirmChange({
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || barred) return;
-    if (!asks) return change();
+    if (!asks) return isReady?.() === false ? undefined : change();
     // Read once and cleared, so neither a password nor a code is kept anywhere.
     const field = event.currentTarget.elements.namedItem(asks) as HTMLInputElement;
     const typed = field.value;
@@ -125,6 +130,7 @@ export function ConfirmChange({
             <AlertDialogTitle>{title}</AlertDialogTitle>
             <AlertDialogDescription>{description}</AlertDialogDescription>
           </AlertDialogHeader>
+          {!asks && !barred && fields}
           {asks && !barred && (
             <div className="grid gap-2">
               <p id={`${id}-hint`}>

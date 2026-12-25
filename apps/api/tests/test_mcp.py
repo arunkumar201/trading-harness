@@ -59,7 +59,7 @@ async def test_an_assistant_reads_with_a_key_and_can_not_change(connect: Connect
 
         listed = (await rpc(client, key, "tools/list")).json()["result"]["tools"]
         names = {tool["name"] for tool in listed}
-        assert {"get_broker_holdings", "get_paper_account", "list_instruments"} <= names
+        assert {"get_broker_holdings", "get_paper_account", "get_stock_timeline"} <= names
         assert not names & {"draft_paper_order", "run_backtest", "propose_alert"}
 
         held = await call(client, key, "get_broker_holdings")

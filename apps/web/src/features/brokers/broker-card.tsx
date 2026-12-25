@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { GlobeIcon, LandmarkIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { ApiError } from "@/api/client";
@@ -22,6 +23,13 @@ const STATES: Record<Broker["state"], string> = {
   login_needed: "Log in for today",
 };
 
+const STATE_VARIANT: Record<Broker["state"], "outline" | "secondary" | "up" | "warning"> = {
+  not_connected: "outline",
+  waiting: "secondary",
+  connected: "up",
+  login_needed: "warning",
+};
+
 export function BrokerCard({ broker, mayChange }: { broker: Broker; mayChange: boolean }) {
   const api = useApi();
   const queries = useQueryClient();
@@ -32,6 +40,8 @@ export function BrokerCard({ broker, mayChange }: { broker: Broker; mayChange: b
   const [login, setLogin] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const { id, title, state } = broker;
+  const isIndia = broker.currencies.every((one) => one === "INR");
+  const Icon = isIndia ? LandmarkIcon : GlobeIcon;
 
   const act = async (work: () => Promise<unknown>) => {
     setSaid("");
@@ -70,17 +80,25 @@ export function BrokerCard({ broker, mayChange }: { broker: Broker; mayChange: b
   };
 
   return (
-    <article aria-label={title} className="grid min-w-0 gap-3 rounded-lg border bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="grid min-w-0 gap-1">
-          <h3 className="flex flex-wrap items-center gap-2 font-medium">
-            {title}
-            <Badge variant={state === "connected" ? "secondary" : "outline"}>{STATES[state]}</Badge>
-            {broker.sample && <SampleBadge label="Practice data" />}
-          </h3>
-          <p className="text-muted-foreground">
-            {broker.markets.join(", ")}. In {broker.currencies.join(" and ")}.
-          </p>
+    <article
+      aria-label={title}
+      className="grid min-w-0 gap-3.5 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-2xs sm:p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
+            <Icon aria-hidden className="size-4" />
+          </div>
+          <div className="grid min-w-0 gap-1">
+            <h3 className="flex flex-wrap items-center gap-2 font-semibold text-foreground">
+              <span>{title}</span>
+              <Badge variant={STATE_VARIANT[state]}>{STATES[state]}</Badge>
+              {broker.sample && <SampleBadge label="Practice data" />}
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              {broker.markets.join(", ")}. In {broker.currencies.join(" and ")}.
+            </p>
+          </div>
         </div>
         {(mayChange || state === "connected" || state === "login_needed") && (
           <div className="flex flex-wrap gap-2">
@@ -102,19 +120,22 @@ export function BrokerCard({ broker, mayChange }: { broker: Broker; mayChange: b
           </div>
         )}
       </div>
-      <p className="max-w-prose">{broker.notice}</p>
+
+      <p className="max-w-prose text-sm text-foreground">{broker.notice}</p>
+
       {state === "connected" && (
-        <p className="text-muted-foreground">
+        <p className="text-xs text-muted-foreground tabular-nums">
           Account {broker.account_label}. This login ends {formatDateTime(broker.expires_at)}, India
           time.
         </p>
       )}
       {state === "login_needed" && (
-        <p className="text-muted-foreground">
+        <p className="text-xs text-warning tabular-nums">
           The last login ended {formatDateTime(broker.expires_at)}, India time. What you hold shows
           again after today’s login.
         </p>
       )}
+
       {login === null ? (
         <ActionResult action={action} button={button} />
       ) : (
@@ -130,14 +151,16 @@ export function BrokerCard({ broker, mayChange }: { broker: Broker; mayChange: b
           onClosed={() => (button.current ?? status.current)?.focus()}
         />
       )}
+
       <p
         ref={status}
         tabIndex={-1}
         role="status"
-        className={said ? "font-medium outline-none" : "sr-only"}
+        className={said ? "text-sm font-medium text-foreground outline-none" : "sr-only"}
       >
         {said}
       </p>
+
       {state === "connected" && <Holdings broker={broker} />}
     </article>
   );

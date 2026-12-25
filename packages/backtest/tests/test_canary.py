@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from harness import research
-from harness.calendar import SessionCalendar
+from harness.calendar import sample_calendar
 from harness.market import MarketDataProvider, SyntheticProvider
 from harness.research import BacktestSpec
 from harness.strategy import BarView, PortfolioView, Signal
@@ -194,7 +194,7 @@ def test_month_end_comes_from_the_calendar_not_from_later_prices(source: Synthet
 
     class FromTheCalendar:
         def __init__(self, _: MarketDataProvider) -> None:
-            self._calendar = SessionCalendar(assume_weekdays=True)  # as the made-up prices do
+            self._calendar = sample_calendar()  # as the made-up prices do
 
         id = "canary"
 

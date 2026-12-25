@@ -28,7 +28,10 @@ async def ask(settings: Settings, source: str, start: date, end: date) -> str:
     finally:
         await engine.dispose()
     if source not in settings.daily_prices:
-        return f"{job.key} waits until DAILY_PRICES names {source} and the worker has restarted."
+        return (
+            f"{job.key} is queued. It waits until {source} is on, in Admin > Integrations or in "
+            "DAILY_PRICES."
+        )
     return f"{job.key} is queued." if new else f"{job.key} is already waiting, or was cancelled."
 
 

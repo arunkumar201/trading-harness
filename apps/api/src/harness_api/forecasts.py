@@ -18,8 +18,7 @@ from enum import StrEnum
 from typing import Any
 
 import orjson
-from harness.calendar import IST, SessionCalendar
-from harness_market.session import CLOSE, OPEN
+from harness.calendar import SessionCalendar, close_of, open_of
 from harness_prediction import Forecast, ModelCard, ModelStatus, NoForecast
 from harness_prediction.types import DataKind
 from sqlalchemy import insert, select, text, update
@@ -108,6 +107,7 @@ class Models:
                     train_start=card.train_start,
                     train_end=card.train_end,
                     scores=_scores(card),
+                    card=card.model_dump(mode="json"),
                     approved=card.status is ModelStatus.APPROVED,
                     created_at=card.created_at,
                     stage=Stage.CANDIDATE,
@@ -126,6 +126,14 @@ class Models:
     async def get(self, model_id: str) -> ModelRow | None:
         async with self._sessions() as session:
             return await session.get(ModelRow, model_id)
+
+    async def card(self, model_id: str) -> dict[str, Any] | None:
+        """What was saved of its training and its tests. None for a model from before 0021."""
+        async with self._sessions() as session:
+            found: dict[str, Any] | None = await session.scalar(
+                select(ModelRow.card).where(ModelRow.id == model_id)
+            )
+            return found
 
     async def move(self, model_id: str, stage: Stage, *, person: str, reason: str) -> None:
         """A person changes what a model is used for. Only an approved model can be active.
@@ -183,6 +191,9 @@ def _scores(card: ModelCard) -> dict[str, Any]:
         "test_sessions": card.report.get("test_sessions"),
         "comparison": card.report.get("comparison"),
         "bearish_tested": bearish is not None and bearish > 0,
+        "checks": len(card.checks),
+        "features": card.settings.get("features", "core"),
+        "instruments": card.instruments,
         "failed_checks": [check.name for check in card.checks if not check.passed],
     }
 
@@ -235,7 +246,7 @@ class ForecastRecord:
                 return 0
             # Read here: waiting for the others may have passed the close.
             now = self._clock()
-            if now >= datetime.combine(target, CLOSE, IST):
+            if now >= close_of(target):
                 raise ResultKnown(f"The target session {target} has closed.")
             last = (
                 await session.execute(
@@ -340,4 +351,4 @@ def _plain(value: Any) -> Any:
 
 def next_open(calendar: SessionCalendar, day: date) -> datetime:
     """When the session after ``day`` opens. From then on a forecast from ``day`` is late."""
-    return datetime.combine(calendar.next_session(day), OPEN, IST)
+    return open_of(calendar.next_session(day))

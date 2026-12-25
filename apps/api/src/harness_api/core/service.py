@@ -27,9 +27,7 @@ from fastapi import FastAPI
 from fastapi import Request as HttpRequest
 from harness.domain import Quantity, Quote
 from harness.market import (
-    BhavcopyProvider,
     MarketDataProvider,
-    SyntheticProvider,
     UnknownSymbol,
 )
 from harness.paper import Clock, OrderTicket, utc_now
@@ -46,9 +44,11 @@ from harness_api.core.commands import (
     CancelOrder,
     CommandLoop,
     ConfirmDraft,
+    ModifyOrder,
     PlaceOrder,
     Refresh,
     Request,
+    ResetAccount,
     Sender,
     SetTradingState,
     not_writer,
@@ -57,13 +57,16 @@ from harness_api.core.execution import Execution
 from harness_api.core.halt import BY_COMMAND, Halt
 from harness_api.core.india import indian_rules
 from harness_api.core.lease import Lease, LeaseLost
-from harness_api.core.recovery import Recovery, refuse
+from harness_api.core.recovery import Recovery, explain, refuse
 from harness_api.core.relay import OutboxRelay
 from harness_api.core.repository import Repository
 from harness_api.db import create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
+from harness_api.intraday import LOOK_SECONDS, heard_prices, sample_trades
 from harness_api.organisations import Organisations
 from harness_api.paper import PaperService
+from harness_api.prices import price_provider
+from harness_api.runtime import settle
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
 
@@ -79,6 +82,10 @@ class MarketTrade:
 
     quote: Quote
     quantity: Quantity | None
+
+
+class _Match:
+    """Let the newest sample prices fill waiting orders."""
 
 
 class _Expire:
@@ -156,6 +163,7 @@ class Core:
         working: asyncio.Task[None] | None = None
         refreshing: asyncio.Task[None] | None = None
         expiring: asyncio.Task[None] | None = None
+        matching: asyncio.Task[None] | None = None
         try:
             await self.recovery.run()
             await self.halt.check()  # before anything can trade
@@ -164,10 +172,13 @@ class Core:
             )
             books = self.paper.books.status
             log.info("core_ready", limits_version=self.limits_version, books=books)
+            settle()
             working = asyncio.create_task(self.commands.run())
             refreshing = asyncio.create_task(self._refresh())
             if self.execution is not None:
                 expiring = asyncio.create_task(self._expire())
+            elif self.paper.trades is not None:
+                matching = asyncio.create_task(self._match())
             watching = asyncio.create_task(self._watch_halt_file())
             stopping = asyncio.create_task(stop.wait())
             async with self.halt.listen() if self._listens else contextlib.nullcontext():
@@ -180,6 +191,8 @@ class Core:
                 refreshing.cancel()
             if expiring is not None:
                 expiring.cancel()
+            if matching is not None:
+                matching.cancel()
             self.commands.stop()
             # The command being run is finished first: the fence decides whether it is saved.
             try:
@@ -231,9 +244,23 @@ class Core:
             except (ApiError, SQLAlchemyError, OSError) as error:  # tried again in a second
                 log.warning("expire_missed", error=type(error).__name__)
 
-    async def _step(self, request: Request | MarketTrade | _Expire) -> Any:
+    async def _match(self) -> None:
+        while True:
+            await asyncio.sleep(LOOK_SECONDS)
+            try:
+                await self.commands.submit(_Match())
+            except (ApiError, ToolError, SQLAlchemyError, OSError) as error:  # tried again
+                log.warning("fills_missed", error=type(error).__name__)
+            except Exception:
+                log.exception("fills_failed")
+
+    async def _step(self, request: Request | MarketTrade | _Expire | _Match) -> Any:
         """One turn of the command loop: the command, and what the execution adapter has to do."""
         execution = self.execution
+        if isinstance(request, _Match):
+            set_caller(self._itself())
+            await self.halt.check()  # before anything can fill
+            return await self.paper.match()
         if execution is None:
             assert isinstance(request, Request)  # noqa: S101 - nothing else is sent without one
             return await self._handle(request)
@@ -288,13 +315,26 @@ class Core:
         command, who = request.command, request.sender.caller()
         set_caller(who)
         if isinstance(command, PlaceOrder):
-            if (first := await self.paper.placed(command.ticket.client_order_id)) is not None:
+            if (first := await self.paper.placed(command.ticket)) is not None:
                 return first
             return await self.paper.place(command.ticket)
         if isinstance(command, CancelOrder):
             if not await self.paper.has_order(command.order_id):
                 raise ApiError(404, "not_found", "There is no paper order with that id.")
             return await self.paper.cancel(command.order_id)
+        if isinstance(command, ModifyOrder):
+            if not await self.paper.has_order(command.order_id):
+                raise ApiError(404, "not_found", "There is no paper order with that id.")
+            return await self.paper.modify(
+                command.order_id,
+                quantity=command.quantity,
+                price=command.price,
+                trigger_price=command.trigger_price,
+            )
+        if isinstance(command, ResetAccount):
+            if not (report := await self.recovery.check()).ok:
+                raise ApiError(409, "conflict", f"{explain(report)} Nothing was reset.")
+            return await self.paper.reset(command.starting_cash, command.reason)
         if isinstance(command, SetTradingState):
             if command.state != "HALTED" and self.halt.engaged():
                 raise ApiError(
@@ -423,13 +463,9 @@ class _Server(uvicorn.Server):
         yield
 
 
-def _provider(kind: str) -> MarketDataProvider:
-    return BhavcopyProvider() if kind == "bhavcopy" else SyntheticProvider()
-
-
 async def main() -> int:
     settings = Settings()
-    return await serve(settings, _provider(settings.market_provider))
+    return await serve(settings, price_provider(settings.market_provider, settings.market_data_dir))
 
 
 async def serve(
@@ -467,6 +503,9 @@ async def serve(
             Audit(settings.code_version),
             indian_rules(provider, settings.instruments_file),
         )
+        # A replayed day brings its own prices.
+        feed = heard_prices(provider, settings) if execution is None else None
+        trades = sample_trades(provider, settings, feed, clock)
         holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
         def open_account(organisation: str) -> Core:
@@ -478,6 +517,7 @@ async def serve(
                 on_commit=relay.wake if relay is not None else lambda: None,
                 rules=rules,
                 organisation=organisation,
+                trades=trades,
             )
             return Core(
                 paper,
@@ -508,6 +548,7 @@ async def serve(
         serving = asyncio.create_task(server.serve())
         running = asyncio.create_task(fleet.run(stop))
         sending = None if relay is None else asyncio.create_task(relay.run(engine))
+        hearing = None if feed is None else asyncio.create_task(feed.run())
         await asyncio.wait({serving, running}, return_when=asyncio.FIRST_COMPLETED)
         stop.set()
         try:
@@ -516,6 +557,9 @@ async def serve(
             log.error("lease_lost", reason=str(error))
             return 1
         finally:
+            if hearing is not None:
+                hearing.cancel()
+                await asyncio.gather(hearing, return_exceptions=True)
             server.should_exit = True  # after the last replies are sent
             await serving
             if relay is not None and sending is not None:

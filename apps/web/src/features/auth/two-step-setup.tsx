@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon, DownloadIcon, LoaderCircle } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, CopyIcon, DownloadIcon, LoaderCircle } from "lucide-react";
 import { type SubmitEvent, useEffect, useMemo, useRef, useState } from "react";
 import { encode } from "uqr";
 
@@ -6,6 +6,7 @@ import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import type { TwoStepSetup } from "@/api/types";
 import { CodeField } from "@/components/code-field";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
@@ -45,6 +46,7 @@ export function TwoStepSetupFlow({
         disabled={action.busy}
         onClick={() => void action.run(async () => setSetup(await api.beginTwoStep()))}
       >
+        {action.busy && <LoaderCircle className="animate-spin" aria-hidden />}
         {action.busy ? "One moment" : "Set up two-step sign-in"}
       </Button>
       <ActionResult action={action} button={start} />
@@ -58,6 +60,9 @@ function Scan({ setup, onCodes }: { setup: TwoStepSetup; onCodes: (codes: string
   const field = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  const groupedSecret = setup.secret.match(/.{1,4}/g)?.join(" ") ?? setup.secret;
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -86,13 +91,29 @@ function Scan({ setup, onCodes }: { setup: TwoStepSetup; onCodes: (codes: string
         <QrCode text={setup.uri} />
         <div className="grid gap-2">
           <p className="font-medium">1. Scan this with an authenticator app</p>
-          <p className="text-muted-foreground">
+          <p className="text-xs leading-relaxed text-muted-foreground">
             Google Authenticator, Microsoft Authenticator, 1Password and others all work. Can’t
             scan? Type this key into the app:
           </p>
-          <code className="w-fit rounded-md border bg-card px-2 py-1 font-sans tracking-wide break-all">
-            {setup.secret.match(/.{1,4}/g)?.join(" ")}
-          </code>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="w-fit rounded-md border border-border bg-background px-2.5 py-1 font-mono text-xs tracking-wide break-all">
+              {groupedSecret}
+            </code>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                navigator.clipboard?.writeText(setup.secret).then(
+                  () => setCopiedKey(true),
+                  () => {},
+                );
+              }}
+            >
+              {copiedKey ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+              {copiedKey ? "Copied key" : "Copy key"}
+            </Button>
+          </div>
         </div>
       </li>
       <li className="grid gap-3">
@@ -136,7 +157,7 @@ function QrCode({ text }: { text: string }) {
       aria-label="QR code for the authenticator app"
       viewBox={`0 0 ${size} ${size}`}
       shapeRendering="crispEdges"
-      className="size-44 rounded-md border bg-white"
+      className="size-44 rounded-lg border border-border bg-white p-1"
     >
       <path d={path} fill="#000" />
     </svg>
@@ -165,16 +186,22 @@ export function RecoveryCodes({
   };
   return (
     <section aria-label="Recovery codes" className="grid max-w-md gap-3">
-      <div>
+      <div className="grid gap-1">
         <h3 ref={title} tabIndex={-1} className="font-medium outline-none">
           Save your recovery codes now
         </h3>
-        <p className="text-muted-foreground">
+        <p className="text-xs leading-relaxed text-muted-foreground">
           If you lose your phone, each of these signs you in once in place of the code. They are not
           shown again. Keep them where you keep your passwords.
         </p>
       </div>
-      <ul className="grid gap-x-6 gap-y-1 rounded-md border bg-card p-3 sm:grid-cols-2">
+      <Alert variant="warning" role="status">
+        <AlertTriangleIcon aria-hidden />
+        <AlertDescription>
+          Each code works once. Download or copy them before leaving this step.
+        </AlertDescription>
+      </Alert>
+      <ul className="grid gap-x-6 gap-y-1.5 rounded-lg border border-border bg-background p-3.5 font-mono text-xs sm:grid-cols-2">
         {codes.map((code) => (
           <li key={code} className="tracking-wide">
             {code}

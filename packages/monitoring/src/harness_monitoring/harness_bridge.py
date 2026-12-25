@@ -12,13 +12,14 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from harness.calendar import CalendarGap
+from harness.calendar import CalendarGap, close_of, open_of
 from harness.calendar import SessionCalendar as HarnessSessions
 from harness.market import MarketDataProvider
 from harness.tools import Effect, Health, Tool, ToolError, ToolInput, ToolResult
 from pydantic import BaseModel, create_model
 
-from .calendar import CalendarError, Session, SessionCalendar
+from .calendar import CalendarError, Session
+from .clock import IST
 from .ops.health import HealthStatus
 from .service import MonitoringService
 from .tools import MonitoringTool, MonitoringToolError, MonitoringTools
@@ -47,10 +48,11 @@ class MonitoringConnector:
         *,
         actor: str | Callable[[], str] = "app",
         not_fed: Mapping[str, str] | None = None,
+        closes_only: bool = False,
     ) -> None:
-        """``actor`` goes in the audit log. ``not_fed``: see ``MonitoringTools``."""
+        """``actor`` goes in the audit log. For the others see ``MonitoringTools``."""
         self._service = service
-        self._tools = MonitoringTools(service, not_fed=not_fed)
+        self._tools = MonitoringTools(service, not_fed=not_fed, closes_only=closes_only)
         self._actor = actor
 
     def tools(self) -> Iterable[Tool]:
@@ -91,17 +93,18 @@ class HarnessCalendar:
 
     def __init__(self, sessions: HarnessSessions) -> None:
         self._sessions = sessions
-        self._hours = SessionCalendar()
 
     def local_date(self, at: datetime) -> date:
-        return self._hours.local_date(at)
+        return at.astimezone(IST).date()
 
     def covers(self, day: date) -> bool:
         return bool(self._sessions.covers(day.year))
 
     def session(self, day: date) -> Session | None:
         try:
-            return self._hours.session(day) if self._sessions.is_session(day) else None
+            if not self._sessions.is_session(day):
+                return None
+            return Session(day, open_of(day), close_of(day))  # special sessions have other hours
         except CalendarGap as error:
             raise CalendarError(str(error)) from error
 

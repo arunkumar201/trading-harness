@@ -5,7 +5,13 @@ from analysis_support import at
 from harness.market import SyntheticProvider
 from harness.tools import Health, ToolError, ToolRegistry
 from harness.tools.testing import assert_tool_contract
-from harness_analysis import AnalysisConnector, AnalysisService, LiveAnalysisEngine, LiveQuote
+from harness_analysis import (
+    AnalysisConnector,
+    AnalysisService,
+    LiveAnalysisEngine,
+    LiveQuote,
+    QuoteConnector,
+)
 
 
 @pytest.fixture
@@ -45,7 +51,7 @@ async def test_the_newest_candlestick_pattern_is_in_the_words(service: AnalysisS
 
 
 async def test_quote(service: AnalysisService) -> None:
-    registry = ToolRegistry([AnalysisConnector(service)])
+    registry = ToolRegistry([QuoteConnector(service)])
     result = await registry.run("get_quote", {"symbol": "zelqora"})
     assert result.synthetic and result.source == "Sample prices" and result.as_of
     assert result.summary.startswith(f"ZELQORA is {result.data['price']:.2f}")
@@ -92,7 +98,11 @@ async def test_every_tool_keeps_the_contract(service: AnalysisService) -> None:
         "scan_live_analysis": {},
         "get_analysis_events": {},
     }
-    tools = {tool.name: tool for tool in AnalysisConnector(service).tools()}
+    tools = {
+        tool.name: tool
+        for one in (AnalysisConnector(service), QuoteConnector(service))
+        for tool in one.tools()
+    }
     assert set(calls) == set(tools)
     for name, arguments in calls.items():
         await assert_tool_contract(tools[name], arguments)

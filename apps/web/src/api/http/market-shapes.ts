@@ -11,7 +11,9 @@ import type {
   Mover,
   QuoteBatch,
   ScreenerData,
+  ScreenerRow,
   ServicesData,
+  StockTimeline,
 } from "../types";
 import { toKey } from "@/lib/instrument";
 import {
@@ -92,22 +94,25 @@ export const marketRegime = object<MarketRegime>({
   meta: dataMeta,
 });
 
+export const screenerRow = object<ScreenerRow>({
+  symbol: stockKey,
+  name: text,
+  sector: text,
+  last: number,
+  change_pct: number,
+  volume: number,
+  volume_ratio: nullable(number),
+  delivery_pct: nullable(number),
+  rsi_14: nullable(number),
+  sma_50: nullable(number),
+  high_52w: number,
+  low_52w: number,
+});
+
 export const screenerPage = object<ScreenerData & { total: number }>({
-  rows: list(
-    object({
-      symbol: stockKey,
-      name: text,
-      sector: text,
-      last: number,
-      change_pct: number,
-      volume: number,
-      rsi_14: nullable(number),
-      sma_50: nullable(number),
-      high_52w: number,
-      low_52w: number,
-    }),
-  ),
+  rows: list(screenerRow),
   total: number,
+  flows: nullable(object({ fii_net_cr: number, dii_net_cr: number })),
   meta: dataMeta,
 });
 
@@ -163,7 +168,13 @@ export const eventsData = object<EventsData>({
       ),
     }),
   ),
-  meta: object({ source: text, as_of: nullable(text), health, detail: withDefault(text, "") }),
+  meta: object({
+    source: text,
+    as_of: nullable(text),
+    health,
+    detail: withDefault(text, ""),
+    synthetic: flag,
+  }),
 });
 
 const announcement = { date: text, category: text, subject: text, attachment: nullable(text) };
@@ -173,6 +184,7 @@ const announcementsMeta = object<AnnouncementsData["meta"]>({
   synthetic: flag,
   rejected: number,
   issues: list(text),
+  loaded: flag,
 });
 
 export const announcementsData = object<AnnouncementsData>({
@@ -185,6 +197,31 @@ export const announcementFeed = object<AnnouncementFeed>({
   announcements: list(object({ ...announcement, symbol: text })),
   more: flag,
   meta: announcementsMeta,
+});
+
+export const stockTimeline = object<StockTimeline>({
+  symbol: stockKey,
+  items: list(
+    object({
+      id: text,
+      kind: oneOf(["announcement", "news", "price_move"]),
+      date: text,
+      time: nullable(text),
+      title: text,
+      detail: nullable(text),
+      source: text,
+      url: nullable(text),
+      synthetic: flag,
+    }),
+  ),
+  more: flag,
+  meta: object({
+    as_of: text,
+    days: number,
+    large_move_pct: number,
+    synthetic: flag,
+    issues: list(text),
+  }),
 });
 
 const direction: Decode<EventLink["direction"]> = (value, path) => {

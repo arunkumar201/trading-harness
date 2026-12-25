@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from dataclasses import replace
 from datetime import date
 from typing import Any, cast
 
@@ -17,10 +18,10 @@ import pandas as pd
 from backtest.metrics import calc_metrics
 from backtest.models import TradeRecord
 from backtest.validation import bootstrap_sharpe_ci
+from harness.charges import SOURCES, earliest_day
 from harness.domain import Coverage
 
 from harness_backtest.canary import Lookahead
-from harness_backtest.charges import SOURCES, earliest_day
 from harness_backtest.engine import Filled, RunResult, Split
 from harness_backtest.metrics import (
     FLAT,
@@ -99,15 +100,12 @@ def build_report(
 
     ``lookahead`` is what ``check_lookahead`` found for this strategy. Without it the report warns
     that nobody checked.
+
+    The figures end on the day a risk limit stopped trading, because the days after it say nothing
+    about the strategy. ``whole_period`` then has the same figures for every session.
     """
-    closed = trades(result)
-    start = result.starting_cash
-    figures = _figures(result, closed)
-    before = measure(before_costs(result), start)
-    benchmark = measure((1 + result.benchmark).cumprod(), 1.0)
-    interval: dict[str, Any] = {}
-    if figures.values["sharpe"] is not None:
-        interval = bootstrap_sharpe_ci(result.equity, initial_capital=start, seed=seed)
+    traded = _until_the_stop(result)
+    closed = trades(traded)
     refused = Counter(s.reason for s in result.sent if s.reason)
     cancelled = Counter(result.cancelled)
     index = cast("pd.DatetimeIndex", result.equity.index)
@@ -115,9 +113,7 @@ def build_report(
     return {
         "source": result.source,
         "synthetic": result.synthetic,
-        "from": index[0].date().isoformat(),
-        "to": index[-1].date().isoformat(),
-        "sessions": len(index),
+        **_period(traded, closed, seed),
         "decisions": len(result.decisions),
         "orders_filled": len(result.fills),
         "fills_blocked": dict(result.blocked),
@@ -125,16 +121,7 @@ def build_report(
         "orders_cancelled": dict(cancelled),
         "charges_inr": float(result.account.charges_paid),
         "stopped_on": None if stopped is None else stopped.isoformat(),
-        "metrics": figures.values,
-        "not_defined": figures.not_defined,
-        "before_costs": before.values,
-        "benchmark": {
-            "name": "Equal parts of every stock the strategy could choose, after costs",
-            **benchmark.values,
-        },
-        "sharpe_interval": [_number(interval["ci_lower"]), _number(interval["ci_upper"])]
-        if "ci_lower" in interval
-        else None,
+        "whole_period": None if traded is result else _period(result, trades(result), seed),
         "periods": by_year(result),
         "equity": [
             {"date": d.isoformat(), "value": round(float(v), 2)}
@@ -153,7 +140,45 @@ def build_report(
             for found in lookahead
         ],
         "warnings": _lookahead_warnings(lookahead)
-        + _warnings(result, len(result.fills), len(closed), refused),
+        + _warnings(result, len(traded.equity), len(closed), refused),
+    }
+
+
+def _until_the_stop(result: RunResult) -> RunResult:
+    """``result`` without the sessions after a risk limit stopped trading, or as it is."""
+    stop = result.stopped_on
+    if stop is None or stop == result.equity.index[-1].date():
+        return result
+    return replace(
+        result,
+        equity=result.equity.loc[: pd.Timestamp(stop)],
+        benchmark=result.benchmark.loc[: pd.Timestamp(stop)],
+        fills=[fill for fill in result.fills if fill.day <= stop],
+    )
+
+
+def _period(result: RunResult, closed: list[TradeRecord], seed: int) -> dict[str, Any]:
+    """The figures of all sessions of ``result``, with their dates."""
+    start = result.starting_cash
+    figures = _figures(result, closed)
+    interval: dict[str, Any] = {}
+    if figures.values["sharpe"] is not None:
+        interval = bootstrap_sharpe_ci(result.equity, initial_capital=start, seed=seed)
+    index = cast("pd.DatetimeIndex", result.equity.index)
+    return {
+        "from": index[0].date().isoformat(),
+        "to": index[-1].date().isoformat(),
+        "sessions": len(index),
+        "metrics": figures.values,
+        "not_defined": figures.not_defined,
+        "before_costs": measure(before_costs(result), start).values,
+        "benchmark": {
+            "name": "Equal parts of every stock the strategy could choose, after costs",
+            **measure((1 + result.benchmark).cumprod(), 1.0).values,
+        },
+        "sharpe_interval": [_number(interval["ci_lower"]), _number(interval["ci_upper"])]
+        if "ci_lower" in interval
+        else None,
     }
 
 
@@ -303,12 +328,18 @@ def _charge_warnings(result: RunResult) -> list[str]:
     return [f"Not confirmed from an official source: {', '.join(unsure)}. Charges may be off."]
 
 
-def _warnings(result: RunResult, filled: int, closed: int, refused: Counter[str]) -> list[str]:
+def _warnings(result: RunResult, traded: int, closed: int, refused: Counter[str]) -> list[str]:
     out = []
+    filled, after = len(result.fills), len(result.equity) - traded
     if result.stopped_on is not None:
         out.append(
             f"A risk limit stopped trading on {result.stopped_on}. Nothing was bought or sold "
             "after that day, as in paper trading until a person releases the stop."
+        )
+    if after:
+        out[-1] += (
+            f" The figures end on that day. The {after} sessions after it, with what was still "
+            "held, count only in the whole period."
         )
     if result.untraded:
         out.append(
@@ -344,8 +375,8 @@ def _warnings(result: RunResult, filled: int, closed: int, refused: Counter[str]
         )
     if closed < FEW_TRADES:
         out.append(f"Only {closed} trades were closed, too few to tell skill from luck.")
-    if len(result.equity) < YEAR:
-        out.append(f"The test covers {len(result.equity)} sessions, less than a year.")
+    if traded < YEAR:
+        out.append(f"The test covers {traded} sessions, less than a year.")
     out += _concentrated(result)
     if refused:
         out.append(f"{sum(refused.values())} orders were not placed. The report lists the reasons.")

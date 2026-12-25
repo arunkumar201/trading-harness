@@ -23,10 +23,14 @@ from harness_market.session import IST
 
 from harness_api.http import dumps
 from harness_api.market.channel import QuoteReader
+from harness_api.market.feed import SampleSessions
 
 KEEP_ALIVE_SECONDS = 15.0
 _CHECK_SECONDS = 1.0  # how often a stream looks for prices that have grown old
-_TOGETHER = 0.05  # changes within this many seconds share an event
+_TOGETHER = 1 / 50
+"""Changes within this many seconds of the last event share the next one. More often than this a
+person sees no difference, and each event costs every open screen some work. After a quiet moment a
+change goes out at once."""
 _MINUTES = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
 _SINCE_START = "Open, high, low and volume count from when the live feed started."
 
@@ -34,7 +38,9 @@ _SINCE_START = "Open, high, low and volume count from when the live feed started
 class LivePrices:
     """``prices`` is the feed in this process, or a reader of the one in the market process."""
 
-    def __init__(self, prices: MarketFeed | QuoteReader, provider: MarketDataProvider) -> None:
+    def __init__(
+        self, prices: MarketFeed | SampleSessions | QuoteReader, provider: MarketDataProvider
+    ) -> None:
         self._prices = prices
         self._meta = provider.meta()
         self._known = frozenset(InstrumentId.of(i.symbol, i.exchange) for i in listings(provider))

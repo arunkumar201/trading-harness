@@ -3,6 +3,7 @@ import { isActive, useCancelBacktest } from "@/api/queries";
 import type { BacktestJob } from "@/api/types";
 import { EmptyState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 
 import { STRATEGY_INFO } from "./strategies";
 
@@ -37,11 +38,11 @@ export function JobView({ job }: { job: BacktestJob }) {
         </Button>
       }
     >
-      <progress
+      <Progress
         aria-label="Sessions done"
-        className="h-1.5 w-60 max-w-full accent-primary"
         value={done}
-        max={total}
+        max={total > 0 ? total : 100}
+        className="h-1.5 w-60 max-w-full"
       />
       <p>
         {job.state === "queued"

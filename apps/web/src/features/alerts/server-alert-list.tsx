@@ -1,4 +1,12 @@
-import { BellIcon, BellOffIcon, BellRingIcon, PauseIcon, PlayIcon, Trash2Icon } from "lucide-react";
+import {
+  BellIcon,
+  BellOffIcon,
+  BellRingIcon,
+  PanelRightOpenIcon,
+  PauseIcon,
+  PlayIcon,
+  Trash2Icon,
+} from "lucide-react";
 
 import { errorMessage } from "@/api/client";
 import { useRefusal } from "@/api/roles";
@@ -14,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { triggerText } from "@/lib/alert-trigger";
 import { formatDateTime } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
+import { openDrawer } from "@/workspace/drawer-store";
 
 import { ownName } from "./server-rules";
 
@@ -105,6 +114,15 @@ function AlertRow({ alert, mayChange }: { alert: ServerAlert; mayChange: boolean
             {expires_at && `, until ${formatDateTime(expires_at)}`}
           </p>
         </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`Inspect ${label}`}
+          title="Inspect alert details"
+          onClick={() => openDrawer("alert", id)}
+        >
+          <PanelRightOpenIcon />
+        </Button>
         {mayChange && (
           <>
             <Button

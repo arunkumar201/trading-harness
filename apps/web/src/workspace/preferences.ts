@@ -5,6 +5,7 @@ import { belongsToPerson, keptForPerson, personalKey } from "@/lib/belongings";
 
 import { sameName } from "@/api/layout";
 import type { OrderType, SavedScreen, Side, Timeframe } from "@/api/types";
+import { INTEGRATION_TABS, type IntegrationTab } from "@/features/integrations/panels";
 import type { PortfolioView } from "@/features/trading/url-params";
 
 import {
@@ -14,6 +15,7 @@ import {
   type Arrangement,
   type SectionId,
 } from "./sections";
+import type { NavGroupId } from "./nav-items";
 import { MOST_LISTED, NO_SETTINGS, type SharedSettings } from "./shared-settings";
 
 export type Theme = "system" | "dark" | "light";
@@ -21,9 +23,10 @@ export type Theme = "system" | "dark" | "light";
 export type Density = "auto" | "compact" | "comfortable";
 export const LEFT_TABS = ["watchlist", "screener"] as const;
 export type LeftTab = (typeof LEFT_TABS)[number];
-export const DOCK_TABS = [
+const OWN_DOCK_TABS = [
   "positions",
   "orders",
+  "leads",
   "news",
   "research",
   "backtests",
@@ -32,9 +35,11 @@ export const DOCK_TABS = [
   "data",
   "admin",
 ] as const;
-export type DockTab = (typeof DOCK_TABS)[number];
+export type DockTab = (typeof OWN_DOCK_TABS)[number] | IntegrationTab;
+/** Those of the app, then one for each integration that has a screen. */
+export const DOCK_TABS: readonly DockTab[] = [...OWN_DOCK_TABS, ...INTEGRATION_TABS];
 /** The tabs for every day. The rest stand under More until someone pins them. */
-export const PINNED_TABS: readonly DockTab[] = DOCK_TABS.slice(0, 6);
+export const PINNED_TABS: readonly DockTab[] = DOCK_TABS.slice(0, 7);
 export const RIGHT_TABS = ["predictions", "chat"] as const;
 export type RightTab = (typeof RIGHT_TABS)[number];
 /** Sections of their own in a wide window. A phone shows them one at a time, like the rest. */
@@ -67,6 +72,13 @@ interface Preferences extends SharedSettings {
   singleKeys: boolean;
   symbol: string;
   timeframe: Timeframe;
+  /** The sidebar groups that the person opened or closed. */
+  navOpen: Partial<Record<NavGroupId, boolean>>;
+  /** The sidebar items that the person hid. The search box still finds them. */
+  navHidden: string[];
+  setNavOpen: (group: NavGroupId, open: boolean) => void;
+  setNavHidden: (item: string, hidden: boolean) => void;
+  showAllNav: () => void;
   watchlist: string[];
   /** The list that the account had last, and whose account. See `use-watchlist-sync.ts`. */
   watchlistSaved: { owner: string; symbols: string[] } | null;
@@ -161,6 +173,15 @@ export const usePreferences = create<Preferences>()(
       singleKeys: true,
       symbol: "RELIANCE",
       timeframe: "1d",
+      navOpen: {},
+      navHidden: [],
+      setNavOpen: (group, open) =>
+        set(({ navOpen }) => ({ navOpen: { ...navOpen, [group]: open } })),
+      setNavHidden: (item, hidden) =>
+        set(({ navHidden }) => ({
+          navHidden: [...navHidden.filter((id) => id !== item), ...(hidden ? [item] : [])],
+        })),
+      showAllNav: () => set({ navHidden: [] }),
       watchlist: [...FIRST_WATCHLIST],
       watchlistSaved: null,
       ...NO_SETTINGS,

@@ -52,6 +52,12 @@ export const SEVERITY_PARAM = createParser<Severity>({
   serialize: String,
 });
 
+/** Two capital letters. Missing means the whole world. */
+export const COUNTRY_PARAM = createParser<string>({
+  parse: (value) => (/^[A-Z]{2}$/.test(value) ? value : null),
+  serialize: String,
+});
+
 /** Missing means what this browser remembers: see `useStockFilter`. */
 export const STOCKS_PARAM = createParser<StockFilter>({
   parse: (value) => (isStockFilter(value) ? value : null),

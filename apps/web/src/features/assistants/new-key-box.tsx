@@ -27,16 +27,16 @@ export function NewKeyBox({ made, onClose }: { made: NewMcpKey; onClose: () => v
   return (
     <section
       aria-label={`Key for ${made.name}`}
-      className="grid min-w-0 gap-3 rounded-md border bg-background p-3"
+      className="grid min-w-0 gap-3 rounded-lg border border-border bg-muted/40 p-4"
     >
-      <p className="max-w-prose">
+      <p className="max-w-prose text-sm text-foreground tabular-nums">
         Copy it now, because the key is shown only once. It works until{" "}
         {formatDate(made.expires_at)}, or until you remove it.
       </p>
       <Copyable label="Key" text={made.key} />
       <Copyable label="Address" text={address} />
       <Copyable label="Configuration" text={configuration(address, made.key)} />
-      <p className="max-w-prose text-muted-foreground">
+      <p className="max-w-prose text-xs text-muted-foreground">
         Most assistants take this configuration as it is. The key is in it, so keep it to yourself.
       </p>
       <Button size="sm" variant="ghost" className="w-fit" onClick={onClose}>
@@ -57,9 +57,9 @@ function Copyable({ label, text }: { label: string; text: string }) {
     );
   };
   return (
-    <div className="grid min-w-0 gap-1">
+    <div className="grid min-w-0 gap-1.5">
       <div className="flex items-center gap-2">
-        <span className="font-medium">{label}</span>
+        <span className="text-xs font-medium text-foreground">{label}</span>
         <Button
           size="xs"
           variant="outline"
@@ -68,11 +68,11 @@ function Copyable({ label, text }: { label: string; text: string }) {
         >
           {said === "Copied" ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />} Copy
         </Button>
-        <span role="status" className="text-muted-foreground">
+        <span role="status" className="text-xs text-muted-foreground">
           {said}
         </span>
       </div>
-      <pre className="rounded-md border bg-card p-2 font-mono text-xs break-all whitespace-pre-wrap select-all">
+      <pre className="rounded-md border border-border bg-background p-2.5 font-mono text-xs break-all whitespace-pre-wrap select-all">
         {text}
       </pre>
     </div>

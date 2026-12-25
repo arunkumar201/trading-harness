@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { errorMessage } from "@/api/client";
+import { useSaveAssistantFact } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { useCreateAlert, useHasServerAlerts, useServerAlerts } from "@/api/tool-queries";
 import type { ServerAlert } from "@/api/types";
@@ -15,9 +16,11 @@ import { answerProposal, useProposals, type Proposal } from "./proposal";
 
 type AlertProposal = Extract<Proposal, { kind: "alert" }>;
 type WatchlistProposal = Extract<Proposal, { kind: "watchlist" }>;
+type MemoryProposal = Extract<Proposal, { kind: "memory" }>;
 
 /** A change that only the person's press makes, through the same call as the screens. */
 export function ProposalCard({ id, proposal }: { id: string; proposal: Proposal }) {
+  if (proposal.kind === "memory") return <MemoryCard id={id} proposal={proposal} />;
   return proposal.kind === "alert" ? (
     <AlertCard id={id} proposal={proposal} />
   ) : (
@@ -167,6 +170,25 @@ function WatchlistCard({ id, proposal }: { id: string; proposal: WatchlistPropos
       }}
     >
       <p>{names}</p>
+    </Card>
+  );
+}
+
+function MemoryCard({ id, proposal }: { id: string; proposal: MemoryProposal }) {
+  const save = useSaveAssistantFact();
+  const refusal = useRefusal("trader", "Saving a memory");
+  return (
+    <Card
+      id={id}
+      title="Remember this about you"
+      confirm="Remember"
+      done="Saved. It is on the Memory page, where you can delete it."
+      blocked={refusal && <p>{refusal}</p>}
+      busy={save.isPending}
+      error={save.error && `It is not saved. ${errorMessage(save.error)}`}
+      onConfirm={() => save.mutate(proposal.fact, { onSuccess: () => answerProposal(id, "done") })}
+    >
+      <p className="break-words">{proposal.fact}</p>
     </Card>
   );
 }

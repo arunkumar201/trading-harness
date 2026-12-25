@@ -1,4 +1,5 @@
 import type {
+  ChatAttachment,
   ChatEvent,
   ChatToolCall,
   Conversation,
@@ -10,6 +11,7 @@ import {
   flag,
   list,
   nullable,
+  number,
   object,
   oneOf,
   record,
@@ -50,6 +52,13 @@ export const toolCalls = withDefault(
   [],
 );
 
+export const chatAttachment = object<ChatAttachment>({
+  id: text,
+  name: text,
+  media_type: text,
+  size: number,
+});
+
 export const conversation = object<Conversation>({
   id: text,
   title: text,
@@ -60,6 +69,7 @@ export const conversation = object<Conversation>({
       content: text,
       tool_calls: toolCalls,
       created_at: text,
+      attachments: withDefault<ChatAttachment[] | undefined>(list(chatAttachment), []),
     }),
   ),
 });

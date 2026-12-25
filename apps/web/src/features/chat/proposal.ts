@@ -8,7 +8,8 @@ import type { NewAlert } from "@/api/types";
 /** A change that the chat suggests. Nothing has happened until the person presses the button. */
 export type Proposal =
   | { kind: "alert"; symbol: string; alert: NewAlert }
-  | { kind: "watchlist"; action: "add" | "remove"; symbols: string[] };
+  | { kind: "watchlist"; action: "add" | "remove"; symbols: string[] }
+  | { kind: "memory"; fact: string };
 
 const price = object<Extract<NewAlert["trigger"], { kind: "price_level" }>>({
   kind: oneOf(["price_level"]),
@@ -34,12 +35,17 @@ const watchlist = object<Extract<Proposal, { kind: "watchlist" }>>({
   symbols: list(text),
 });
 
+const memory = object<Extract<Proposal, { kind: "memory" }>>({
+  kind: oneOf(["memory"]),
+  fact: text,
+});
+const BY_KIND: Record<string, Decode<Proposal>> = { alert, watchlist, memory };
+
 /** Null for anything this version can't show exactly, because then nobody could agree to it. */
 export function readProposal(value: unknown): Proposal | null {
   try {
-    return record(value, "proposal")["kind"] === "alert"
-      ? alert(value, "proposal")
-      : watchlist(value, "proposal");
+    const kind = String(record(value, "proposal")["kind"]);
+    return BY_KIND[kind]?.(value, "proposal") ?? null;
   } catch {
     return null;
   }

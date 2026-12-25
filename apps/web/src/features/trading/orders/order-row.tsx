@@ -1,4 +1,5 @@
-import { memo, useState, type Ref } from "react";
+import { PanelRightOpenIcon } from "lucide-react";
+import { memo, type Ref } from "react";
 import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
@@ -7,27 +8,39 @@ import { useApi } from "@/api/context";
 import { useRefusal } from "@/api/roles";
 import type { OrderView } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatDateTime, formatInr, formatPrice, formatQuantity } from "@/lib/format";
-import { canCancel, orderName, SIDE_WORD, statusWord } from "@/lib/order-words";
-import { toNumber } from "@/lib/money";
-import { cn } from "@/lib/utils";
-import { useIntents } from "@/workspace/preferences";
+import { canCancel, orderName, sessionText, SIDE_WORD, statusWord } from "@/lib/order-words";
+import { openDrawer } from "@/workspace/drawer-store";
 
 export const OrderRow = memo(function OrderRow({
   order,
   index,
   rowRef,
+  onChange,
 }: {
   order: OrderView;
   /** Its place in the whole list, which can have more rows than are drawn. */
   index: number;
   rowRef: Ref<HTMLTableRowElement> | undefined;
+  /** Asks for the form that changes it. */
+  onChange: (order: OrderView) => void;
 }) {
-  // The backend tries a waiting order at a close. The sample tries it at every price.
+  // The sample in the browser tries it at every price, and names no session.
   const triedAtClose = useApi().kind === "api";
   const note =
-    order.reason ?? (triedAtClose && canCancel(order) ? "Tried at the next close" : null);
+    order.reason ??
+    sessionText(order) ??
+    (triedAtClose && canCancel(order) ? "Tried at the next close" : null);
+  const statusVariant =
+    order.status === "COMPLETE"
+      ? "up"
+      : order.status === "REJECTED"
+        ? "down"
+        : order.status === "OPEN" || order.status === "PARTIAL"
+          ? "warning"
+          : "secondary";
   return (
     <tr ref={rowRef} data-index={index} aria-rowindex={index + 2}>
       <td className="hidden text-muted-foreground @md:table-cell">
@@ -54,52 +67,47 @@ export const OrderRow = memo(function OrderRow({
         {formatInr(order.average_price === null ? null : order.charges)}
       </td>
       <td className="py-1 whitespace-normal!">
-        <span className={cn(order.status === "REJECTED" && "text-destructive")}>
+        <Badge variant={statusVariant} className="h-5 px-1.5 text-2xs font-medium">
           {statusWord(order)}
-        </span>
-        {note && <span className="block min-w-24 text-xs text-muted-foreground">{note}</span>}
+        </Badge>
+        {note && (
+          <span className="mt-0.5 block min-w-24 text-xs text-muted-foreground">{note}</span>
+        )}
       </td>
-      <td className="num">{canCancel(order) && <OrderButtons order={order} />}</td>
+      <td className="num">
+        <span className="inline-flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Inspect ${orderName(order)}`}
+            title="Inspect order details"
+            onClick={() => openDrawer("order", order.id)}
+            className="text-muted-foreground"
+          >
+            <PanelRightOpenIcon />
+          </Button>
+          {canCancel(order) && <OrderButtons order={order} onChange={onChange} />}
+        </span>
+      </td>
     </tr>
   );
 });
 
-/** What a press asked for: only a cancel, or a cancel with the order back in the ticket. */
-type Asked = "cancel" | "change";
-
-function OrderButtons({ order }: { order: OrderView }) {
+function OrderButtons({
+  order,
+  onChange,
+}: {
+  order: OrderView;
+  onChange: (order: OrderView) => void;
+}) {
   const cancel = useCancelOrder();
-  const openTicket = useIntents((state) => state.openTicket);
-  const [asked, setAsked] = useState<Asked>("cancel");
   // The panel says why, once for all rows.
   if (useRefusal("trader", "Cancelling orders")) return null;
 
-  const press = async (what: Asked) => {
-    setAsked(what);
+  const press = async () => {
     try {
       // Awaited here and not in mutate's callbacks: those are skipped when this row goes away.
-      const after = await cancel.mutateAsync(order.id);
-      if (what === "cancel") return;
-      const left = after.quantity - after.filled_quantity;
-      if (after.status !== "CANCELLED" || left <= 0) {
-        toast.warning(`${orderName(order)} can no longer be changed`, {
-          description: "It may have filled meanwhile. Check Orders.",
-        });
-        return;
-      }
-      openTicket({
-        symbol: order.symbol,
-        side: order.side,
-        type: order.order_type,
-        quantity: left,
-        ...(order.price !== null && { price: toNumber(order.price) }),
-        ...(order.trigger_price !== null && { trigger: toNumber(order.trigger_price) }),
-      });
-      toast(`Cancelled ${orderName(order)}`, {
-        description: "Its details are in the ticket. Nothing is placed until you review it.",
-        // At the foot of a phone it would cover the button that comes next.
-        position: "top-center",
-      });
+      await cancel.mutateAsync(order.id);
     } catch (error) {
       toast.error(`Could not cancel ${orderName(order)}`, { description: errorMessage(error) });
     }
@@ -111,20 +119,20 @@ function OrderButtons({ order }: { order: OrderView }) {
         variant="outline"
         size="xs"
         disabled={cancel.isPending}
-        title="Cancels this order and puts it back in the ticket"
-        aria-label={`Change ${orderName(order)}. This cancels it first`}
-        onClick={() => void press("change")}
+        title="Another quantity or price, in one step"
+        aria-label={`Change ${orderName(order)}`}
+        onClick={() => onChange(order)}
       >
-        {cancel.isPending && asked === "change" ? "Changing" : "Change"}
+        Change
       </Button>
       <Button
         variant="outline"
         size="xs"
         disabled={cancel.isPending}
         aria-label={`${cancel.isPending ? "Cancelling" : "Cancel"} ${orderName(order)}`}
-        onClick={() => void press("cancel")}
+        onClick={() => void press()}
       >
-        {cancel.isPending && asked === "cancel" ? "Cancelling" : "Cancel"}
+        {cancel.isPending ? "Cancelling" : "Cancel"}
       </Button>
     </span>
   );

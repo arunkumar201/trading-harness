@@ -39,6 +39,9 @@ forbidden_modules =
     langchain_core
     langchain_google_genai
     langgraph
+# For the types only. test_the_catalogue_loads_no_ai_client looks at what really loads.
+ignored_imports =
+    harness_api.integrations.spec -> harness_api.services
 
 [importlinter:contract:core]
 name = The core knows nothing of web servers, databases or LLM clients
