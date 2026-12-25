@@ -244,6 +244,7 @@ def test_what_needs_a_recent_login() -> None:
         "POST /api/v1/billing/plan",
         "POST /api/v1/company-settings",
         "POST /api/v1/company-settings/paper-accounts",
+        "POST /api/v1/company-settings/us-shares",
         "POST /api/v1/company-sign-in",
         "DELETE /api/v1/company-sign-in",
         "PUT /api/v1/alert-targets/email",

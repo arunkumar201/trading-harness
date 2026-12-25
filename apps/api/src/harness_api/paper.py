@@ -28,7 +28,6 @@ from harness.exchange import ExchangeRules
 from harness.intraday import OpenSession, Trade
 from harness.limit_use import RiskView
 from harness.market import MarketDataProvider
-from harness.markets import US_MARKETS
 from harness.orders import WORKING, Order, OrderState
 from harness.paper import (
     AccountSnapshot,
@@ -96,6 +95,10 @@ Step = Callable[[AsyncSession], Awaitable[None]]
 Abroad = Callable[[AsyncSession], Awaitable[Mapping[str, MarketAbroad]]]
 """The markets outside India that the caller's organisation has open now, by code."""
 
+_NO_DOLLARS = (
+    "This account can't have dollars, because the US market isn't switched on for it. Nothing was "
+    "reset."
+)
 FIRST_DOLLARS = Decimal("10000.00")
 """What an account gets for practice when the US market opens to it, beside its rupees."""
 
@@ -421,16 +424,28 @@ class PaperService:
         rest = "The order waits as it was." if waits else "The order was cancelled."
         raise ApiError(409, "conflict", f"{done.refused.reason} {rest}")
 
-    async def reset(self, starting_cash: Decimal, reason: str) -> AccountSnapshot:
-        """Start again with this much cash. Only an admin who just logged in, never a script."""
+    async def reset(
+        self, starting_cash: Decimal, reason: str, starting_dollars: Decimal | None = None
+    ) -> AccountSnapshot:
+        """Start again with this much cash. Only an admin who just logged in, never a script.
+
+        Where the US market is open, the account starts with dollars too: ``FIRST_DOLLARS`` unless
+        ``starting_dollars`` says how many.
+        """
         who = caller()
         check_role(who, Role.ADMIN)
         check_fresh_login(who)
-        return await self.apply(
-            lambda account: account.reset(starting_cash, operator=who.actor, reason=reason),
-            "trading.reset",
-            reason,
-        )
+        dollars = FIRST_DOLLARS if starting_dollars is None else starting_dollars
+
+        def start_again(account: PaperAccount) -> AccountSnapshot:
+            other_cash = dict.fromkeys(account.currencies_abroad, dollars)
+            if starting_dollars is not None and not other_cash:
+                raise ToolError(_NO_DOLLARS)
+            return account.reset(
+                starting_cash, operator=who.actor, reason=reason, other_cash=other_cash
+            )
+
+        return await self.apply(start_again, "trading.reset", reason)
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
         """Of this account. ``core.company.check_may_set`` says who may."""
@@ -640,7 +655,7 @@ class PaperService:
             account.offer(self.trades.session())
         if company_rules is not None:
             account.follow(company_rules)
-        for currency in {US_MARKETS[code].currency for code in abroad or {}}:
+        for currency in account.currencies_abroad:
             account.open_purse(currency, FIRST_DOLLARS, reason="The US market was opened.")
         outcome = change(account)
         return outcome, account.to_state(), account.drain_events(), account.use()

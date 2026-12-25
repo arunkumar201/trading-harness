@@ -90,4 +90,13 @@ async def _ask(instrument: InstrumentId, symbol: str, days: int) -> bytes:
     last = bars[-1].date
     meta = DataMeta(source=SOURCE, as_of=last, adjusted=True, synthetic=False, issues=[])
     label = f"{SOURCE}, {last.day} {last:%b %Y}"
-    return dumps({"symbol": symbol, "interval": "1d", "bars": bars, "meta": meta, "label": label})
+    return dumps(
+        {
+            "symbol": symbol,
+            "interval": "1d",
+            "bars": bars,
+            "currency": "INR",
+            "meta": meta,
+            "label": label,
+        }
+    )

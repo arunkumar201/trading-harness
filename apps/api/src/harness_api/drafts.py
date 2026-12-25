@@ -10,6 +10,8 @@ from decimal import Decimal
 from typing import Any
 
 import structlog
+from harness.domain import RUPEES
+from harness.markets import currency_of
 from harness.paper import OrderTicket, OrderView
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +32,12 @@ def draft_hash(account_id: str, ticket: OrderTicket) -> str:
     """Names exactly what a person agrees to. Any change to the order gives another hash."""
     order = ticket.model_dump(mode="json", exclude={"client_order_id"})
     return hashlib.sha256(json.dumps([account_id, order], sort_keys=True).encode()).hexdigest()
+
+
+def _in_dollars(symbol: str) -> dict[str, str]:
+    """A draft in rupees doesn't name its currency, as before there were others."""
+    currency = currency_of(symbol.strip().upper())
+    return {} if currency == RUPEES else {"currency": currency}
 
 
 class Drafts:
@@ -97,6 +105,7 @@ class Drafts:
                     "estimated_charges": row.estimated_charges,
                     "draft_hash": self._hash(row.ticket),
                     "expires_at": row.expires_at,
+                    **_in_dollars(row.ticket["symbol"]),
                 }
                 for row in rows
             ]

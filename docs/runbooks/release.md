@@ -64,7 +64,8 @@ company uses them, have its admin go back to one account first (`own_accounts` i
 A release from before practice accounts could have dollars refuses an account that has them or ever had them: `core`
 doesn't get ready, and trading in it stays stopped. Nothing brings such an account back. A reset doesn't, because its
 ledger still names dollars, and migration `0118` can't be undone while there are any. An account with only rupees goes
-back as before. No release gives an account dollars yet.
+back as before. An account gets its first dollars when its company has US shares switched on (`us-shares` in the
+[contract](../contract.md#practise-with-us-shares)). Switching them off doesn't take that back.
 
 Keep your `release.env` files. GitHub drops the download after 90 days.
 

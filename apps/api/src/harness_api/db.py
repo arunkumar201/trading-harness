@@ -344,6 +344,9 @@ class OrganisationRow(Base):
     home_market: Mapped[str] = mapped_column(String(16), server_default="NSE")
     currency: Mapped[str] = mapped_column(String(3), server_default="INR")
     time_zone: Mapped[str] = mapped_column(String(64), server_default="Asia/Kolkata")
+    us_shares: Mapped[bool] = mapped_column(
+        server_default=false()
+    )  # may practise with made-up ones
 
 
 class UserRow(Tenant, Base):

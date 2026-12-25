@@ -576,6 +576,12 @@ class PaperAccount:
         return self._cost_name
 
     @property
+    def currencies_abroad(self) -> tuple[str, ...]:
+        """Those of the markets outside India that are open to the account."""
+        found = (US_MARKETS[code].currency for code in self._abroad or {})
+        return tuple(dict.fromkeys(found))
+
+    @property
     def trading_state(self) -> TradingState:
         return self._state
 

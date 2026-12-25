@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import AsyncGenerator
+from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Annotated, Any, Literal, NoReturn
 from urllib.parse import quote
@@ -13,7 +14,8 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
-from harness.market import DataMeta, OverviewData, UnknownSymbol, listings
+from harness.market import Bar, DataMeta, OverviewData, UnknownSymbol, listings
+from harness.markets import currency_of
 from harness.paper import AccountSnapshot, OrderView, TradingState
 from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
@@ -39,6 +41,7 @@ from harness_api.auth.roles import (
 from harness_api.auth.streams import while_allowed
 from harness_api.billing import Meter
 from harness_api.context import FIRST_ORGANISATION, Caller, Role
+from harness_api.core.usa import AmericanMarket
 from harness_api.db import AuditRow, ListingRow, is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
@@ -334,8 +337,10 @@ async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response
     dependencies=[VIEWER],
 )
 async def instruments(app: App) -> Response:
+    abroad = await app.us.instruments()
+
     def compute() -> bytes:
-        found = listings(app.provider)
+        found = [*listings(app.provider), *abroad]
         try:
             meta = app.provider.meta()
         except NoPrices:  # a fresh install has an empty list, which is no error
@@ -344,7 +349,21 @@ async def instruments(app: App) -> Response:
             )
         return dumps({"instruments": found, "meta": meta})
 
-    return json_response(await app.market_cache.get("instruments", compute))
+    # The cache is every customer's, and only some have the US shares.
+    kept_as = "instruments:us" if abroad else "instruments"
+    return json_response(await app.market_cache.get(kept_as, compute))
+
+
+@api.get(
+    "/market/markets", response_model=schemas.MarketsNow, tags=["market"], dependencies=[VIEWER]
+)
+async def markets(app: App) -> Response:
+    """The markets that the caller's organisation has, and which are open now."""
+    return json_response(
+        schemas.MarketsNow(
+            markets=[schemas.MarketNow(**asdict(market)) for market in await app.us.markets()]
+        )
+    )
 
 
 @api.get("/market/overview", response_model=OverviewData, tags=["market"], dependencies=[VIEWER])
@@ -394,6 +413,8 @@ async def bars(
     ``backup``: the chart alone sets it. With no stored price, the owner's Yahoo switch may answer.
     """
     symbol = symbol.strip().upper().removeprefix("NSE:")
+    if (american := await app.us.market_of(symbol)) is not None:
+        return await _us_bars(app, american, symbol, days, interval)
     if not _LISTING.fullmatch(symbol):
         raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
     if interval != "1d":
@@ -408,7 +429,7 @@ async def bars(
     def compute() -> bytes:
         since = provider.last_session() - timedelta(days=days)
         found, meta = provider.bars(stored_as, start=since)
-        return dumps({"symbol": symbol, "interval": "1d", "bars": found, "meta": meta})
+        return _bars_json(symbol, found, meta)
 
     try:
         return json_response(await app.market_cache.get(f"bars:{symbol}:{days}", compute))
@@ -416,6 +437,29 @@ async def bars(
         if backup and (found := await backup_bars(app, symbol, days)):
             return json_response(found)
         await _refuse_unpriced(app, symbol, error)
+
+
+def _bars_json(symbol: str, bars: list[Bar], meta: DataMeta) -> bytes:
+    currency = currency_of(symbol)
+    return dumps(
+        {"symbol": symbol, "interval": "1d", "bars": bars, "currency": currency, "meta": meta}
+    )
+
+
+async def _us_bars(
+    app: Services, market: AmericanMarket, symbol: str, days: int, interval: str
+) -> Response:
+    if interval != "1d":
+        raise ApiError(404, "unknown_symbol", f"{symbol} has daily prices only.")
+
+    def compute() -> bytes:
+        found, meta = market.bars(symbol, market.last_session() - timedelta(days=days))
+        return _bars_json(symbol, found, meta)
+
+    try:  # only who has the market gets here, so the shared cache tells nobody else
+        return json_response(await app.market_cache.get(f"bars:{symbol}:{days}", compute))
+    except ToolError as error:
+        raise ApiError(404, "unknown_symbol", str(error)) from error
 
 
 async def _refuse_unpriced(app: Services, symbol: str, error: ToolError) -> NoReturn:
@@ -874,7 +918,8 @@ async def modify_order(paper: Paper, order_id: Id, body: schemas.ModifyOrderRequ
 async def reset_account(paper: Paper, body: schemas.ResetAccountRequest) -> Response:
     """Start the practice account again. Its history stays, for the audit log."""
     try:
-        return json_response(await paper.reset(body.starting_cash, body.reason))
+        dollars = body.starting_dollars
+        return json_response(await paper.reset(body.starting_cash, body.reason, dollars))
     except ToolError as error:
         raise ApiError(409, "conflict", str(error)) from error
 

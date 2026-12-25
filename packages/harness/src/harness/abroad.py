@@ -12,8 +12,9 @@ from datetime import date, datetime, tzinfo
 from decimal import Decimal
 from typing import Protocol
 
-from harness.domain import Instrument
+from harness.domain import DataMeta, Instrument
 from harness.exchange import ExchangeRules
+from harness.market import Bar
 from harness.ports import TradingCalendar
 from harness.tools import ToolError
 
@@ -35,6 +36,10 @@ class MarketAbroad(Protocol):
         self, symbols: Iterable[str], start: date, end: date, /
     ) -> Mapping[date, Mapping[str, Decimal]]:
         """Each session from ``start`` to ``end``, oldest first, with the closes that there are."""
+        ...
+
+    def bars(self, symbol: str, start: date | None = None) -> tuple[list[Bar], DataMeta]:
+        """Its daily prices for a chart. Raises ``UnknownSymbol``."""
         ...
 
 

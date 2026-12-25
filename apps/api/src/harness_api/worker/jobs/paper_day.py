@@ -204,10 +204,8 @@ class PaperDays:
     def _traded(self, symbol: str, day: date) -> tuple[Decimal, Decimal]:
         """The lowest and highest price of that day, as traded."""
         if (market := market_abroad(symbol)) is not None:
-            prices = self._abroad[market.code].bars(symbol, day, day)
-            if not prices:
-                raise ToolError(f"{symbol} has no prices on {day}.")
-            return money(prices[0].low), money(prices[0].high)
+            (bar,), _ = self._abroad[market.code].bars(symbol, day, day)
+            return money(bar.low), money(bar.high)
         (bar,), _ = self._provider.bars(symbol, day, day)
         traded = self._provider.raw_closes([symbol], day, day).to_numpy()[0, 0]
         # Bars may be adjusted for a later split; a fill is at the price as traded.

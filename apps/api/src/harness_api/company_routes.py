@@ -215,6 +215,31 @@ async def set_paper_accounts(app: App, body: schemas.PaperAccountsRequest) -> Re
     return json_response(await _paper_accounts(app))
 
 
+@api.get(
+    "/company-settings/us-shares",
+    response_model=schemas.UsSharesView,
+    tags=["users"],
+    dependencies=[VIEWER],
+)
+async def us_shares(app: App) -> Response:
+    """Whether the organisation practises with made-up US shares beside the Indian ones."""
+    return json_response(schemas.UsSharesView(**asdict(await app.us.settings())))
+
+
+@api.post(
+    "/company-settings/us-shares",
+    response_model=schemas.UsSharesView,
+    responses=CONFLICT,
+    tags=["users"],
+    dependencies=[ADMIN, FRESH],
+)
+async def set_us_shares(app: App, body: schemas.UsSharesRequest) -> Response:
+    """Each account gets its first dollars when it is used next. Switched off, waiting US orders are
+    cancelled, and US shares stay where they are until the market is on again."""
+    await app.us.switch(body.on, app.audit)
+    return json_response(schemas.UsSharesView(**asdict(await app.us.settings())))
+
+
 async def _paper_accounts(app: App) -> schemas.PaperAccountsView:
     return schemas.PaperAccountsView(**asdict(await app.papers.company.settings()))
 

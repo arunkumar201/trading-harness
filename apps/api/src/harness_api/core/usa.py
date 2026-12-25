@@ -7,18 +7,20 @@ Everything here is sample data, and there is nothing of it while ``US_SAMPLE_MAR
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from harness.abroad import KnownRate
 from harness.calendar import IST
-from harness.domain import RUPEES, Bar, Clock, Instrument, InstrumentId, us_market_open
+from harness.domain import RUPEES, Clock, DataMeta, Instrument, InstrumentId, us_market_open
+from harness.market import Bar, UnknownSymbol
 from harness.markets import US_MARKETS
 from harness.money import money
 from harness.risk import InstrumentRule
 from harness.sample import UsSampleMarket
 from harness.sample.us import FIRST_DAY
+from harness.tools import ToolError
 from harness_market import MarketCalendar
 from harness_market.exchange_rates import NoRate, RateHistory, sample_rates
 
@@ -74,11 +76,31 @@ class AmericanMarket:
             day -= timedelta(days=1)
         return day
 
-    def bars(self, symbol: str, start: date, end: date | None = None) -> Sequence[Bar]:
+    def bars(
+        self, symbol: str, start: date | None = None, end: date | None = None
+    ) -> tuple[list[Bar], DataMeta]:
         """Daily bars up to ``end`` or the newest session, whichever is first."""
         last = self.last_session()
-        until = last if end is None else min(end, last)
-        return self._prices(last).daily([InstrumentId(symbol)], start, until)
+        until, prices = last if end is None else min(end, last), self._prices(last)
+        if symbol not in {each.symbol for each in prices.instruments()}:
+            raise UnknownSymbol(
+                f"There are no prices for {symbol}. These are made-up companies in the US."
+            )
+        found = prices.daily([InstrumentId(symbol)], start or FIRST_DAY, until)
+        if not found:
+            raise ToolError(f"There are no prices for {symbol} in that date range.")
+        bars = [
+            Bar(
+                date=bar.start.astimezone(self.rules.calendar.time_zone).date(),
+                open=float(bar.open),
+                high=float(bar.high),
+                low=float(bar.low),
+                close=float(bar.close),
+                volume=int(bar.volume),
+            )
+            for bar in found
+        ]
+        return bars, prices.meta()
 
     def closes(
         self, symbols: Iterable[str], start: date, end: date
@@ -86,10 +108,12 @@ class AmericanMarket:
         found: dict[date, dict[str, Decimal]] = {
             day: {} for day in self.rules.calendar.sessions(start, min(end, self.last_session()))
         }
-        for symbol in symbols:
-            for bar in self.bars(symbol, start, end):
-                day = bar.start.astimezone(self.rules.calendar.time_zone).date()
-                found[day][symbol] = money(Decimal(bar.close))
+        if not found:
+            return found
+        ids = [InstrumentId(symbol) for symbol in symbols]
+        for bar in self._prices(max(found)).daily(ids, min(found), max(found)):
+            day = bar.start.astimezone(self.rules.calendar.time_zone).date()
+            found[day][bar.instrument_id.key] = money(Decimal(bar.close))
         return found
 
 

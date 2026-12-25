@@ -85,6 +85,8 @@ NO_PRICES = {
     "POST /api/v1/company-settings",
     "GET /api/v1/company-settings/paper-accounts",  # who has an account, and limits a person set
     "POST /api/v1/company-settings/paper-accounts",
+    "GET /api/v1/company-settings/us-shares",  # a switch, without a price
+    "POST /api/v1/company-settings/us-shares",
     "GET /api/v1/company-sign-in",
     "POST /api/v1/company-sign-in",
     "DELETE /api/v1/company-sign-in",
@@ -123,6 +125,7 @@ NO_PRICES = {
     "GET /api/v1/data/backfills",  # days that are loaded, and no price of them
     "POST /api/v1/data/backfills",
     "POST /api/v1/data/backfills/{id}/cancel",
+    "GET /api/v1/market/markets",  # which are open, and "sample" for each
     "GET /api/v1/macro/series",  # real ones or none: the server has no sample of them
     "GET /api/v1/macro/series/{id}",
     "GET /api/v1/research/options",  # what a run costs, and no price

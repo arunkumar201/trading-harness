@@ -57,7 +57,7 @@ from harness_api.tenancy import ELSEWHERE, Tenant
 
 FORMAT = 1
 _AUDIT = "audit_log"
-_SETTINGS = ("country", "home_market", "currency", "time_zone")
+_SETTINGS = ("country", "home_market", "currency", "time_zone", "us_shares")
 # These end with the customer's use of this server, and mean nothing on another.
 _LEFT_OUT = frozenset(
     {
@@ -259,8 +259,9 @@ class CustomerFile:
                             created_at=datetime.fromisoformat(whose["created_at"]),
                             suspended_at=now,
                             closed_at=None,
-                            # The version before migration 0116 also works on a database that
-                            # has it, and its files don't have these. Then it is India.
+                            # The versions before migrations 0116 and 0119 also work on a database
+                            # that has them, and their files don't have these. Then it is India
+                            # alone.
                             **{c: whose[c] for c in _SETTINGS if c in whose},
                         )
                     )

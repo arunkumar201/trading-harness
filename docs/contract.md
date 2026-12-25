@@ -71,20 +71,23 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/status` | `StatusView` below: each part of the app and the age of its data, in words for a customer. It names no setting |
 | `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
 | `GET /api/v1/company-settings` | `CompanySettings` below: where the caller's organisation is and what it trades. Any role may |
-| `POST /api/v1/company-settings` body `{"country","home_market","currency","time_zone"}` | `CompanySettings`. An admin with a recent login. 422 for what isn't open, which is all but India and NSE for now, also with `US_SAMPLE_MARKET`; 409 for another currency once the organisation has traded. The activity log keeps the old and the new values |
+| `POST /api/v1/company-settings` body `{"country","home_market","currency","time_zone"}` | `CompanySettings`. An admin with a recent login. 422 for what isn't open, which is all but India and NSE for now, also where there are made-up US shares; 409 for another currency once the organisation has traded. The activity log keeps the old and the new values |
 | `GET /api/v1/company-settings/paper-accounts` | `{"own_accounts":bool,"max_at_stake":str,"max_day_loss":str}`: see [Whose paper account](#whose-paper-account). Any role may |
 | `POST /api/v1/company-settings/paper-accounts` with the same body | the same, saved. An admin with a recent login. It changes nobody's account |
+| `GET /api/v1/company-settings/us-shares` | `{"on":bool,"available":bool,"why_not":str\|null}`: see [Practise with US shares](#practise-with-us-shares). Any role may |
+| `POST /api/v1/company-settings/us-shares` body `{"on":bool}` | the same, saved. An admin with a recent login. 409 `conflict` with the reason when it is not `available`. In the activity log as `organisation.us_shares` |
 | `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
 | `GET /api/v1/preferences/workspace` | `{"workspace":Workspace\|null,"version":0}`: how the caller arranged the app, with their other watchlists and saved screens. Null until one was saved |
 | `POST /api/v1/preferences/workspace` body `{"workspace":Workspace,"version":int}` | the saved one with its new `version`, by the same rule as the watchlist: 409 when `version` isn't the newest. Any role may |
 | `POST /api/v1/admin/export` body `{}` | a ZIP file: what everyone in the caller's organisation shares, and its activity log. An admin with a recent login; see data and closing an account |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
-| `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}`. A BSE listing has the symbol `BSE:INFY` and comes after the NSE ones. That symbol works for bars, live prices, orders, alerts and the watchlist. Both listings of a company count as one stock for the largest position and for a stock that is switched off. Rankings, the screener, backtests of every stock and forecasts have each company once, by its NSE prices. Sample prices have both exchanges, `bhavcopy` only NSE |
-| `GET /api/v1/market/search?q=&exchange=NSE\|BSE&limit=10` | `ListingSearch` below: every listed share by name, ticker, scrip code, ISIN, old ticker or common name, the best match first. `limit` is at most 50. An empty `q` gives no results; see [The list of shares](#the-list-of-shares) |
+| `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}`. A BSE listing has the symbol `BSE:INFY` and comes after the NSE ones, and a US share, such as `NYSE:HARBYLUX`, comes last and only where [US shares](#practise-with-us-shares) are on. That symbol works for bars, live prices, orders, alerts and the watchlist. Both listings of a company count as one stock for the largest position and for a stock that is switched off. Rankings, the screener, backtests of every stock and forecasts have each company once, by its NSE prices. Sample prices have both exchanges, `bhavcopy` only NSE |
+| `GET /api/v1/market/markets` | `{"markets":[MarketNow]}`: the markets that the caller's organisation has, the Indian ones first, and which are open now; see [Practise with US shares](#practise-with-us-shares) |
+| `GET /api/v1/market/search?q=&exchange=NSE\|BSE\|NYSE\|NASDAQ&limit=10` | `ListingSearch` below: every listed share by name, ticker, scrip code, ISIN, old ticker or common name, the best match first. `limit` is at most 50. An empty `q` gives no results; see [The list of shares](#the-list-of-shares) |
 | `GET /api/v1/market/listings?symbols=INFY,BSE:INFY` | `ListingLookup` below: exactly these symbols, 100 at most, in the order asked. Unknown ones are left out |
 | `GET /api/v1/market/overview` | `OverviewData` below |
-| `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below |
+| `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"currency":"INR","meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below. A US share has `1d` only |
 | `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |
 | `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes` and `bar.corrected`: all asked for first, then what changed; see live prices below |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
@@ -124,7 +127,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot`. For every account of the organisation |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit of your account block it. For every account of the organisation |
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest. For every account of the organisation |
-| `POST /api/v1/paper/reset` body `{"starting_cash":str,"reason":str}` | `AccountSnapshot`: the practice account started again. For an admin with a recent login; see [Reset the practice account](#reset-the-practice-account) |
+| `POST /api/v1/paper/reset` body `{"starting_cash":str,"starting_dollars"?:str,"reason":str}` | `AccountSnapshot`: the practice account started again. For an admin with a recent login; see [Reset the practice account](#reset-the-practice-account) |
 | `GET /api/v1/paper/drafts` | `{"drafts":[Draft],"synthetic":bool}`: the caller's own that still wait; see drafts below |
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
@@ -342,7 +345,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   amounts beside it are those of the rupees again. Only `total` adds currencies up, and a client must not. It is null for an
 //   account with rupees only. `cash` and `holdings` add up to its `equity`, which the risk limits go by, and `rates` says by which
 //   rate, from when and from whom. `priced_on` is the session of `last_price` of a share outside India, and null for an Indian one.
-//   Every account here has rupees only for now. An order in another currency is paid from the cash in that currency alone: with too
+//   An account has dollars only where US shares are on, or were. An order in another currency is paid from the cash in that currency alone: with too
 //   little of it the order is refused with `INSUFFICIENT_CASH`, and without an exchange rate with `NO_EXCHANGE_RATE`, because the
 //   limits are in rupees and count the whole account.
 // RiskLimits {"version","max_order_value","max_quantity","max_position_pct","max_sector_pct","max_gross_exposure_pct",
@@ -653,6 +656,41 @@ sends `"own_accounts":true`. Then:
 - **Back to one account** with `"own_accounts":false`: everyone uses the shared account again, and the others wait as they are. Limits
   and stops go on holding for all.
 
+## Practise with US shares
+
+Off for every organisation until an admin sends `"on":true`, and then nothing here differs from an India without a US beside it. The
+shares, their prices and the exchange rate are made up, so the server must have `US_SAMPLE_MARKET=true` and made-up Indian prices too;
+without them `available` is false and `why_not` says why. While it is on:
+
+- **What there is.** Two exchanges, `NYSE` and `NASDAQ`. Their shares are in `/market/instruments`, `/market/search`, `/market/listings`
+  and `/market/bars` (daily prices only), and in the chat. They are not in live prices, alerts, rankings, forecasts, leads, the
+  screener or backtests. Nobody in another organisation sees them.
+- **Dollars.** Each account gets 10,000 made-up dollars, once, when it is used next. A US order is paid from them alone, and an Indian one
+  from the rupees alone. The two never change into each other. The limits stay in rupees and count both, with the dollars at the rate
+  in `total.rates`. So does the daily loss, also what the rate alone adds or takes. Performance shows the dollars as cash put in, not as
+  profit.
+- **Each market by its own days.** A US order is for the next close in New York and fills at that close or ends, whatever the hour in
+  India. `fills_on` is the day in New York, and `NO_SESSION` names the holiday there, or the
+  weekend: until about half past ten on a Monday in India it is still Sunday there. The half hour before a close counts there too.
+  There are no fills between closes. Price steps, charges and the calendar are those of the US. The rates of its charges end
+  with 2026, and an order for a day after that gives 400 and places nothing.
+- **Selling.** A US share can be sold on the day it was bought. An Indian one can't.
+- **The day of the account** is the Indian one: the daily loss starts again with each Indian session.
+- **The stop button** stops both markets and cancels what waits in both. So does a loss limit.
+
+Switched off again, waiting US orders are cancelled (`NOT_TRADABLE`) when an account is used next, and a new one is refused. The dollars
+and the US shares stay in the account, each share at its last price, and can't be traded until it is on again. The Indian side goes on.
+
+```jsonc
+// MarketNow. `code` is the part of a symbol before the colon; NSE symbols leave it out
+{"code":"NYSE","name":str,"country":"US","currency":"USD","time_zone":"America/New_York","state":"open"|"closed"|"unknown",
+ "holiday":"Thanksgiving Day"|null,"closes_at":"ISO"|null,"opens_at":"ISO"|null,"sample":true}
+```
+
+`state` is `unknown` in a year without a holiday list. `holiday` is set while today is one there. `closes_at` is set while it is open.
+`opens_at` is the next opening, also while it is open now, and null when that isn't known. Times are UTC. `sample` says that the
+prices of that market are made up here.
+
 ## Reset the practice account
 
 `POST /api/v1/paper/reset` starts the caller's account again with `starting_cash`, from `10000` to
@@ -660,6 +698,8 @@ sends `"own_accounts":true`. Then:
 
 - Waiting orders are cancelled (`reason_code` `ACCOUNT_RESET`). Shares, profits and charges start at nothing. The day's
   loss stays counted until the next session, so a reset is no way around the daily loss limit.
+- Where [US shares](#practise-with-us-shares) are on, the account starts with `starting_dollars` beside the rupees, from `0` to
+  `1000000`, and with 10,000 dollars when that is left out. Where they are off, sending it is 409 and nothing is reset.
 - Nothing is deleted. New ledger entries of the kind `RESET` take the old balances out, `GET /paper/orders` and the audit
   log (`trading.reset`) keep what came before, and `reset_at` of `AccountSnapshot` says when it was. `orders` there and
   `GET /paper/performance` begin at the reset.
@@ -1094,7 +1134,8 @@ use a tool that is switched off.
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is
-`{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","draft_hash","expires_at"}}`. The UI
+`{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","draft_hash","expires_at"}}`,
+and `"currency"` too when that isn't `INR`. The UI
 shows a card with Confirm and Dismiss. No tool can confirm.
 
 `POST /api/v1/paper/drafts/{id}/confirm` with `{"draft_hash":str}` places the order once and returns `OrderView`;
@@ -1147,7 +1188,7 @@ POST /commands   Authorization: Bearer $CORE_SECRET
 | `CancelOrder` | `order_id` | `OrderView` |
 | `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in, and `ACTIVE` an admin |
 | `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs an admin who just logged in |
-| `ResetAccount` | `starting_cash`, `reason` | `AccountSnapshot`. Needs an admin who just logged in |
+| `ResetAccount` | `starting_cash`, optional `starting_dollars`, `reason` | `AccountSnapshot`. Needs an admin who just logged in |
 | `ConfirmDraft` | `draft_id`, `draft_hash` | `OrderView`. A second one returns the same order |
 | `Refresh` | | `AccountSnapshot`. `core` sends it to itself every 5 seconds, to book what new prices fill |
 
@@ -1160,7 +1201,7 @@ transaction. With `REDIS_URL`, `core` then publishes the events on the topic `or
 (`docs/events/README.md`). While Redis is away they wait in the table `outbox`.
 
 Each fill, ledger entry and position has its `currency`, `INR` for all from before there was one. An entry is in one
-currency, so the ledger sums to zero for each currency alone. So far every account has rupees only.
+currency, so the ledger sums to zero for each currency alone. The first dollars of an account are an entry of the kind `GRANT`.
 
 Every start checks the account first: cash and holdings are worked out again from the fills and
 compared with what is stored, and every held stock needs a price within 30 seconds. If that passes,
@@ -1182,7 +1223,7 @@ Every share that NSE and BSE list, whether or not a price of it is stored. It is
 // ListingLookup: `invented` names the made-up demo companies that were asked for while prices are real
 {"listings": [ListingView], "invented": ["ZELQORA"], "directory": ListingDirectory}
 // ListingView: `has_prices` is true only for stored real prices
-{"symbol": "BSE:INFY", "name": str, "exchange": "NSE"|"BSE", "isin": str|null, "scrip_code": str|null,
+{"symbol": "BSE:INFY", "name": str, "exchange": "NSE"|"BSE"|"NYSE"|"NASDAQ", "isin": str|null, "scrip_code": str|null,
  "status": "listed"|"delisted", "has_prices": bool, "last_price_date": "2026-12-18"|null}
 // ListingDirectory: `source` and `as_of` are null until a list was synced
 {"source": str|null, "as_of": "2026-12-18"|null, "count": int, "synthetic": bool}
@@ -1190,7 +1231,8 @@ Every share that NSE and BSE list, whether or not a price of it is stored. It is
 
 - A symbol is `INFY` on NSE and `BSE:INFY` on BSE. A BSE share whose ticker is missing, repeated or not
   allowed is `BSE:` and its scrip code.
-- With made-up prices (`MARKET_PROVIDER=synthetic`) the list is the demo companies and nothing else.
+- With made-up prices (`MARKET_PROVIDER=synthetic`) the list is the demo companies and nothing else, and
+  the made-up US ones where the caller's organisation has them. Real lists have Indian shares only.
 - Ranking: exact ticker, ISIN or scrip code; exact old ticker or common name; ticker prefix; name prefix;
   word prefix; ticker contains; name contains. NSE stands before BSE on a tie, and delisted shares last.
   `bse tcs` and `BSE:TCS` ask for one exchange.

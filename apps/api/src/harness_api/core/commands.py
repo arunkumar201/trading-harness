@@ -47,6 +47,7 @@ class ModifyOrder(_Model):
 class ResetAccount(_Model):
     type: Literal["ResetAccount"] = "ResetAccount"
     starting_cash: Rupees = Field(gt=0)
+    starting_dollars: Rupees | None = Field(default=None, ge=0)
     reason: str = Field(min_length=1, max_length=500)
 
 

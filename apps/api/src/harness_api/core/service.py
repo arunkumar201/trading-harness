@@ -81,6 +81,7 @@ from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
 from harness_api.tenancy import across
 from harness_api.trader_accounts import AccountKey, TraderAccounts, account_id_of
+from harness_api.us_shares import UsShares
 
 log = structlog.get_logger("harness_api.core")
 
@@ -385,7 +386,9 @@ class Core:
         if isinstance(command, ResetAccount):
             if not (report := await self.recovery.check()).ok:
                 raise ApiError(409, "conflict", f"{explain(report)} Nothing was reset.")
-            return await self.paper.reset(command.starting_cash, command.reason)
+            return await self.paper.reset(
+                command.starting_cash, command.reason, command.starting_dollars
+            )
         if isinstance(command, SetTradingState):
             if command.state != "HALTED" and self.halt.engaged():
                 raise halt_file_there()
@@ -554,6 +557,7 @@ async def serve(
             Audit(settings.code_version),
             indian_rules(provider, settings.instruments_file),
         )
+        us = UsShares(sessions, provider, clock)
         # A replayed day brings its own prices.
         feed = heard_prices(provider, settings) if execution is None else None
         trades = sample_trades(provider, settings, feed, clock)
@@ -572,6 +576,8 @@ async def serve(
                 **key._asdict(),
                 trades=trades,
                 gate=gates[key.organisation],
+                rates=us.rates,
+                abroad=us.open_to,
             )
             return Core(
                 paper,

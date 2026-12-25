@@ -89,8 +89,12 @@ class CorePaperService(ReadPaperService):
         )
         return OrderView.model_validate(await self._send(command))
 
-    async def reset(self, starting_cash: Decimal, reason: str) -> AccountSnapshot:
-        command = ResetAccount(starting_cash=starting_cash, reason=reason)
+    async def reset(
+        self, starting_cash: Decimal, reason: str, starting_dollars: Decimal | None = None
+    ) -> AccountSnapshot:
+        command = ResetAccount(
+            starting_cash=starting_cash, starting_dollars=starting_dollars, reason=reason
+        )
         return AccountSnapshot.model_validate(await self._send(command))
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:

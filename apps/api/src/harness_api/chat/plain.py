@@ -8,6 +8,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from harness.calendar import IST
+from harness.domain import RUPEES
+from harness.money import amount_text
 from harness_analysis.score import SIGNAL_WORDS, Signal
 
 _INSTANT = re.compile(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)")
@@ -71,6 +73,13 @@ def rupees(value: Any, *, signed: bool = False) -> str:
     if amount == 0:
         return shown
     return f"{'-' if amount < 0 else '+' if signed else ''}{shown}"
+
+
+def amount(value: Any, currency: str) -> str:
+    """₹10,00,000.00, or $10,000.00 for dollars."""
+    if currency == RUPEES:
+        return rupees(value)
+    return amount_text(Decimal(str(value)), currency)
 
 
 def percent(value: float | None, *, signed: bool = True) -> str:

@@ -443,6 +443,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/company-settings/us-shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Us Shares
+         * @description Whether the organisation practises with made-up US shares beside the Indian ones.
+         */
+        get: operations["us_shares_api_v1_company_settings_us_shares_get"];
+        put?: never;
+        /**
+         * Set Us Shares
+         * @description Each account gets its first dollars when it is used next. Switched off, waiting US orders are
+         *     cancelled, and US shares stay where they are until the market is on again.
+         */
+        post: operations["set_us_shares_api_v1_company_settings_us_shares_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing": {
         parameters: {
             query?: never;
@@ -943,6 +968,26 @@ export interface paths {
         };
         /** Instruments */
         get: operations["instruments_api_v1_market_instruments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/markets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Markets
+         * @description The markets that the caller's organisation has, and which are open now.
+         */
+        get: operations["markets_api_v1_market_markets_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3663,6 +3708,12 @@ export interface components {
             interval: "1d" | "1m" | "5m" | "15m" | "1h";
             /** Bars */
             bars: components["schemas"]["Bar"][] | components["schemas"]["IntradayBar"][];
+            /**
+             * Currency
+             * @description Of the prices.
+             * @default INR
+             */
+            currency: string;
             meta: components["schemas"]["DataMeta"];
             /** Label */
             label?: string | null;
@@ -4354,6 +4405,12 @@ export interface components {
             /** Id */
             id: string;
             ticket: components["schemas"]["OrderTicket"];
+            /**
+             * Currency
+             * @description Of its prices. Left out for INR.
+             * @default INR
+             */
+            currency: string;
             /** Estimated Value */
             estimated_value: string;
             /** Estimated Charges */
@@ -6238,7 +6295,7 @@ export interface components {
              * Exchange
              * @enum {string}
              */
-            exchange: "NSE" | "BSE";
+            exchange: "NSE" | "BSE" | "NYSE" | "NASDAQ";
             /** Isin */
             isin: string | null;
             /** Scrip Code */
@@ -6419,6 +6476,54 @@ export interface components {
             dii_net_cr: number;
         };
         /**
+         * MarketNow
+         * @description A market that the caller's organisation has, as it is now.
+         */
+        MarketNow: {
+            /**
+             * Code
+             * @description The part of a symbol before the colon. NSE symbols leave it out.
+             */
+            code: string;
+            /** Name */
+            name: string;
+            /** Country */
+            country: string;
+            /**
+             * Currency
+             * @description Of every price in this market.
+             */
+            currency: string;
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * State
+             * @description unknown: there is no holiday list for this year.
+             * @enum {string}
+             */
+            state: "open" | "closed" | "unknown";
+            /**
+             * Holiday
+             * @description Its name, when today is one there.
+             */
+            holiday: string | null;
+            /**
+             * Closes At
+             * @description While it is open.
+             */
+            closes_at: string | null;
+            /**
+             * Opens At
+             * @description The next opening, also while it is open now. Null when that isn't known.
+             */
+            opens_at: string | null;
+            /**
+             * Sample
+             * @description Its prices here are made up.
+             */
+            sample: boolean;
+        };
+        /**
          * MarketRegime
          * @description The state of the market after ``meta.as_of``, and the figures that decided it.
          *
@@ -6466,6 +6571,11 @@ export interface components {
              */
             members: number;
             meta: components["schemas"]["DataMeta"];
+        };
+        /** MarketsNow */
+        MarketsNow: {
+            /** Markets */
+            markets: components["schemas"]["MarketNow"][];
         };
         /** McpKeyList */
         McpKeyList: {
@@ -6858,12 +6968,12 @@ export interface components {
             order_type: "MARKET" | "LIMIT" | "SL" | "SL-M";
             /**
              * Price
-             * @description Limit price in INR. Needed for LIMIT and SL, left out otherwise.
+             * @description Limit price in INR, or in USD for a share on NYSE or NASDAQ. Needed for LIMIT and SL, left out otherwise.
              */
             price?: string | null;
             /**
              * Trigger Price
-             * @description Trigger price in INR. Needed for SL and SL-M, left out otherwise.
+             * @description Trigger price in INR, or in USD for a share on NYSE or NASDAQ. Needed for SL and SL-M, left out otherwise.
              */
             trigger_price?: string | null;
             /**
@@ -7184,12 +7294,12 @@ export interface components {
             order_type: "MARKET" | "LIMIT" | "SL" | "SL-M";
             /**
              * Price
-             * @description Limit price in INR. Needed for LIMIT and SL, left out otherwise.
+             * @description Limit price in INR, or in USD for a share on NYSE or NASDAQ. Needed for LIMIT and SL, left out otherwise.
              */
             price?: number | string | null;
             /**
              * Trigger Price
-             * @description Trigger price in INR. Needed for SL and SL-M, left out otherwise.
+             * @description Trigger price in INR, or in USD for a share on NYSE or NASDAQ. Needed for SL and SL-M, left out otherwise.
              */
             trigger_price?: number | string | null;
             /**
@@ -7463,6 +7573,11 @@ export interface components {
              * @description INR, from ₹10,000 to ₹10 crore.
              */
             starting_cash: number | string;
+            /**
+             * Starting Dollars
+             * @description USD beside that, where the organisation has US shares. Left out: 10,000.
+             */
+            starting_dollars?: number | string | null;
             /** Reason */
             reason: string;
         };
@@ -8554,6 +8669,29 @@ export interface components {
              * @description For the QR code.
              */
             uri: string;
+        };
+        /** UsSharesRequest */
+        UsSharesRequest: {
+            /** On */
+            on: boolean;
+        };
+        /**
+         * UsSharesView
+         * @description Whether the caller's organisation practises with made-up US shares too.
+         */
+        UsSharesView: {
+            /** On */
+            on: boolean;
+            /**
+             * Available
+             * @description False: they are not there, whatever `on` says.
+             */
+            available: boolean;
+            /**
+             * Why Not
+             * @description Why they aren't available, if they aren't.
+             */
+            why_not: string | null;
         };
         /** UsageRow */
         UsageRow: {
@@ -12791,6 +12929,272 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaperAccountsView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    us_shares_api_v1_company_settings_us_shares_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsSharesView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_us_shares_api_v1_company_settings_us_shares_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsSharesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsSharesView"];
                 };
             };
             /**
@@ -17285,6 +17689,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstrumentList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    markets_api_v1_market_markets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketsNow"];
                 };
             };
             /**
@@ -23312,7 +23840,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
-                exchange?: ("NSE" | "BSE") | null;
+                exchange?: ("NSE" | "BSE" | "NYSE" | "NASDAQ") | null;
                 limit?: number;
             };
             header?: never;
