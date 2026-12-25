@@ -18,7 +18,7 @@ from typing import Any
 from zipfile import ZipFile
 
 import pytest
-from api_support import PROVIDER, Client, Connect, until
+from api_support import PROVIDER, Client, Connect, client_for, until
 from harness.paper import OrderTicket
 from harness_api.app import create_app
 from harness_api.audit import verify
@@ -33,6 +33,7 @@ from harness_api.trader_accounts import AccountKey, account_id_of, is_own, organ
 from sqlalchemy import text
 from trader_support import (
     CHOICE,
+    OWN,
     OWN_ACCOUNTS,
     PAPER,
     PASSWORD,
@@ -280,10 +281,6 @@ async def test_an_existing_company_keeps_its_shared_account(opened: Open) -> Non
         assert await account(company["ravi"]) == await account(owner) == shared
         await company.give_own_accounts()
         assert (await account(company["ravi"]))["orders"][0]["quantity"] == 2
-
-
-async def _holds(client: Client) -> bool:
-    return bool((await account(client))["positions"])
 
 
 async def _shared_row(company: Desk) -> dict[str, Any]:
@@ -590,7 +587,15 @@ async def test_no_buy_after_the_companys_loss(opened: Open) -> None:
         order = await buy(company["ravi"], 10)  # the charges alone are a loss
         assert order["status"] == "OPEN"
         await company["ravi"].next_session()
-        await until(partial(_holds, company["ravi"]))
+        account_id = await company.account_id("ravi")
+
+        async def saved() -> bool:
+            """The total goes by what is saved. The reader has worked the fill out before that."""
+            async with company.client.services.sessions() as session:
+                query = text("SELECT day_loss FROM paper_accounts WHERE id = :id")
+                return bool(await session.scalar(query, {"id": account_id}))
+
+        await until(saved)
         refused = await buy(company["mira"])
         assert refused["reason_code"] == "COMPANY_DAILY_LOSS"
         ravi = await account(company["ravi"])
@@ -770,6 +775,50 @@ async def test_an_order_on_its_way_stays_out_of_the_shared_account(opened: Open)
                     await company.core.fleet.first.commands.submit(request)
         assert refused.value.status == 409
         assert (await account(company["vik"]))["orders"] == []
+
+
+async def test_two_companies_with_accounts_of_their_own(opened: Open) -> None:
+    """Neither the total, the stop, the limits nor the log of one has anything of the other."""
+    async with opened(more_organisations=True) as company:
+        services = company.client.services
+        beta = await services.organisations.add("beta", "Beta")
+        with acting_as(Caller(organisation_id=beta.id)):
+            await services.logins.users.add("bela", Role.ADMIN, PASSWORD)
+            await services.logins.users.add("ravi", Role.TRADER, PASSWORD)
+
+        async def of_beta(name: str) -> Client:
+            one = client_for(company.client)
+            one.headers.update(OWN)
+            body = {"name": name, "password": PASSWORD, "organisation": "beta"}
+            assert (await one.post("/api/v1/session", json=body)).status_code == 204
+            return one
+
+        bela, theirs = await of_beta("bela"), await of_beta("ravi")
+        await company.give_own_accounts(max_at_stake="1000000")
+        assert (await theirs.get(CHOICE)).json()["own_accounts"] is False
+        small = OWN_ACCOUNTS | {"max_at_stake": "50000"}
+        assert (await bela.post(CHOICE, json=small)).status_code == 200
+        await company.settled()
+        assert (await company["vik"].get(CHOICE)).json()["max_at_stake"] == "1000000.00"
+
+        ours = await buy(company["ravi"], 100)
+        other = await buy(theirs, 5)
+        assert (ours["status"], other["status"]) == ("OPEN", "OPEN")
+        for client, order in ((bela, ours), (company["asha"], other)):
+            reply = await client.delete(f"{PAPER}/orders/{order['id']}")
+            assert reply.status_code == 404
+            assert order["id"] not in (await client.get("/api/v1/audit?limit=200")).text
+
+        limits = (await account(bela))["limits"] | {"max_order_value": "150"}
+        change = {"limits": limits, "reason": "Smaller orders"}
+        assert (await bela.post(LIMITS, json=change)).status_code == 200
+        stop = {"state": "HALTED", "reason": "Ours only"}
+        assert (await theirs.post(STATE, json=stop)).status_code == 200
+        for name in ("asha", "ravi", "mira", "vik"):
+            shown = await account(company[name])
+            assert (shown["trading_state"], shown["limits"]["version"]) == ("ACTIVE", 1)
+        assert (await account(company["ravi"]))["orders"][0]["status"] == "OPEN"
+        assert (await verify(services.sessions)).ok
 
 
 async def test_core_takes_the_account_from_its_rows(
