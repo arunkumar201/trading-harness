@@ -123,8 +123,13 @@ interface Preferences extends SharedSettings {
   addToWatchlist: (symbol: string) => void;
   removeFromWatchlist: (symbol: string) => void;
   moveInWatchlist: (symbol: string, by: -1 | 1) => void;
-  /** Moves off stocks this market doesn't have. A list with some known stocks is left alone. */
-  fitToMarket: (symbols: readonly string[]) => void;
+  /**
+   * Moves off stocks this market doesn't have. A list with some known stocks is left alone.
+   * `listed` are shares without a price: they can be chosen, and are never put in a list.
+   */
+  fitToMarket: (priced: readonly string[], listed?: readonly string[]) => void;
+  /** Takes made-up demo companies off every list. An emptied list gets the real starting one. */
+  dropInvented: (invented: readonly string[]) => void;
 }
 
 /** The stocks of the watchlist that shows. */
@@ -250,16 +255,35 @@ export const usePreferences = create<Preferences>()(
             return list.with(from, other).with(from + by, symbol);
           }),
         ),
-      fitToMarket: (symbols) =>
+      fitToMarket: (priced, listed = []) =>
         set(({ symbol, watchlist }) => {
-          const known = new Set(symbols);
+          const known = new Set([...priced, ...listed]);
           if (!known.size) return {};
+          // With no price at all there is nothing better to offer, so the list stays.
           const kept =
-            !watchlist.length || watchlist.some((item) => known.has(item))
+            !priced.length || !watchlist.length || watchlist.some((item) => known.has(item))
               ? watchlist
-              : startingWatchlist(symbols);
-          const first = kept.find((item) => known.has(item)) ?? symbols[0] ?? symbol;
+              : startingWatchlist(priced);
+          const first = kept.find((item) => known.has(item)) ?? priced[0] ?? symbol;
           return { watchlist: kept, symbol: known.has(symbol) ? symbol : first };
+        }),
+      dropInvented: (invented) =>
+        set((state) => {
+          const made = new Set(invented);
+          const real = (list: string[]) => {
+            if (!list.some((item) => made.has(item))) return list;
+            const kept = list.filter((item) => !made.has(item));
+            return kept.length ? kept : [...FIRST_WATCHLIST];
+          };
+          const watchlist = real(state.watchlist);
+          const watchlists = state.watchlists.map((item) => {
+            const symbols = real(item.symbols);
+            return symbols === item.symbols ? item : { ...item, symbols };
+          });
+          const changed = watchlists.some((item, index) => item !== state.watchlists[index]);
+          const next = { watchlist, watchlists: changed ? watchlists : state.watchlists };
+          const [first = "RELIANCE"] = watchedIn({ ...next, openList: state.openList });
+          return { ...next, symbol: made.has(state.symbol) ? first : state.symbol };
         }),
     }),
     {

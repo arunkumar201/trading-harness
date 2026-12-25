@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/panel-states";
 import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { useWatchSymbols } from "@/live/hooks";
 import { usePreferences, watchedIn } from "@/workspace/preferences";
+import { useUnpriced } from "@/workspace/use-unpriced";
 import { useWatchlistUnsaved } from "@/workspace/use-watchlist-sync";
 
 import { AddSymbol } from "./add-symbol";
@@ -20,9 +21,17 @@ export function WatchlistPanel() {
   const unsaved = useWatchlistUnsaved();
   const saidAbove = useAccountIsSample();
   const { data } = useInstruments();
+  // A share without a price has its name in the list of every share only.
+  const { found } = useUnpriced(data?.instruments, watchlist);
   const names = useMemo(
-    () => new Map(data?.instruments.map(({ symbol, name }) => [symbol, name])),
-    [data],
+    () =>
+      new Map(
+        [...(found?.listings ?? []), ...(data?.instruments ?? [])].map(({ symbol, name }) => [
+          symbol,
+          name,
+        ]),
+      ),
+    [data, found],
   );
   const rows = useRowControls(watchlist);
   useWatchSymbols(watchlist);

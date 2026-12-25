@@ -1,6 +1,47 @@
-# Real NSE prices
+# Real NSE and BSE data
 
 How to replace the sample companies with real stocks: prices, splits and bonuses, names, sectors, then a check.
+
+## The list of shares
+
+Search reads its own list of every NSE and BSE share, apart from the prices. A stock without a stored price can still
+be found and opened.
+
+```bash
+uv run --all-packages python -m harness_api.listings sync --dry-run   # counts and changes only
+uv run --all-packages python -m harness_api.listings sync
+uv run --all-packages python -m harness_api.listings sync --file NSE.json.gz --file BSE.json.gz
+```
+
+In Docker run it as `docker compose exec worker python -m harness_api.listings sync`. `--file` reads files that you
+saved in a browser: Upstox's `NSE.json.gz` and `BSE.json.gz`, NSE's `EQUITY_L.csv` and `SME_EQUITY_L.csv`, or
+`BSE_EQ_SCRIP_<date>.csv`. The integration `stock_list` syncs each weekday at 07:30 IST.
+
+**No real list has been read yet.** The layouts follow the sources' documents. These are guesses to check on the
+first real file, with `--dry-run`:
+
+- Upstox's `exchange_token` is the BSE scrip code.
+- The values of `instrument_type` for BSE and for the SME boards.
+- The least a first load may hold: 1,500 NSE and 2,500 BSE shares. Later, a list 5% smaller than the last is refused.
+
+## Terms: keep the app to yourself
+
+None of these sources licenses what the app does. Keep it private to one person until the data is licensed.
+
+- [NSE's terms](https://www.nseindia.in/static/nse-terms-of-use) ban automated collection, and use for simulation or
+  virtual trading.
+- [Upstox's policy](https://upstox.com/developer/api-documentation/api-usage-policy) bars showing its market data to
+  other users. Private storage and paper trading are allowed.
+- [Yahoo's terms](https://legal.yahoo.com/us/en/frontier/terms/otos/index.html) ban automated collection without its
+  permission, and its [help page](https://help.yahoo.com/kb/finance-for-web/sln2310.html) bans redistribution.
+
+## Optional: Yahoo for a stock with no price
+
+The integration `yahoo_prices` is off until you tick its terms box. When it is on and the owner opens a stock with no
+stored price, the chart shows Yahoo Finance's daily bars, labelled unofficial. One stock a request, cached for 15
+minutes (in Redis, which also writes its cache to disk, when `REDIS_URL` is set), and nothing else in the app reads
+them. It has not been tried against Yahoo. Leave `VIBE_TRADING_DATA_CACHE` unset, or the loader keeps files of its
+own.
 
 ## Before you start
 
