@@ -2,6 +2,7 @@
 
 from harness.market import NoPrices
 
+from harness_market import company_accounts
 from harness_market.announcements import Announcement, AnnouncementFeed, AnnouncementStore
 from harness_market.asof import AsOfView
 from harness_market.bars import BarBuilder, BarEvent
@@ -91,6 +92,7 @@ __all__ = [
     "apply_to_holding",
     "backfill",
     "bse_listing",
+    "company_accounts",
     "download_list",
     "known_actions",
     "nse_listing",
