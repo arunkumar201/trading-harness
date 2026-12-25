@@ -1153,6 +1153,9 @@ The account, the order's events, fills, ledger entries, positions and outgoing e
 transaction. With `REDIS_URL`, `core` then publishes the events on the topic `orders`
 (`docs/events/README.md`). While Redis is away they wait in the table `outbox`.
 
+Each fill, ledger entry and position has its `currency`, `INR` for all from before there was one. An entry is in one
+currency, so the ledger sums to zero for each currency alone. So far every account has rupees only.
+
 Every start checks the account first: cash and holdings are worked out again from the fills and
 compared with what is stored, and every held stock needs a price within 30 seconds. If that passes,
 trading goes on in its earlier state. If not, the account is `HALTED` with the reason,

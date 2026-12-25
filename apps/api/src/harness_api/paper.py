@@ -17,7 +17,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal, Protocol, cast
 
@@ -41,6 +41,7 @@ from harness.paper import (
     OrderTicket,
     OrderView,
     PaperAccount,
+    Rates,
     TradingState,
     utc_now,
 )
@@ -142,6 +143,7 @@ class PaperService:
         check_on_use: bool = False,
         trades: Trades | None = None,
         gate: asyncio.Lock | None = None,
+        rates: Rates | None = None,
     ) -> None:
         """``rules`` is what the exchange has set for each day: ``core.india`` in the app.
 
@@ -151,6 +153,9 @@ class PaperService:
 
         ``gate`` is one for all accounts of the organisation in this process. They have to change
         one after another, and this keeps those that wait from taking up the database connections.
+
+        ``rates`` lets the account hold another currency than rupees. The app gives none, so every
+        account there has rupees only.
 
         ``check_on_use``: nobody calls ``recover``, so the first use of the account does.
         """
@@ -167,6 +172,7 @@ class PaperService:
         self._audit = audit
         self._clock = clock
         self.rules = rules
+        self._rates = rates
         self.trades = trades
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
@@ -267,10 +273,11 @@ class PaperService:
         """The equity curve and what follows from it, from the sessions that were saved since the
         last reset."""
 
-        def look(account: PaperAccount) -> tuple[AccountSnapshot, list[State]]:
-            return account.snapshot(), _sessions_started(account.pending_events)
+        def look(account: PaperAccount) -> tuple[date, Decimal, list[State]]:
+            equity = account.equity()
+            return account.snapshot().as_of, equity, _sessions_started(account.pending_events)
 
-        shown, new = await self.apply(look, "account.refresh")
+        as_of, equity, new = await self.apply(look, "account.refresh")
         row = DomainEventRow
         async with self._sessions() as session:
             reset = await session.scalar(
@@ -293,8 +300,8 @@ class PaperService:
             paper_performance,
             self.provider,
             [started[day] for day in sorted(started)],
-            as_of=shown.as_of,
-            equity=shown.equity,
+            as_of=as_of,
+            equity=equity,
         )
 
     async def place(self, ticket: OrderTicket) -> OrderView:
@@ -592,6 +599,7 @@ class PaperService:
                 clock=self._clock,
                 rules=self.rules,
                 finished=self._finished,
+                rates=self._rates,
             )
         else:
             try:
@@ -602,6 +610,7 @@ class PaperService:
                     clock=self._clock,
                     rules=self.rules,
                     finished=self._finished,
+                    rates=self._rates,
                 )
             except (ValueError, KeyError, TypeError, ArithmeticError) as error:
                 raise _Unreadable(str(error)) from error
@@ -853,10 +862,12 @@ def _summary(
     state: State, orders: list[dict[str, Any]], with_limits: bool = False
 ) -> dict[str, Any]:
     trading, reason = _trading(state)
+    others = state.get("purses", {})
     return {
         "trading_state": trading,
         "trading_state_reason": reason,
         "cash": state["cash"],
+        **({"other_cash": {c: p["cash"] for c, p in others.items()}} if others else {}),
         "positions": {symbol: p["quantity"] for symbol, p in state["positions"].items()},
         "orders": orders,
         **({"limits": state["limits"]} if with_limits else {}),

@@ -17,8 +17,9 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from harness.domain import InstrumentId
+from harness.domain import RUPEES, InstrumentId
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger
+from harness.markets import currency_of
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,7 +95,8 @@ class Rebuilt:
     filled: dict[str, int] = field(default_factory=dict)
     """Shares filled by order id."""
     events: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    """The newest event ids by ledger account and by order id."""
+    """The newest event ids by ledger account and by order id. An account that isn't in rupees has
+    its currency in front, as in ``USD cash``."""
 
 
 def rebuild(opening: Balances, booked: Sequence[Booked]) -> Rebuilt:
@@ -106,12 +108,16 @@ def rebuild(opening: Balances, booked: Sequence[Booked]) -> Rebuilt:
     events: dict[str, list[str]] = defaultdict(list)
     for each in booked:
         for account in each.entry.postings:
-            events[account].append(each.event_id)
+            events[_named(each.entry.currency, account)].append(each.event_id)
         if (fill := each.entry.fill) is not None:
             filled[fill.order_id] += fill.quantity
             events[fill.order_id].append(each.event_id)
     newest = {name: tuple(ids[-SHOW_EVENTS:]) for name, ids in events.items()}
     return Rebuilt(balances, problems, dict(filled), newest)
+
+
+def _named(currency: str, name: str) -> str:
+    return name if currency == RUPEES else f"{currency} {name}"
 
 
 def compare(
@@ -120,9 +126,10 @@ def compare(
     positions: Mapping[str, tuple[int, Decimal]],
     orders: Mapping[str, tuple[str, int]],
     account: Mapping[str, Any],
+    currencies: Mapping[str, str] | None = None,
 ) -> list[Difference]:
     """What differs. ``positions`` is quantity and cost by symbol, ``orders`` state and filled
-    shares by id, and ``account`` the saved document."""
+    shares by id, and ``account`` the saved document. ``currencies`` are those of ``positions``."""
     found = [Difference("ledger", "ledger", "consistent", p) for p in right.problems]
 
     def check(store: str, name: str, expected: object, stored: object, about: str) -> None:
@@ -135,11 +142,20 @@ def compare(
     for store, stored in (("positions", positions), ("account", held)):
         for symbol in sorted(balances.shares.keys() | stored.keys()):
             quantity, cost = stored.get(symbol, (0, _ZERO))
-            about = POSITION + symbol
+            currency = currency_of(symbol)
+            about = _named(currency, POSITION + symbol)
             check(store, f"{symbol} quantity", balances.shares.get(symbol, 0), quantity, about)
-            check(store, f"{symbol} cost", balances.get(about), cost, about)
-    for name, sign in (("cash", 1), ("charges", 1), ("realised", -1)):
-        check("account", name, sign * balances.get(name), Decimal(account[name]), name)
+            right_cost = balances.get(POSITION + symbol, currency)
+            check(store, f"{symbol} cost", right_cost, cost, about)
+    for symbol, currency in (currencies or {}).items():
+        about = _named(currency_of(symbol), POSITION + symbol)
+        check("positions", f"{symbol} currency", currency_of(symbol), currency, about)
+    purses = {RUPEES: account, **account.get("purses", {})}
+    for currency in dict.fromkeys((*purses, *balances.currencies)):
+        for name, sign in (("cash", 1), ("charges", 1), ("realised", -1)):
+            saved = Decimal(purses.get(currency, {}).get(name, 0))
+            about = _named(currency, name)
+            check("account", about, sign * balances.get(name, currency), saved, about)
     for order_id, (_, filled) in orders.items():
         check("orders", f"{order_id} filled", right.filled.get(order_id, 0), filled, order_id)
     for order in account["orders"]:
@@ -165,11 +181,16 @@ async def examine(session: AsyncSession, account_id: str) -> Report:
     if state is None:
         return Report(account_id, now, 0)
     opening, booked = await _ledger(session, account_id)
-    stored_positions = await session.execute(
-        select(PositionRow.instrument_id, PositionRow.quantity, PositionRow.cost).where(
-            PositionRow.account_id == account_id
+    stored_positions = (
+        await session.execute(
+            select(
+                PositionRow.instrument_id,
+                PositionRow.quantity,
+                PositionRow.cost,
+                PositionRow.currency,
+            ).where(PositionRow.account_id == account_id)
         )
-    )
+    ).all()
     # Orders from before the order tables have a filled number and no fills, so ask for an event.
     known = select(OrderEventRow.order_id).where(OrderEventRow.order_id == OrderRow.id).exists()
     stored_orders = await session.execute(
@@ -180,8 +201,10 @@ async def examine(session: AsyncSession, account_id: str) -> Report:
     differences = compare(
         rebuild(opening, booked),
         positions={
-            InstrumentId(name).key: (quantity, cost) for name, quantity, cost in stored_positions
+            InstrumentId(row.instrument_id).key: (row.quantity, row.cost)
+            for row in stored_positions
         },
+        currencies={InstrumentId(row.instrument_id).key: row.currency for row in stored_positions},
         orders={order_id: (state, filled) for order_id, state, filled in stored_orders},
         account=state,
     )
@@ -233,11 +256,13 @@ async def _ledger(session: AsyncSession, account_id: str) -> tuple[Balances, lis
                 price=fill.price,
                 charges=fill.charges,
                 fill_id=fill.id,
+                currency=fill.currency,
             ),
             symbol=None if fill is not None else symbol,
             shares=0 if fill is not None else row.shares,
             operator=row.operator,
             reason=row.reason,
+            currency=row.currency,
         )
         if row.kind == OPENING:
             opening.apply(entry)

@@ -20,6 +20,7 @@ from typing import Any
 from harness.domain import InstrumentId
 from harness.events import DomainEvent, stable_id
 from harness.ledger import POSITION, Balances, Entry, Ledger
+from harness.markets import currency_of
 from harness.orders import WORKING, Order, OrderState
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -151,16 +152,26 @@ class Repository:
             )
         )
         # One balanced entry for each holding, because an entry names one instrument, and one for
-        # the rest. They get numbers up to ``last_entry``, so the next fill follows on.
-        held = {s: balances.get(POSITION + s) for s in sorted(balances.shares)}
-        rest = {a: v for a, v in balances.accounts.items() if not a.startswith(POSITION)}
-        rest["capital"] = rest.get("capital", _ZERO) + sum(held.values(), _ZERO)
-        openings: list[tuple[str | None, int, dict[str, Decimal]]] = [(None, 0, rest)]
+        # the rest of each currency. They get numbers up to ``last_entry``, so the next fill
+        # follows on.
+        held = {s: balances.get(POSITION + s, currency_of(s)) for s in sorted(balances.shares)}
+        openings: list[tuple[str, str | None, int, dict[str, Decimal]]] = []
+        for currency in balances.currencies:
+            accounts = balances.of(currency)
+            rest = {a: v for a, v in accounts.items() if not a.startswith(POSITION)}
+            costs = (cost for s, cost in held.items() if currency_of(s) == currency)
+            rest["capital"] = rest.get("capital", _ZERO) + sum(costs, _ZERO)
+            openings.append((currency, None, 0, rest))
         openings += [
-            (symbol, balances.shares[symbol], {POSITION + symbol: cost, "capital": -cost})
+            (
+                currency_of(symbol),
+                symbol,
+                balances.shares[symbol],
+                {POSITION + symbol: cost, "capital": -cost},
+            )
             for symbol, cost in held.items()
         ]
-        for back, (symbol, shares, lines) in enumerate(openings):
+        for back, (currency, symbol, shares, lines) in enumerate(openings):
             await self._entry(
                 session,
                 id=stable_id(self.account_id, "opening", back),
@@ -169,11 +180,14 @@ class Repository:
                 on=date.fromisoformat(state["session"]),
                 at=now,
                 lines=lines,
+                currency=currency,
                 symbol=symbol,
                 shares=shares,
             )
         for symbol, cost in held.items():
-            await self._move(session, symbol, balances.shares[symbol], cost, now)
+            await self._move(
+                session, symbol, balances.shares[symbol], cost, currency_of(symbol), now
+            )
         for order in state["orders"]:
             if version and OrderState(order["state"]) in WORKING | {OrderState.UNKNOWN}:
                 await self._order(session, order, now)
@@ -245,6 +259,7 @@ class Repository:
                     quantity=fill.quantity,
                     price=fill.price,
                     charges=fill.charges,
+                    currency=fill.currency,
                     at=entry.at,
                 )
             )
@@ -256,6 +271,7 @@ class Repository:
             on=entry.session,
             at=entry.at,
             lines=entry.postings,
+            currency=entry.currency,
             fill_id=None if fill is None else fill.fill_id,
             symbol=symbol,
             shares=shares,
@@ -270,7 +286,8 @@ class Repository:
         if symbol is not None:
             costs.setdefault(symbol, _ZERO)
         for name, cost in costs.items():
-            await self._move(session, name, shares if name == symbol else 0, cost, entry.at)
+            moved = shares if name == symbol else 0
+            await self._move(session, name, moved, cost, entry.currency, entry.at)
 
     async def _entry(
         self,
@@ -282,6 +299,7 @@ class Repository:
         on: date,
         at: datetime,
         lines: Mapping[str, Decimal],
+        currency: str,
         symbol: str | None,
         shares: int,
         fill_id: str | None = None,
@@ -298,6 +316,7 @@ class Repository:
                 fill_id=fill_id,
                 instrument_id=None if symbol is None else InstrumentId.of(symbol),
                 shares=shares,
+                currency=currency,
                 operator=operator,
                 reason=reason,
                 at=at,
@@ -313,7 +332,13 @@ class Repository:
             )
 
     async def _move(
-        self, session: AsyncSession, symbol: str, shares: int, cost: Decimal, at: datetime
+        self,
+        session: AsyncSession,
+        symbol: str,
+        shares: int,
+        cost: Decimal,
+        currency: str,
+        at: datetime,
     ) -> None:
         """Add to a holding. By the difference, so that a wrong row stays wrong and is found."""
         mine = (
@@ -337,6 +362,7 @@ class Repository:
                     instrument_id=InstrumentId.of(symbol),
                     quantity=shares,
                     cost=cost,
+                    currency=currency,
                     updated_at=at,
                 )
             )

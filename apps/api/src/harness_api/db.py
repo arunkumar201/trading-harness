@@ -16,6 +16,7 @@ import asyncpg  # type: ignore[import-untyped]
 import orjson
 from alembic import command
 from alembic.config import Config
+from harness.domain import RUPEES
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -801,7 +802,8 @@ class OrderEventRow(Tenant, Base):
 
 
 class FillRow(Tenant, Base):
-    """One execution. The database refuses UPDATE and DELETE here."""
+    """One execution, with its amounts in ``currency``. The database refuses UPDATE and DELETE
+    here."""
 
     __tablename__ = "fills"
     __table_args__ = (CheckConstraint("quantity > 0", name="ck_fills_quantity"),)
@@ -811,6 +813,7 @@ class FillRow(Tenant, Base):
     quantity: Mapped[int] = mapped_column(BigInteger)
     price: Mapped[Decimal] = mapped_column(Amount)
     charges: Mapped[Decimal] = mapped_column(Amount)
+    currency: Mapped[str] = mapped_column(String(3), server_default=RUPEES)
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
@@ -830,6 +833,7 @@ class LedgerEntryRow(Tenant, Base):
     fill_id: Mapped[str | None] = mapped_column(ForeignKey("fills.id"), unique=True)
     instrument_id: Mapped[str | None] = mapped_column(String(40))  # with shares, for a SPLIT
     shares: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(3), server_default=RUPEES)  # of all its lines
     operator: Mapped[str | None] = mapped_column(String(64))
     reason: Mapped[str | None] = mapped_column(Text)
     at: Mapped[datetime] = mapped_column(UtcDateTime)
@@ -857,6 +861,7 @@ class PositionRow(Tenant, Base):
     instrument_id: Mapped[str] = mapped_column(String(40), primary_key=True)
     quantity: Mapped[int] = mapped_column(BigInteger)
     cost: Mapped[Decimal] = mapped_column(Amount)
+    currency: Mapped[str] = mapped_column(String(3), server_default=RUPEES)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
