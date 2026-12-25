@@ -8,24 +8,30 @@ import json
 import os
 import random
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
+from dataclasses import replace
+from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
+from harness.intraday import OpenSession, Trade
+from harness.market import ShareAction
 from harness.orders import OrderTicket
 from harness.paper import PaperAccount
 from harness.risk import RiskLimits
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
 from harness_api.audit import Audit
-from harness_api.context import Caller, Role, set_caller
+from harness_api.context import Caller, Role, acting_as, set_caller
 from harness_api.core import document
 from harness_api.core.reconcile import examine
 from harness_api.core.repository import Repository
 from harness_api.db import (
     AuditRow,
     DomainEventRow,
+    OrganisationRow,
     PaperAccountRow,
     PaperOrderRow,
     create_engine,
@@ -51,9 +57,21 @@ class Desk:
         self.engine, self.sessions = engine, create_sessions(engine)
         self.prices = FrameProvider(frame(PRICES), 1)
         self.clock = SessionClock(self.prices)
+        self.trading: dict[str, Trade] | None = None
+
+    def session(self) -> OpenSession | None:
+        """With ``of``, the trades of the day. There are some only while ``trading`` is set."""
+        if self.trading is None:
+            return None
+        return OpenSession(self.prices.last_session() + timedelta(days=1))
+
+    def of(self, symbols: Iterable[str]) -> dict[str, Trade]:
+        return {s: t for s, t in (self.trading or {}).items() if s in symbols}
 
     async def open(self) -> PaperService:
-        service = PaperService(self.sessions, self.prices, Audit("test"), clock=self.clock)
+        service = PaperService(
+            self.sessions, self.prices, Audit("test"), clock=self.clock, trades=self
+        )
         service.repository = Repository(service.account_id)
         await service.recover()
         return service
@@ -143,17 +161,18 @@ async def test_a_new_order_writes_no_finished_one_again(desk: Desk) -> None:
 
 def script(seed: int) -> list[tuple[Any, ...]]:
     chance = random.Random(seed)  # noqa: S311 - a repeatable test
-    kinds = ["place"] * 6 + ["cancel"] * 2 + ["next", "start", "other", "stop", "go", "limits"]
+    kinds = ["place"] * 8 + ["cancel"] * 2 + ["change"] * 2 + ["next"] * 2 + ["go"] * 6
+    kinds += ["trade", "split", "reset", "start", "other", "stop", "limits"]
     return [
         (
             chance.choice(kinds),
             chance.choice("AB"),
             chance.choice(["BUY", "BUY", "SELL"]),
-            chance.choice([1, 5, 40, 90, 400]),
-            chance.choice([None, 50, 95, 100, 110]),
+            chance.choice([1, 5, 5, 40, 90, 400]),
+            chance.choice([None, None, None, 50, 95, 100]),
             chance.randrange(12),
         )
-        for _ in range(45)
+        for _ in range(80)
     ]
 
 
@@ -173,10 +192,25 @@ async def play(desk: Desk, steps: list[tuple[Any, ...]]) -> dict[str, Any]:
                     client_order_id=f"key-{pick}" if pick % 2 else f"new-{n}",
                 )
                 seen.append((await service.place(ticket)).model_dump(mode="json"))
-            elif what == "cancel":
+            elif what in ("cancel", "change"):
                 known = [row.id for row in await desk.rows(PaperOrderRow, PaperOrderRow.placed_at)]
-                order_id = known[pick % len(known)] if known else "none"
-                seen.append((await service.cancel(order_id)).model_dump(mode="json"))
+                order_id = known[-1 - pick % len(known)] if known else "none"
+                changed = await (
+                    service.cancel(order_id)
+                    if what == "cancel"
+                    else service.modify(order_id, quantity=quantity)
+                )
+                seen.append(changed.model_dump(mode="json"))
+            elif what == "trade":
+                at = desk.clock()
+                desk.trading = {s: Trade(Decimal(PRICES[s][pick]), at) for s in PRICES}
+                await service.match()
+            elif what == "split":
+                on = desk.prices.close.index[desk.prices.visible].date()
+                desk.prices.actions.append(ShareAction(symbol=symbol, ex_date=on, ratio=1.5))
+                desk.prices.advance()
+            elif what == "reset":
+                await service.reset(Decimal(200_000 + quantity * 1000), "test")
             elif what == "next":
                 desk.prices.advance()
             elif what == "start":
@@ -187,10 +221,12 @@ async def play(desk: Desk, steps: list[tuple[Any, ...]]) -> dict[str, Any]:
                 await service.set_trading_state("HALTED" if what == "stop" else "ACTIVE", "test")
             elif what == "limits":
                 now = (await service.risk()).limits_version
-                limits = RiskLimits(max_order_value=quantity * 100, version=now)
+                limits = RiskLimits(max_order_value=9000 + quantity * 100, version=now)
                 await service.set_limits(limits, "test")
         except (ToolError, ApiError) as error:
             seen.append(str(error))
+        finally:
+            desk.trading = None
         seen.append((await services[0].snapshot()).model_dump(mode="json"))
         page = await services[0].orders(100)
         seen.append([order.model_dump(mode="json") for order in page[0]])
@@ -226,24 +262,25 @@ async def test_random_orders_give_the_same_as_the_old_way(
     assert len(new["copies"]) > 6
 
 
-async def test_the_same_order_twice_is_placed_once_long_after_it_finished(
-    desk: Desk, monkeypatch: Any
-) -> None:
-    monkeypatch.setattr("harness.paper.KEEP_ORDERS", 3)
+async def test_the_same_order_twice_is_placed_once_long_after_it_finished(desk: Desk) -> None:
     service = await desk.open()
     first = await service.place(buy("one", 10))
     desk.prices.advance()
     service = await desk.open()
     again = await service.place(buy("one", 10))
     assert again.id == first.id and again.status == "COMPLETE"
-    for n in range(4):
-        await service.cancel((await service.place(buy(f"later-{n}"))).id)
+
+    def more(account: PaperAccount) -> None:
+        for n in range(1000):  # as many as the account keeps
+            account.cancel_order(account.place_order(buy(f"later-{n}")).id)
+
+    await service.apply(more, "test.fill")
     service = await desk.open()
     with pytest.raises(ToolError, match="already used"):  # the account no longer keeps it
         await service.place(buy("one", 10))
-    placed = await service.placed("one")
+    placed = await service.placed(buy("one", 10))
     assert placed is not None and placed.id == first.id
-    assert len(await desk.copies()) == 5
+    assert len(await desk.copies()) == 1001
     assert (await service.snapshot()).positions[0].quantity == 10
 
 
@@ -411,6 +448,33 @@ async def test_going_back_gives_the_version_before_all_of_the_account(desk: Desk
     # And forward once more.
     await (await desk.open()).place(buy("next"))
     assert len((await desk.stored())["order_ids"]) == 5
+
+
+@pytest.mark.integration
+async def test_going_back_reaches_every_organisation(postgres_as_app: str) -> None:
+    """With the login that ``core`` has on a server, which sees one organisation at a time."""
+    engine = create_engine(postgres_as_app)
+    set_caller(ADMIN)
+    try:
+        desk = Desk(engine)
+        await a_past(await desk.open(), desk)
+        async with desk.sessions.begin() as session:
+            row = {"id": "acme", "slug": "acme", "name": "Acme", "created_at": desk.clock()}
+            await session.execute(insert(OrganisationRow).values(**row))
+        with acting_as(replace(ADMIN, organisation_id="acme")):
+            other = PaperService(
+                desk.sessions, desk.prices, Audit("test"), clock=desk.clock, organisation="acme"
+            )
+            await other.recover()
+            await other.cancel((await other.place(buy("theirs"))).id)
+        assert await document.join(desk.sessions) == (2, 2)
+        assert [o["client_order_id"] for o in (await desk.stored())["orders"]] == [
+            *("filled", "cancelled", "denied", "waiting")
+        ]
+        with acting_as(replace(ADMIN, organisation_id="acme")):
+            assert [o["client_order_id"] for o in (await desk.stored())["orders"]] == ["theirs"]
+    finally:
+        await engine.dispose()
 
 
 async def test_one_damaged_account_keeps_no_other_from_going_back(desk: Desk) -> None:
