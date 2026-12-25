@@ -86,6 +86,7 @@ from harness.orders import (
 )
 from harness.risk import (
     FILL_CHECKS,
+    CompanyTotals,
     Denial,
     InstrumentRule,
     ReasonCode,
@@ -95,7 +96,7 @@ from harness.risk import (
     decide,
     loss_denial,
 )
-from harness.risk.state import Actor, ActorKind, change_state, require_allowed
+from harness.risk.state import Actor, ActorKind, change_state, freer, require_allowed
 from harness.tools import ToolError
 
 KEEP_ORDERS = 1000
@@ -165,6 +166,30 @@ class DayResult(NamedTuple):
     loss: Decimal
     """Equity at the start of the session less equity now. Negative on a day in profit."""
     limit: Decimal
+
+
+class AccountUse(NamedTuple):
+    """What an account adds to the total of its company."""
+
+    day: date
+    at_stake: Decimal
+    """Holdings and waiting buys in rupees."""
+    loss: Decimal
+    """In the session of ``day``. Below 0 on a day in profit."""
+
+
+@dataclass(frozen=True, slots=True)
+class CompanyRules:
+    """What a company with several accounts has set for each of them."""
+
+    limits: RiskLimits
+    limits_by: str
+    limits_reason: str
+    state: TradingState
+    state_reason: str
+    state_by: Actor
+    totals: CompanyTotals | None
+    """None: there is no total to check."""
 
 
 class AccountSnapshot(BaseModel):
@@ -355,6 +380,7 @@ class PaperAccount:
         self._traded: Mapping[str, Decimal] = {}
         self._traded_on: date | None = None
         self._open: OpenSession | None = None
+        self._company: CompanyTotals | None = None
         self.blocked: Counter[BlockReason] = Counter()
         """Closes at which a circuit limit alone kept a waiting order from filling. Not saved."""
 
@@ -436,7 +462,7 @@ class PaperAccount:
                 rules=self._rules,
             )
             account._traded, account._traded_on = self._traded, self._traded_on
-            account._open = self._open
+            account._open, account._company = self._open, self._company
             account.refresh()
             account._go_ex(symbol)
         now = account._now()
@@ -779,6 +805,24 @@ class PaperAccount:
         )
         return self._limits
 
+    def follow(self, company: CompanyRules) -> None:
+        """Take over the company's limits, and stop where the company has. Reads no prices, and
+        never allows more trading than there was."""
+        if self._limits != company.limits:
+            before, self._limits = self._limits, company.limits
+            self._emit(
+                "LimitsChanged",
+                {
+                    "from": before.to_state(),
+                    "to": self._limits.to_state(),
+                    "operator": company.limits_by,
+                    "reason": company.limits_reason,
+                },
+            )
+        if freer(self._state, company.state):
+            self._move_state(company.state, company.state_reason, company.state_by)
+        self._company = company.totals
+
     def resume_strategy(
         self, strategy_id: str, *, operator: str | None, reason: str | None
     ) -> None:
@@ -894,6 +938,24 @@ class PaperAccount:
             session=book.opened or book.session,
             loss=book.day_start_equity - self._equity(),
             limit=self._limits.max_daily_loss,
+        )
+
+    def use(self) -> AccountUse:
+        """What counts towards the total of the company, as the account stands now.
+
+        A stop saves this too, so it needs nothing that can fail: a waiting market order counts at
+        the last price, without slippage.
+        """
+        book = self._book
+        waiting = (
+            (o.price or (not o.triggered and o.trigger_price) or o.last_price) * o.remaining
+            for o in self._working()
+            if o.side == "BUY"
+        )
+        return AccountUse(
+            day=book.opened or book.session,
+            at_stake=sum((p.value for p in book.positions.values()), sum(waiting, ZERO)),
+            loss=book.day_start_equity - self._equity(),
         )
 
     def snapshot(self) -> AccountSnapshot:
@@ -1382,6 +1444,9 @@ class PaperAccount:
         exposure, sectors, reserved = self._committed(order)
         held = book.positions.get(symbol)
         second = now - timedelta(seconds=1)
+        company, today = self._company, book.opened or book.session
+        if company is not None and company.day is not None and company.day < today:
+            company = replace(company, loss=ZERO)  # the others lost it on an earlier day
         return RiskContext(
             limits=self._limits_on_day(symbol),
             trading_state=self._state,
@@ -1428,6 +1493,7 @@ class PaperAccount:
             strategy_id=order.strategy_id,
             strategy_fills=book.auto_fills.get(order.strategy_id or "", 0),
             names=frozenset(exposure),
+            company=company,
         )
 
     def _committed(
@@ -1941,9 +2007,11 @@ def _signed(operator: str | None, reason: str | None) -> tuple[str, str]:
 
 __all__ = [
     "AccountSnapshot",
+    "AccountUse",
     "Actor",
     "ActorKind",
     "Clock",
+    "CompanyRules",
     "DayResult",
     "Difference",
     "DomainEvent",
