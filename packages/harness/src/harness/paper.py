@@ -71,6 +71,7 @@ from harness.intraday import OpenSession, Trade
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.limit_use import RiskView, limit_uses
 from harness.market import MarketDataProvider, NoPrices, ShareAction, listings
+from harness.markets import US_MARKETS
 from harness.money import PAISE, ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
@@ -1903,7 +1904,11 @@ def _newest_session(provider: MarketDataProvider) -> date:
 
 
 def _symbol(ticket: OrderTicket) -> str:
-    return ticket.symbol.strip().upper()
+    symbol = ticket.symbol.strip().upper()
+    market = US_MARKETS.get(symbol.partition(":")[0])
+    if market is not None and not market.takes_orders:
+        raise ToolError(f"{market.name} takes no orders here. Nothing was placed.")
+    return symbol
 
 
 def _ratio(action: ShareAction) -> Fraction:
