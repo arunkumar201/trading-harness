@@ -2,6 +2,8 @@ import { act, configure, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi, type QuoteStreamHandlers } from "@/api/client";
+import { createHttpApi } from "@/api/http";
+import { eventStream, fakeBackend, META } from "@/api/http/fake-backend";
 import type { Bar, Timeframe, WorldEvent } from "@/api/types";
 import { makeAccount, makeQuote, renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
@@ -80,6 +82,35 @@ const story = (id: string, occurred_at: string | null, title = `Story ${id}`): W
   linked_stocks: 1,
   impacts: [],
 });
+
+/** A candle for each of these minutes, closing at 100 plus the minute. */
+const minuteBars = (minutes: number[]) =>
+  minutes.map((minute) => makeBar(at(minute), 100 + minute));
+
+/** A 1 or 5 minute chart on a backend whose stream the test speaks for. */
+async function live(timeframe: Timeframe, getBars: HarnessApi["getBars"]) {
+  usePreferences.setState({ timeframe });
+  let handlers: QuoteStreamHandlers | undefined;
+  const streamQuotes: HarnessApi["streamQuotes"] = (_, next) => {
+    handlers = next;
+    return () => {};
+  };
+  renderPanel(<ChartPanel />, backend({ getBars, streamQuotes }));
+  await ready();
+  await waitFor(() => expect(handlers).toBeDefined());
+  const price = (minute: number, last: number) =>
+    act(() => {
+      handlers?.onState("live");
+      const quote = makeQuote("TCS", last, { time: at(minute) * 1000 });
+      handlers?.onQuotes({ quotes: [quote], meta: SAMPLE_META });
+    });
+  const correct = (minute: number, close: number, symbol = "TCS") =>
+    act(async () => {
+      const bar = makeBar(at(minute), close);
+      handlers?.onCorrected?.({ symbol, interval: "1m", bar });
+    });
+  return { price, correct };
+}
 
 describe("ChartPanel", () => {
   it("names the symbol and sums the chart up for a screen reader", async () => {
@@ -170,6 +201,85 @@ describe("ChartPanel", () => {
         [15, 115],
         [20, 120],
         [25, 126],
+      ]),
+    );
+  });
+
+  it("puts a corrected one-minute candle in place of the old one, or adds it", async () => {
+    const getBars = vi.fn<HarnessApi["getBars"]>((symbol, timeframe) =>
+      barsOf(symbol, timeframe, minuteBars([0, 1])),
+    );
+    const { price, correct } = await live("1m", getBars);
+    price(3, 103);
+    price(4, 104);
+    // One from the backend, one built here, and one that was never seen.
+    await correct(1, 201);
+    await correct(3, 203);
+    await correct(2, 202);
+    await correct(0, 999, "INFY");
+    expect(candles()).toEqual([
+      [0, 100],
+      [1, 201],
+      [2, 202],
+      [3, 203],
+      [4, 104],
+    ]);
+    price(4, 105);
+    expect(candles()?.at(-1)).toEqual([4, 105]);
+    expect(getBars).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for larger bars again after a corrected candle", async () => {
+    const getBars = vi
+      .fn<HarnessApi["getBars"]>()
+      .mockImplementationOnce((symbol, timeframe) =>
+        barsOf(symbol, timeframe, [makeBar(at(0), 100), makeBar(at(5), 105)]),
+      )
+      .mockImplementation((symbol, timeframe) =>
+        barsOf(symbol, timeframe, [makeBar(at(0), 200), makeBar(at(5), 105)]),
+      );
+    const { correct } = await live("5m", getBars);
+    await correct(1, 200);
+    await waitFor(() =>
+      expect(candles()).toEqual([
+        [0, 200],
+        [5, 105],
+      ]),
+    );
+    expect(getBars).toHaveBeenCalledTimes(2);
+  });
+
+  it("has every candle once after a lost event of the real stream", async () => {
+    usePreferences.setState({ timeframe: "1m" });
+    const getBars = vi
+      .fn<HarnessApi["getBars"]>()
+      .mockImplementationOnce((symbol, timeframe) => barsOf(symbol, timeframe, minuteBars([0])))
+      .mockImplementation((symbol, timeframe) =>
+        barsOf(symbol, timeframe, minuteBars([0, 1, 2, 3])),
+      );
+    const streams = [eventStream(), eventStream()];
+    const { fetch, calls } = fakeBackend(() => streams[calls.length - 1]?.response ?? "hang");
+    const { streamQuotes } = createHttpApi({ fetch });
+    renderPanel(<ChartPanel />, backend({ getBars, streamQuotes }));
+    await ready();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const send = (stream: number, seq: number, minute: number, last: number) =>
+      act(async () => {
+        const quote = makeQuote("TCS", last, { time: at(minute) * 1000 });
+        streams[stream]?.send("quotes", { seq, quotes: [quote], meta: META });
+      });
+    await send(0, 1, 1, 101);
+    // Number 2, with minute 2, is lost.
+    await send(0, 3, 3, 103);
+    await waitFor(() => expect(calls).toHaveLength(2), { timeout: 3000 });
+    await send(1, 1, 4, 104);
+    await waitFor(() =>
+      expect(candles()).toEqual([
+        [0, 100],
+        [1, 101],
+        [2, 102],
+        [3, 103],
+        [4, 104],
       ]),
     );
   });

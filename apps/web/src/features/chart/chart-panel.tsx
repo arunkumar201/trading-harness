@@ -2,12 +2,12 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { ApiError } from "@/api/client";
-import { useAccount, useBars, useEvents, useRefreshBars } from "@/api/queries";
+import { useAccount, useBarCorrected, useBars, useEvents, useRefreshBars } from "@/api/queries";
 import type { AccountSnapshot, BarSeries } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
 import { labelOf, tickerOf } from "@/lib/instrument";
-import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
+import { useFeed, useFeedStatus, useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
 
 import { ChartCanvas, type ChartHandle } from "./chart-canvas";
@@ -39,6 +39,17 @@ export function ChartPanel() {
   useEffect(() => {
     if (recoveries) refreshBars();
   }, [recoveries, refreshBars]);
+
+  const feed = useFeed();
+  const barCorrected = useBarCorrected();
+  useEffect(
+    () =>
+      feed.subscribeCorrections((correction) => {
+        chart.current?.correct(correction.symbol, correction.bar);
+        barCorrected(correction.symbol);
+      }),
+    [feed, barCorrected],
+  );
 
   const ready = Boolean(bars.data?.bars.length);
   return (

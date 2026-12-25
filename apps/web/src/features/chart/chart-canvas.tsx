@@ -9,7 +9,7 @@ import {
 } from "react";
 import { createStore } from "zustand/vanilla";
 
-import type { BarSeries } from "@/api/types";
+import type { Bar, BarSeries } from "@/api/types";
 import { formatPrice } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,8 @@ const NO_ACTIVITY: PaperActivity = { trades: [], levels: [], notes: [] };
 export interface ChartHandle {
   reset: () => void;
   canShow: (drawing: Drawing) => boolean;
+  /** Changes nothing unless the one-minute chart of `symbol` is drawn. */
+  correct: (symbol: string, bar: Bar) => void;
 }
 
 interface ChartCanvasProps {
@@ -65,6 +67,7 @@ export function ChartCanvas({ series, activity, news, hidden, ref }: ChartCanvas
     () => ({
       reset: () => engine.current?.reset(),
       canShow: (drawing) => engine.current?.canShow(drawing) ?? false,
+      correct: (symbol, bar) => engine.current?.correct(symbol, bar),
     }),
     [],
   );

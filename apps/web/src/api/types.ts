@@ -270,6 +270,13 @@ export interface QuoteBatch {
   meta: DataMeta;
 }
 
+/** A one-minute bar that had closed and has changed. */
+export interface BarCorrection {
+  symbol: string;
+  interval: "1m";
+  bar: Bar;
+}
+
 export type FeedState = "connecting" | "live" | "delayed" | "offline";
 
 export type Mover = From<"Mover", "symbol" | "name" | "close" | "change_pct" | "spark">;
