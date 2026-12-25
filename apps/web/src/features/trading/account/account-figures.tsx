@@ -1,3 +1,4 @@
+import { isNoPrices } from "@/api/client";
 import { useAccount } from "@/api/queries";
 import type { AccountSnapshot } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
@@ -17,7 +18,7 @@ const GROUP_STARTS: readonly FigureId[] = ["day", "cash", "loss"];
  * allowing trading are in `TradingState`.
  */
 export function AccountFigures({ className }: { className?: string }) {
-  const { data: account, isError, refetch } = useAccount();
+  const { data: account, error, isError, refetch } = useAccount();
   return (
     <section
       aria-label="Account figures"
@@ -33,7 +34,7 @@ export function AccountFigures({ className }: { className?: string }) {
           <PaperBadges synthetic={account.synthetic} className="ml-auto" />
         </>
       ) : isError ? (
-        <NoAccount onRetry={() => void refetch()} />
+        <NoAccount error={error} onRetry={() => void refetch()} />
       ) : (
         <p role="status" className="text-muted-foreground">
           Loading paper account
@@ -43,7 +44,14 @@ export function AccountFigures({ className }: { className?: string }) {
   );
 }
 
-export function NoAccount({ onRetry }: { onRetry: () => void }) {
+export function NoAccount({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  if (isNoPrices(error)) {
+    return (
+      <p role="status" className="text-muted-foreground">
+        The paper account needs daily prices first.
+      </p>
+    );
+  }
   return (
     <div role="status" className="flex items-center gap-2">
       <span className="hidden text-destructive sm:inline">Paper account did not load</span>

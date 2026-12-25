@@ -15,7 +15,7 @@ from harness_api.integrations.catalogue import catalogue
 from harness_api.integrations.switches import Switches
 from harness_api.services import Services
 from harness_api.store import BacktestStore
-from harness_api.worker.jobs import announcements, daily_alerts
+from harness_api.worker.jobs import announcements, daily_alerts, paper_day
 from harness_api.worker.jobs.backtest import BacktestJob
 from harness_api.worker.jobs.idea_desk import idea_desk
 from harness_api.worker.jobs.ingest import DailyPrices, daily_source
@@ -55,6 +55,11 @@ def all_jobs(
     leads = daily_leads(services)
     functions: dict[str, JobFunction] = {**leads.functions()}
     plans: list[Plan] = [services.goals.due, leads.plan]
+    checks = paper_day.PaperDays(
+        queue, services.sessions, services.organisations, services.audit, services.provider
+    )
+    functions.update(checks.functions())
+    plans.append(paper_day.plan)
     desk = idea_desk(services)
     functions.update(desk.functions())
     plans.append(desk.plan)

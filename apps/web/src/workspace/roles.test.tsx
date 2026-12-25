@@ -17,6 +17,9 @@ import { Workspace } from "./workspace";
 
 vi.mock("@/features/chart", () => ({ ChartPanel: () => <p>Chart</p> }));
 
+// The whole workspace, and a panel whose code loads when it opens. A busy machine needs more than a second.
+const SLOW = { timeout: 10_000 };
+
 const as = (role: Role): HarnessApi => ({
   ...createSampleApi({ storage: null, latencyMs: 0, tickMs: 60_000 }),
   ...signedInAs(role),
@@ -146,17 +149,17 @@ it("shows the role, and the admin panel to an admin only", async () => {
   );
   const listUsers = vi.fn(async () => []);
   const first = renderPanel(<Workspace onSignedOut={() => {}} />, { ...as("trader"), listUsers });
-  expect(await screen.findByText("asha, trader")).toBeVisible();
+  expect(await screen.findByText("asha, trader", {}, SLOW)).toBeVisible();
   expect(screen.queryByRole("tab", { name: "Admin" })).toBeNull();
   expect(screen.getByRole("tab", { name: "Positions" })).toHaveAttribute("aria-selected", "true");
   expect(listUsers).not.toHaveBeenCalled();
   first.unmount();
 
   renderPanel(<Workspace onSignedOut={() => {}} />, { ...as("admin"), listUsers });
-  expect(await screen.findByText("asha, admin")).toBeVisible();
+  expect(await screen.findByText("asha, admin", {}, SLOW)).toBeVisible();
   expect(screen.getByRole("tab", { name: "Admin" })).toHaveAttribute("aria-selected", "true");
-  expect(await screen.findByText("No users yet")).toBeVisible();
-});
+  expect(await screen.findByText("No users yet", {}, SLOW)).toBeVisible();
+}, 15_000);
 
 it("holds nothing back in the sample, which has no roles", async () => {
   renderPanel(

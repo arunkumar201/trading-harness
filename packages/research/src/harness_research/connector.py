@@ -31,7 +31,9 @@ class StartInput(ToolInput):
 
 
 class StartChosenInput(StartInput):
-    researchers: list[Literal["price", "market", "company", "news", "risk"]] | None = Field(
+    researchers: (
+        list[Literal["price", "market", "company", "news", "risk", "strategy", "forecast"]] | None
+    ) = Field(
         default=None, description="Which to run. Leave out to run all. Price and risk always run."
     )
 
@@ -87,9 +89,9 @@ class StartConnector:
             Tool(
                 name="start_research",
                 description="Start research on one stock: several researchers study its prices, "
-                "sector, peers, news and falls, and a reviewer argues against them. It takes a "
-                "minute or so; read the result with get_research_report. Only use it when the "
-                "person asked.",
+                "sector, peers, news, falls, a strategy test and forecasts, and a reviewer argues "
+                "against them. It takes a minute or so; read the result with get_research_report. "
+                "Only use it when the person asked.",
                 input_model=StartChosenInput,
                 handler=self._start,
                 effect=Effect.ACT,

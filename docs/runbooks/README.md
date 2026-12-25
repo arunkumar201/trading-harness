@@ -5,7 +5,8 @@ what it means, what to look at first, how to make it safe, and how to end it.
 
 Alerts need `scripts/start.sh --metrics`. They show at http://localhost:9090/alerts, are logged by the
 `notifier` container, and go to the channels of `HARNESS_NOTIFY_*` in `.env`. The daily and the emergency work is in
-[operations](operations.md). Run the commands from your clone. To see what fires now:
+[operations](operations.md), and switching from sample to real data is in [real data](real-data.md). Run the commands
+from your clone. To see what fires now:
 
 ```bash
 docker compose exec -T prometheus promtool query instant http://localhost:9090 'ALERTS{alertstate="firing"}'

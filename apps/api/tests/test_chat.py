@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -15,7 +17,12 @@ from harness_api.chat.agent import DEMO_NOTE, LIMIT_NOTE
 from harness_api.chat.service import STOPPED
 from harness_api.context import Caller, Role, set_caller
 from harness_api.db import OrderDraftRow
+from harness_api.services import Overrides
+from harness_api.settings import Settings
+from harness_market import BarStore, InstrumentId, TimeBar
+from harness_market.session import IST, OPEN
 from sqlalchemy import select
+from test_sample_events import app_with
 
 Events = list[tuple[str, dict[str, Any]]]
 
@@ -115,6 +122,30 @@ async def test_failed_command_is_a_plain_sentence(client: Client) -> None:
     (end,) = ended(await client.ask("/news"))
     assert "Whoever runs this server can turn it on" in end["error"]
     assert "WORLDMONITOR" not in end["error"]
+
+
+async def test_quote_shows_a_stored_close_with_its_date(database_url: str, tmp_path: Path) -> None:
+    close = Decimal("111.11")  # made up: no company's price
+    start = datetime.combine(date(2026, 12, 18), OPEN, IST)
+    bar = TimeBar(InstrumentId.of("RELIANCE"), "1d", start, close, close, close, close, 100, "test")
+    BarStore(tmp_path / "prices", synthetic=False).write([bar])
+    settings = Settings(
+        database_url=database_url,  # type: ignore[arg-type]  # Pydantic makes it a secret
+        market_data_dir=tmp_path / "prices",
+        market_provider="bhavcopy",
+        market_sync=False,
+        live_sample_ticks_per_second=0,
+    )
+    async with app_with(settings, Overrides(warm_up=False)) as client:
+        events = await client.ask("quote RELIANCE")
+
+    (end,) = ended(events)
+    assert end["name"] == "get_quote" and end["ok"] is True
+    result = end["result"]
+    assert (result["data"]["price"], result["data"]["session"]) == (111.11, "2026-12-18")
+    assert result["synthetic"] is False
+    assert "111.11" in said(events) and "18 Dec 2026" in said(events)
+    assert "synthetic demo data" not in said(events) and DEMO_NOTE not in said(events)
 
 
 # --- the agent --------------------------------------------------------------------------------

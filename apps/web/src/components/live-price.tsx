@@ -69,13 +69,22 @@ export function LiveChange({ symbol, className }: LiveProps) {
 const selectCloseTime = (quote: Quote | undefined): number | null =>
   quote?.is_close ? quote.time : null;
 
-/** Says so when the price shown is an old close, so it can't pass for the current price. */
-export function CloseNote({ symbol, className }: LiveProps) {
+const selectSource = (quote: Quote | undefined) => quote?.source ?? null;
+
+/**
+ * Says so when the price shown is an old close, so it can't pass for the current price. A stored
+ * real close also says where it is from; `brief` keeps that for the tooltip, where room is short.
+ */
+export function CloseNote({ symbol, className, brief = false }: LiveProps & { brief?: boolean }) {
   const time = useQuoteValue(symbol, selectCloseTime);
+  const source = useQuoteValue(symbol, selectSource);
   if (time === null) return null;
+  const short =
+    source === null ? `Close of ${formatDate(time)}` : `End of day, ${formatDate(time)}`;
+  const full = source === null ? short : `${short}, ${source}`;
   return (
-    <span className={cn("text-xs text-muted-foreground", className)}>
-      Close of {formatDate(time)}
+    <span title={full} className={cn("text-xs text-muted-foreground", className)}>
+      {brief ? short : full}
     </span>
   );
 }
