@@ -143,7 +143,7 @@ class Wire:
             raise LoginEnded(f"{self.name} no longer takes this login. Connect again.")
         if status == 429:
             raise Rejected(f"{self.name} got too many requests. Try again in a moment.")
-        if status >= 500:
+        if status == 408 or status >= 500:  # a timed-out change may still have arrived
             if changes:
                 raise OutcomeUnknown(f"{self.name} failed, so it isn't known whether it got this.")
             raise BrokerError(f"{self.name} has a fault now. Try again soon.")
