@@ -625,7 +625,8 @@ sends `"own_accounts":true`. Then:
   Everyone else uses the shared one, which stays as it was: viewers, the token, and the nameless login. The account comes from who is
   signed in. No request names one, and a trader whose account can't be found gets 503, never the shared one.
 - **What a colleague sees.** Nothing of it, an admin neither: every `/paper` route, tool, goal and MCP key works on the caller's own
-  account, and an order or draft of somebody else is 404. The status page tells of the daily check of the caller's account.
+  account, and an order or draft of somebody else is 404. The activity log leaves out what was done in a colleague's account, except
+  for an admin. The status page tells of the daily check of the caller's account.
 - **Limits** are one set for the organisation, copied to each account with their `version`. The shared account's are the first ones.
 - **The total.** Besides, all accounts together may hold `max_at_stake` (holdings and waiting buys, in INR; ₹1 crore unless an admin
   sets it) and lose `max_day_loss` in a session (₹3 lakh). A buy over that is refused with `COMPANY_EXPOSURE` or `COMPANY_DAILY_LOSS`,
@@ -635,8 +636,8 @@ sends `"own_accounts":true`. Then:
   one whose own loss limit or books stand in the way. `REDUCING` by a trader makes the others stricter, and never freer. A loss limit
   stops only the account that reached it.
 - **Reset** is for the caller's own account.
-- **Someone who leaves** keeps a closed account: it is as it was at that moment, nothing in it can change or fill, and it is in
-  no total. Someone new with the same name gets a new one. A user who is turned off keeps theirs open.
+- **Someone who leaves** keeps a closed account: it is as it was at that moment, nothing in it can change or fill, it is in no total, and
+  it is in the download of the organisation. Someone new with the same name gets a new one. A user who is turned off keeps theirs open.
 - **Back to one account** with `"own_accounts":false`: everyone uses the shared account again, and the others wait as they are. Limits
   and stops go on holding for all.
 
@@ -875,12 +876,13 @@ Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, be
 organisation; another gets 429.
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
-- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research, order drafts and what the activity log says about you.
-- The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, forecasts, models, news and
+- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research, order drafts, your own paper account if you
+  have one, and what the activity log says about you.
+- The organisation, for its admin: users, every paper account with whose it is, its activity log with every hash and its newest entry, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
 - Closing deletes the login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research and drafts at once. Paper orders and alerts
-  stay, because they are shared,
+  stay, because they are the organisation's record (a paper account of your own is closed),
   and so do the costs of AI calls, because the month's cap of the organisation counts them. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
 - When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.
 
@@ -1282,7 +1284,7 @@ before against that day's prices. It waits until the day's prices are in and the
 without `core` takes someone using the account. The job's `progress` is the report: `{"account","checked_at","fills","ok",
 "difference_count","differences":[..50 at most]}`, where `fills` is how many fills it compared with the prices. A
 difference ends the job as `failed`. `GET /api/v1/status` shows the newest check of the caller's account. A day on which no worker ran has none,
-and is not checked later. `python -m harness_api.paper_run report` counts the clean days: [paper-run](validation/paper-run.md).
+and is not checked later. `python -m harness_api.paper_run report` counts the clean days of the shared account: [paper-run](validation/paper-run.md).
 
 | Method and path | Returns |
 |---|---|

@@ -12,8 +12,10 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
 from decimal import Decimal
 from functools import partial
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
 from api_support import PROVIDER, Client, Connect, until
@@ -197,6 +199,50 @@ async def test_no_paper_route_reaches_a_colleague(opened: Open) -> None:
         mine = await asha.post(f"{PAPER}/reset", json={"starting_cash": "20000", "reason": "Mine"})
         assert mine.json()["cash"] == "20000.00"
         assert (await account(ravi))["cash"] == "1000000.00"
+
+
+async def test_nothing_else_tells_of_a_colleagues_trades(opened: Open) -> None:
+    """Every other thing that can be read without knowing an id, the tools and the log."""
+    async with opened() as company:
+        await company.give_own_accounts()
+        ravi, mira = company["ravi"], company["mira"]
+        order = (await buy(ravi, 7))["id"]
+        theirs = await company.key("ravi")
+        paths = create_app(Settings()).openapi()["paths"]
+        streams = {"/api/v1/analysis/stream", "/api/v1/market/stream"}
+        for path, item in paths.items():
+            if "get" not in item or "{" in path or path in streams:
+                continue
+            answer = (await mira.get(path)).text
+            assert order not in answer and theirs.own not in answer, path
+
+        for tool, asked, status in (
+            ("get_paper_account", {}, 200),
+            ("get_paper_performance", {}, 200),
+            ("cancel_paper_order", {"order_id": order}, 400),
+        ):
+            reply = await mira.post(f"/api/v1/tools/{tool}", json={"arguments": asked})
+            assert reply.status_code == status, reply.text
+            assert order not in reply.text.replace(f"id {order}", "")
+        assert (await account(ravi))["orders"][0]["status"] == "OPEN"
+
+        def orders_in(page: dict[str, Any]) -> set[str]:
+            return {o["id"] for entry in page["entries"] for o in entry["orders"]}
+
+        log = "/api/v1/audit?kind=orders"
+        assert orders_in((await ravi.get(log)).json()) == {order}
+        assert orders_in((await company["asha"].get(log)).json()) == {order}
+        for other in ("mira", "vik"):
+            page = (await company[other].get(log)).json()
+            assert page["entries"] == []
+
+        made = await company["ravi"].post("/api/v1/account/export", json={})
+        own = ZipFile(BytesIO(made.content))
+        assert order in own.read("paper/account_now.json").decode()
+        assert len(json.loads(own.read("paper/order_history.json"))) == 1
+        made = await mira.post("/api/v1/account/export", json={})
+        hers = ZipFile(BytesIO(made.content))
+        assert not [name for name in hers.namelist() if order.encode() in hers.read(name)]
 
 
 async def test_an_existing_company_keeps_its_shared_account(opened: Open) -> None:
@@ -546,6 +592,42 @@ async def test_a_trader_without_an_account_never_gets_the_shared_one(opened: Ope
         ):
             assert (reply.status_code, reply.json()["error"]["code"]) == (503, "unavailable")
         assert (await account(company["vik"]))["orders"] == []
+
+
+async def test_someone_who_leaves_keeps_a_closed_account_for_the_records(opened: Open) -> None:
+    async with opened() as company:
+        await company.give_own_accounts()
+        waiting = await buy(company["ravi"], 3)
+        closing, account_id = await company.key("ravi"), await company.account_id("ravi")
+        paper = company.client.services.papers.open(closing)
+        assert (await company["asha"].delete("/api/v1/users/ravi")).status_code == 204
+        await company.settled()
+        assert closing not in await company.client.services.papers.known.running()
+        await company["mira"].next_session()
+        await asyncio.sleep(0.5)
+        async with company.client.services.sessions() as session:
+            state = await session.scalar(
+                text("SELECT state FROM paper_accounts WHERE id = :id"), {"id": account_id}
+            )
+        assert (state["positions"], [o["id"] for o in state["orders"]]) == ({}, [waiting["id"]])
+        with acting_as(Caller(organisation_id=FIRST_ORGANISATION)), pytest.raises(ApiError) as no:
+            await paper.apply(lambda account: account.snapshot(), "account.refresh")
+        assert no.value.status == 409
+        ready = (await company.client.get("/readyz")).json()
+        assert ready["checks"]["accounts"] == "ok"
+
+        # The name goes to someone else, and the account doesn't.
+        again = await company.add("ravi", Role.TRADER)
+        assert (await account(again))["orders"] == []
+        assert (await company.key("ravi")).own != closing.own
+        made = await company["asha"].post("/api/v1/admin/export", json={})
+        everything = ZipFile(BytesIO(made.content))
+        whose = {w["account"]: w for w in json.loads(everything.read("paper/whose.json"))}
+        assert (whose[closing.own]["person"], bool(whose[closing.own]["closed_at"])) == (None, True)
+        assert {w["person"] for w in whose.values()} == {None, "asha", "mira", "ravi"}
+        saved = {a["id"] for a in json.loads(everything.read("paper/account_now.json"))}
+        assert account_id in saved
+        assert waiting["id"] in everything.read("paper/order_history.json").decode()
 
 
 async def test_core_takes_the_account_from_its_rows(

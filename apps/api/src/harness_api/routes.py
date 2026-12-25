@@ -49,6 +49,7 @@ from harness_api.paper import PaperService
 from harness_api.quotes import MAX_SYMBOLS, LivePrices
 from harness_api.services import Services
 from harness_api.setup_hints import setup_hint
+from harness_api.trader_accounts import of_a_colleague
 from harness_api.world_events import Wanted
 from harness_api.worldmonitor.normalise import Category, Severity
 
@@ -765,9 +766,12 @@ async def audit_log(
     until: Annotated[date | None, Query(ge=_FIRST_DAY, le=_LAST_DAY)] = None,
     kind: Annotated[Kind | None, Query(description="Only this kind of entries.")] = None,
 ) -> Response:
-    """``since`` and ``until`` are days in India, both included."""
+    """``since`` and ``until`` are days in India, both included. What was done in a colleague's own
+    account is for admins only."""
+    is_admin = who.role is Role.ADMIN
     rows, following = await read_page(
         app.sessions,
+        without=None if is_admin else of_a_colleague(),
         before=before,
         limit=limit,
         person=person,
@@ -775,7 +779,6 @@ async def audit_log(
         until=until,
         kind=kind,
     )
-    is_admin = who.role is Role.ADMIN
     entries = [
         schemas.AuditEntry(
             seq=row.seq,
@@ -785,7 +788,7 @@ async def audit_log(
             reason=row.reason,
             limits_version=row.limits_version,
             trace_id=row.trace_id,
-            # Orders are shared, and a draft is not until its owner confirms it.
+            # A draft is its owner's alone until they confirm it.
             orders=[schemas.AuditOrder(**order) for order in orders_of(row)]
             if is_admin or row.action not in ("draft.create", "draft.dismiss")
             else [],

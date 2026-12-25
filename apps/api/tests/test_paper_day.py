@@ -352,6 +352,9 @@ async def test_each_organisation_has_its_own_record(connect: Connect) -> None:
 
 async def test_each_traders_account_is_checked_and_only_they_hear_of_it(
     connect: Connect,
+    database_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     async with desk(connect) as company:
         await company.give_own_accounts()
@@ -379,6 +382,13 @@ async def test_each_traders_account_is_checked_and_only_they_hear_of_it(
         for name in ("mira", "vik"):
             part = await shown(company[name])
             assert "found no difference" in part["detail"] and part["state"] != "down"
+
+        # The paper run goes on with the shared account, whatever a trader's says.
+        monkeypatch.setenv("DATABASE_URL", database_url)
+        capsys.readouterr()
+        assert await main(["report"], now=EVENING) == 0
+        out = capsys.readouterr().out
+        assert "Paper account: default-synthetic" in out and "in a row: 1 of 20" in out
 
 
 @pytest.mark.integration

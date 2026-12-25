@@ -1,8 +1,9 @@
 """Closing your own account: what is private to you goes, and what others rely on stays.
 
 The activity log is not touched: an entry that vanished would break its chain. It gets one more
-entry, that this account was closed. Paper orders stay too: the account is shared, and
-its cash and holdings follow from them.
+entry, that this account was closed. Paper orders stay too: the organisation keeps them, and cash
+and holdings follow from them. A paper account of one's own is closed with the login, see
+``trader_accounts``.
 """
 
 from __future__ import annotations

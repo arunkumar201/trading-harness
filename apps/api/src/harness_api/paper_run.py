@@ -25,6 +25,7 @@ from harness_api.audit import Audit
 from harness_api.context import FIRST_ORGANISATION, Caller, set_caller
 from harness_api.db import AuditRow, create_engine, create_sessions
 from harness_api.settings import Settings
+from harness_api.trader_accounts import is_own
 
 CHECKED = "paper_day.checked"
 EXPLAINED = "paper_day.explained"
@@ -101,10 +102,12 @@ def count(records: Sequence[Record], now: datetime, calendar: SessionCalendar) -
 
 
 async def records(session: AsyncSession) -> tuple[str | None, list[Record]]:
-    """The account of the newest check of the caller's organisation, and everything about it."""
+    """The account of the newest check of the caller's organisation, and everything about it. The
+    count is of the shared one: a trader's own begins on another day, and can end on any."""
     query = select(AuditRow).where(AuditRow.action.in_((CHECKED, EXPLAINED))).order_by(AuditRow.seq)
     rows = (await session.scalars(query)).all()
-    account = next((row.target for row in reversed(rows) if row.action == CHECKED), None)
+    checked = (row.target for row in reversed(rows) if row.action == CHECKED and row.target)
+    account = next((target for target in checked if not is_own(target)), None)
     found = []
     for row in rows:
         if row.target != account or row.after is None:

@@ -1,7 +1,7 @@
 # The paper run
 
 The exit test of the paper trading phase (issue #110): 20 trading days in a row on real prices, each with a clean check.
-The run is the owner's. This page says what the app checks, how to read the count, and what to write at the end.
+The run is the owner's, on the account that their organisation shares. This page says what the app checks, how to read the count, and what to write at the end.
 
 ## What happens each evening
 

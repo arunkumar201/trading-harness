@@ -1324,7 +1324,8 @@ export interface paths {
         };
         /**
          * Audit Log
-         * @description ``since`` and ``until`` are days in India, both included.
+         * @description ``since`` and ``until`` are days in India, both included. What was done in a colleague's own
+         *     account is for admins only.
          */
         get: operations["audit_log_api_v1_audit_get"];
         put?: never;
