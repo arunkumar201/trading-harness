@@ -18,12 +18,12 @@ from typing import Any
 from zipfile import ZipFile
 
 import pytest
-from api_support import PROVIDER, Client, Connect, until
+from api_support import PROVIDER, Client, Connect, client_for, until
 from harness.paper import OrderTicket
 from harness_api.app import create_app
 from harness_api.audit import verify
 from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as
-from harness_api.core.commands import PlaceOrder, Request, Sender
+from harness_api.core.commands import PlaceOrder, Request, Sender, SetTradingState
 from harness_api.core.halt import ask
 from harness_api.core.reconcile import examine
 from harness_api.db import JsonColumn, create_engine, migrate
@@ -33,6 +33,7 @@ from harness_api.trader_accounts import AccountKey, account_id_of, is_own, organ
 from sqlalchemy import text
 from trader_support import (
     CHOICE,
+    OWN,
     OWN_ACCOUNTS,
     PAPER,
     PASSWORD,
@@ -51,6 +52,7 @@ Open = Callable[..., AbstractAsyncContextManager[Desk]]
 _ROLES = ("harness_api", "harness_core")
 LIMITS = f"{PAPER}/limits"
 STATE = f"{PAPER}/trading-state"
+HALT = {"state": "HALTED", "reason": "Something is wrong"}
 
 
 @pytest.fixture
@@ -282,10 +284,6 @@ async def test_an_existing_company_keeps_its_shared_account(opened: Open) -> Non
         assert (await account(company["ravi"]))["orders"][0]["quantity"] == 2
 
 
-async def _holds(client: Client) -> bool:
-    return bool((await account(client))["positions"])
-
-
 async def _shared_row(company: Desk) -> dict[str, Any]:
     async with company.client.services.sessions() as session:
         found = await session.execute(
@@ -363,6 +361,144 @@ async def test_a_stop_reaches_an_account_that_was_away(
         assert await asyncio.to_thread(ask, company.core.folder, "All of it")
         for name in ("asha", "ravi", "mira", "vik"):
             assert (await account(company[name]))["trading_state"] == "HALTED"
+
+
+async def _away(company: Desk, name: str) -> AccountKey:
+    """Close the ``Core`` of this person's account, until its ``_not_before`` is taken out."""
+    assert company.core is not None
+    fleet, key = company.core.fleet, await company.key(name)
+    running = fleet._others.pop(key)
+    fleet._not_before[key] = float("inf")
+    running.stop.set()
+    await running.task
+    return key
+
+
+async def test_nobody_eases_a_stop_for_an_account_that_missed_it(
+    connect: Connect, logins: dict[str, str], tmp_path: Path
+) -> None:
+    """A trader may let their own account sell again, and not one that hasn't stopped yet."""
+    core = partial(FleetProcess, logins["harness_core"], tmp_path / "run")
+    async with desk(connect, core) as company:
+        assert company.core is not None
+        await company.give_own_accounts()
+        order = await buy(company["ravi"])
+        key = await _away(company, "ravi")
+        for _ in range(2):  # the second one finds the other accounts stopped already
+            assert (await company["asha"].post(STATE, json=HALT)).status_code == 200
+        only_sells = {"state": "REDUCING", "reason": "I want to sell"}
+        reply = await company["mira"].post(STATE, json=only_sells)
+        assert reply.json()["trading_state"] == "REDUCING"
+        assert (await account(company["ravi"]))["trading_state"] == "HALTED"
+        del company.core.fleet._not_before[key]
+        await company.settled()
+        his = await account(company["ravi"])
+        assert his["trading_state"] == "HALTED"
+        assert [(o["id"], o["status"]) for o in his["orders"]] == [(order["id"], "CANCELLED")]
+        # And now that it has stopped, its owner may do the same.
+        reply = await company["ravi"].post(STATE, json=only_sells)
+        assert reply.json()["trading_state"] == "REDUCING"
+
+
+async def test_an_order_does_not_outlive_a_stop_that_its_account_missed(opened: Open) -> None:
+    """The company went back to one account, stopped, started, and has several again."""
+    async with opened() as company:
+        await company.give_own_accounts()
+        order = await buy(company["ravi"])
+        reply = await company["asha"].post(CHOICE, json=OWN_ACCOUNTS | {"own_accounts": False})
+        assert reply.status_code == 200
+        await company.settled()
+        for name, state in (("mira", "HALTED"), ("asha", "ACTIVE")):
+            reply = await company[name].post(STATE, json={"state": state, "reason": "x"})
+            assert reply.json()["trading_state"] == state
+        await company["ravi"].next_session()
+        await company.give_own_accounts()
+        his = await account(company["ravi"])
+        assert [(o["id"], o["reason_code"]) for o in his["orders"]] == [
+            (order["id"], "TRADING_HALTED")
+        ]
+        assert (his["positions"], his["trading_state"]) == ([], "ACTIVE")
+        # Once is enough: what they order from here on waits as usual.
+        mine = await buy(company["ravi"], 2)
+        await asyncio.sleep(0.3)
+        assert (await account(company["ravi"]))["orders"][0]["id"] == mine["id"]
+        assert (await account(company["ravi"]))["orders"][0]["status"] == "OPEN"
+
+
+async def test_nor_a_stop_of_the_server(
+    connect: Connect, logins: dict[str, str], tmp_path: Path
+) -> None:
+    core = partial(FleetProcess, logins["harness_core"], tmp_path / "run")
+    async with desk(connect, core) as company:
+        assert company.core is not None
+        await company.give_own_accounts()
+        order = await buy(company["ravi"])
+        shared = OWN_ACCOUNTS | {"own_accounts": False}
+        assert (await company["asha"].post(CHOICE, json=shared)).status_code == 200
+        await company.settled()
+        assert await asyncio.to_thread(ask, company.core.folder, "All of it")
+        go = {"state": "ACTIVE", "reason": "Go on"}
+        assert (await company["asha"].post(STATE, json=go)).status_code == 200
+        await company.give_own_accounts()
+        his = (await account(company["ravi"]))["orders"]
+        assert [(o["id"], o["reason_code"]) for o in his] == [(order["id"], "TRADING_HALTED")]
+
+
+async def test_a_start_that_the_halt_file_refuses_starts_nothing(
+    connect: Connect, logins: dict[str, str], tmp_path: Path
+) -> None:
+    core = partial(FleetProcess, logins["harness_core"], tmp_path / "run")
+    async with desk(connect, core) as company:
+        assert company.core is not None
+        await company.give_own_accounts()
+        assert (await company["mira"].post(STATE, json=HALT)).status_code == 200
+        file = company.core.folder / "HALT"
+        file.touch()
+        go = {"state": "ACTIVE", "reason": "Go on"}
+        assert (await company["asha"].post(STATE, json=go)).status_code == 409
+        file.unlink()
+        late = await company.add("nina", Role.TRADER)  # follows the company and nothing else
+        assert (await buy(late))["reason_code"] == "TRADING_HALTED"
+        assert (await company["asha"].post(STATE, json=go)).status_code == 200
+
+
+async def test_a_start_that_comes_after_a_new_stop_starts_no_account(opened: Open) -> None:
+    """An admin starts the company, and someone stops it again before the account is reached."""
+    async with opened() as company:
+        await company.give_own_accounts()
+        users = company.client.services.logins.users
+        asha = await users.find("asha")
+        assert asha is not None
+        assert (await company["mira"].post(STATE, json=HALT)).status_code == 200
+        admin = Sender(kind="session", role=Role.ADMIN, user="asha", user_id=asha.id, fresh=True)
+        key = await company.key("asha")
+        with acting_as(admin.caller()), pytest.raises(ApiError, match="stopped again") as refused:
+            if company.core is None:
+                await company.client.services.papers.open(key).set_trading_state("ACTIVE", "Go")
+            else:
+                go = Request(command=SetTradingState(state="ACTIVE", reason="Go"), sender=admin)
+                await company.core.fleet._on(key, go)
+        assert refused.value.status == 409
+        async with company.client.services.sessions() as session:
+            saved = await session.scalars(
+                text("SELECT state->'trading_state'->>'state' FROM paper_accounts")
+            )
+            assert set(saved) == {"HALTED"}
+
+
+async def test_a_start_says_when_only_ones_own_account_is_away(
+    connect: Connect, logins: dict[str, str], tmp_path: Path
+) -> None:
+    """All the others trade again, so the answer can't be that nothing was changed."""
+    core = partial(FleetProcess, logins["harness_core"], tmp_path / "run")
+    async with desk(connect, core) as company:
+        await company.give_own_accounts()
+        await company["mira"].post(STATE, json={"state": "HALTED", "reason": "Stop"})
+        await _away(company, "asha")
+        reply = await company["asha"].post(STATE, json={"state": "ACTIVE", "reason": "Go on"})
+        assert (await account(company["mira"]))["trading_state"] == "ACTIVE"
+        assert (reply.status_code, reply.json()["error"]["code"]) == (503, "not_writer")
+        assert "done for your company" in reply.json()["error"]["message"]
 
 
 async def test_a_hundred_accounts_come_back_with_matching_books(
@@ -475,7 +611,15 @@ async def test_no_buy_after_the_companys_loss(opened: Open) -> None:
         order = await buy(company["ravi"], 10)  # the charges alone are a loss
         assert order["status"] == "OPEN"
         await company["ravi"].next_session()
-        await until(partial(_holds, company["ravi"]))
+        account_id = await company.account_id("ravi")
+
+        async def saved() -> bool:
+            """The total goes by what is saved. The reader has worked the fill out before that."""
+            async with company.client.services.sessions() as session:
+                query = text("SELECT day_loss FROM paper_accounts WHERE id = :id")
+                return bool(await session.scalar(query, {"id": account_id}))
+
+        await until(saved)
         refused = await buy(company["mira"])
         assert refused["reason_code"] == "COMPANY_DAILY_LOSS"
         ravi = await account(company["ravi"])
@@ -635,6 +779,70 @@ async def test_someone_who_leaves_keeps_a_closed_account_for_the_records(opened:
         saved = {a["id"] for a in json.loads(everything.read("paper/account_now.json"))}
         assert account_id in saved
         assert waiting["id"] in everything.read("paper/order_history.json").decode()
+
+
+async def test_an_order_on_its_way_stays_out_of_the_shared_account(opened: Open) -> None:
+    """It was sent while everyone shared one account, and arrives when that is over."""
+    async with opened() as company:
+        ravi = await company.client.services.logins.users.find("ravi")
+        assert ravi is not None
+        sender = Sender(kind="session", role=Role.TRADER, user="ravi", user_id=ravi.id)
+        ticket = OrderTicket(symbol=STOCK, side="BUY", quantity=1, client_order_id="k")
+        with acting_as(sender.caller()):
+            found = await company.client.services.papers.mine()
+            await company.give_own_accounts()
+            with pytest.raises(ApiError, match="account of your own") as refused:
+                if company.core is None:
+                    await found.place(ticket)
+                else:
+                    request = Request(command=PlaceOrder(ticket=ticket), sender=sender)
+                    await company.core.fleet.first.commands.submit(request)
+        assert refused.value.status == 409
+        assert (await account(company["vik"]))["orders"] == []
+
+
+async def test_two_companies_with_accounts_of_their_own(opened: Open) -> None:
+    """Neither the total, the stop, the limits nor the log of one has anything of the other."""
+    async with opened(more_organisations=True) as company:
+        services = company.client.services
+        beta = await services.organisations.add("beta", "Beta")
+        with acting_as(Caller(organisation_id=beta.id)):
+            await services.logins.users.add("bela", Role.ADMIN, PASSWORD)
+            await services.logins.users.add("ravi", Role.TRADER, PASSWORD)
+
+        async def of_beta(name: str) -> Client:
+            one = client_for(company.client)
+            one.headers.update(OWN)
+            body = {"name": name, "password": PASSWORD, "organisation": "beta"}
+            assert (await one.post("/api/v1/session", json=body)).status_code == 204
+            return one
+
+        bela, theirs = await of_beta("bela"), await of_beta("ravi")
+        await company.give_own_accounts(max_at_stake="1000000")
+        assert (await theirs.get(CHOICE)).json()["own_accounts"] is False
+        small = OWN_ACCOUNTS | {"max_at_stake": "50000"}
+        assert (await bela.post(CHOICE, json=small)).status_code == 200
+        await company.settled()
+        assert (await company["vik"].get(CHOICE)).json()["max_at_stake"] == "1000000.00"
+
+        ours = await buy(company["ravi"], 100)
+        other = await buy(theirs, 5)
+        assert (ours["status"], other["status"]) == ("OPEN", "OPEN")
+        for client, order in ((bela, ours), (company["asha"], other)):
+            reply = await client.delete(f"{PAPER}/orders/{order['id']}")
+            assert reply.status_code == 404
+            assert order["id"] not in (await client.get("/api/v1/audit?limit=200")).text
+
+        limits = (await account(bela))["limits"] | {"max_order_value": "150"}
+        change = {"limits": limits, "reason": "Smaller orders"}
+        assert (await bela.post(LIMITS, json=change)).status_code == 200
+        stop = {"state": "HALTED", "reason": "Ours only"}
+        assert (await theirs.post(STATE, json=stop)).status_code == 200
+        for name in ("asha", "ravi", "mira", "vik"):
+            shown = await account(company[name])
+            assert (shown["trading_state"], shown["limits"]["version"]) == ("ACTIVE", 1)
+        assert (await account(company["ravi"]))["orders"][0]["status"] == "OPEN"
+        assert (await verify(services.sessions)).ok
 
 
 async def test_core_takes_the_account_from_its_rows(

@@ -30,6 +30,10 @@ def upgrade() -> None:
         op.add_column(
             "paper_accounts", sa.Column(name, sa.BigInteger(), nullable=False, server_default="0")
         )
+    op.add_column(
+        "paper_accounts",
+        sa.Column("missed_stop", sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
     op.create_table(
         "company_paper",
         sa.Column("organisation_id", sa.String(32), primary_key=True),
@@ -64,5 +68,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     for table in _TABLES:
         op.drop_table(table)
-    for name in ("day_loss", "at_stake", "day"):
+    for name in ("missed_stop", "day_loss", "at_stake", "day"):
         op.drop_column("paper_accounts", name)

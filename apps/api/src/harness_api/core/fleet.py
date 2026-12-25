@@ -24,7 +24,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from harness_api.context import acting_as
 from harness_api.core.commands import Request, SetLimits, SetTradingState, not_writer
 from harness_api.core.company import Company, everywhere
-from harness_api.core.service import Core
+from harness_api.core.service import Core, halt_file_there
+from harness_api.http import ApiError
 from harness_api.trader_accounts import AccountKey, TraderAccounts
 
 log = structlog.get_logger("harness_api.core")
@@ -40,6 +41,9 @@ _TRY_AGAIN_SECONDS = 15.0
 _AT_ONCE = 10
 _PLACE_SECONDS = 5.0
 _NEXT_SECONDS = 0.1
+_ONLY_MINE_AWAY = (
+    "This was done for your company, but your own account isn't open now. Look at it in a minute."
+)
 
 
 @dataclass(slots=True)
@@ -81,6 +85,9 @@ class Fleet:
     async def submit(self, request: Request) -> Any:
         """Run a command on the account of whoever sent it. The rows say which that is."""
         command = request.command
+        starts = isinstance(command, SetTradingState) and command.state != "HALTED"
+        if starts and self.first.halt.file_exists():  # before the company changes
+            raise halt_file_there()
         with acting_as(request.sender.caller()):
             told = (
                 await self._company.set_state(command.state, command.reason)
@@ -90,7 +97,14 @@ class Fleet:
             )
             mine = await self._known.mine()
             others = [key for key in await self._known.ours() if key != mine] if told else []
-        return await everywhere(self._on(mine, request), [self._on(key, request) for key in others])
+        try:
+            return await everywhere(
+                self._on(mine, request), [self._on(key, request) for key in others]
+            )
+        except ApiError as error:
+            if told and error.code == "not_writer":
+                raise ApiError(503, error.code, _ONLY_MINE_AWAY) from None
+            raise
 
     async def _on(self, key: AccountKey, request: Request) -> Any:
         core = self.find(key)
@@ -174,13 +188,15 @@ class Fleet:
     async def _stop_others(self, by: str, reason: str) -> None:
         """The stop for everybody. An error here reaches the caller, who leaves the halt file. That
         stops the accounts that aren't open now, or can't save it, before they can trade."""
-        reached = {self._first_key, *self._others}
+        reached = list(self._others)
         stops = [running.core.stop_trading(by, reason) for running in self._others.values()]
         done = await asyncio.gather(*stops, return_exceptions=True)
-        for error in done:
-            if isinstance(error, BaseException):
+        wanted = set(await self._known.running())
+        for key, error in zip(reached, done, strict=True):
+            # One that was closed just now refuses this too, and trades no more.
+            if key in wanted and isinstance(error, BaseException):
                 raise error
-        if missed := set(await self._known.running()) - reached:
+        if missed := wanted - {self._first_key, *reached}:
             raise RuntimeError(f"{len(missed)} accounts aren't open, so they weren't stopped.")
 
 

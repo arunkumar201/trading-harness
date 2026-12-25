@@ -4,8 +4,9 @@ A company gets its row in ``company_paper`` when an admin first gives its trader
 own. The row starts with the limits and the trading state of the shared account. From then on it
 decides both, and each account follows it in the very transaction that changes the account
 (``PaperService``). So a stop holds for the next order of everyone, also in an account that isn't
-open yet or can't be reached now. An account can be stricter than its company, such as after a loss
-of its own, and never freer.
+open yet or can't be reached now. It also holds for one that comes back after trading was started
+again: ``missed_stop`` of its row has its waiting orders cancelled. An account can be stricter than
+its company, such as after a loss of its own, and never freer.
 
 Without a row, the shared account decides for itself, as it always did.
 """
@@ -34,7 +35,7 @@ from harness_api.context import Caller, Role, caller
 from harness_api.db import CompanyPaperRow, PaperAccountRow, Sessions, TraderAccountRow
 from harness_api.http import ApiError
 from harness_api.tenancy import current_organisation
-from harness_api.trader_accounts import closed, open_missing
+from harness_api.trader_accounts import closed, is_own, open_missing
 
 log = structlog.get_logger("harness_api.core")
 
@@ -106,12 +107,13 @@ async def rules(
                 select(TraderAccountRow.id)
                 .where(TraderAccountRow.id == own, TraderAccountRow.closed_at.is_(None))
                 .exists(),
+                select(each.missed_stop).where(each.id == account_id).scalar_subquery(),
             )
         )
     ).one_or_none()
     if found is None:
         return None
-    row, at_stake, day, loss, is_open = found
+    row, at_stake, day, loss, is_open, missed = found
     if own and not (row.own_accounts and is_open):
         raise ApiError(409, "conflict", "This practice account is closed. Nothing was changed.")
     return CompanyRules(
@@ -130,7 +132,23 @@ async def rules(
         )
         if row.own_accounts
         else None,
+        missed_stop=bool(missed),
     )
+
+
+async def may_use_shared(session: AsyncSession, now: CompanyRules | None) -> None:
+    """Refuse a change of the shared account by someone who got an account of their own while their
+    request was on its way."""
+    row, user = TraderAccountRow, caller().user_id
+    if now is None or now.totals is None or not user:
+        return
+    own = select(row.id).where(row.owner_id == user, row.closed_at.is_(None))
+    if await session.scalar(own) is not None:
+        raise ApiError(
+            409,
+            "conflict",
+            "You have a practice account of your own since just now. Nothing was changed.",
+        )
 
 
 def figures(use: AccountUse) -> dict[str, date | int]:
@@ -229,6 +247,8 @@ class Company:
                 reason=why,
             )
             await _set(session, state=state, state_reason=why, state_by=who.as_actor.to_state())
+            if state == "HALTED":
+                await session.execute(update(PaperAccountRow).values(missed_stop=True))
         # A trader may let their own account sell again, and not one that stopped at a loss of its
         # own. For the others this only makes it stricter.
         return state != "REDUCING" or who.role is Role.ADMIN
@@ -260,13 +280,24 @@ class Company:
         return True
 
 
-async def stop_too(session: AsyncSession, now: CompanyRules, reason: str | None) -> None:
-    """A person's stop of one account, in its transaction. Usually the company stopped just before.
-    But its row may be newer than that, and then nobody else would hear of the stop."""
+async def stop_too(
+    session: AsyncSession, account_id: str, now: CompanyRules, reason: str | None
+) -> None:
+    """The stop of one account, in its transaction. For a person's, the company usually stopped just
+    before. But its row may be newer than that, and then nobody else would hear of the stop.
+
+    The server stops each account that is open. The shared one always is, and tells the others."""
     who = caller()
-    if who.kind != "system" and now.state != "HALTED":
+    if who.kind == "system":
+        if is_own(account_id):
+            return
+    elif now.state != "HALTED":
         by = who.as_actor.to_state()
         await _set(session, state="HALTED", state_reason=reason or "Stopped.", state_by=by)
+    else:
+        return
+    others = PaperAccountRow.id != account_id
+    await session.execute(update(PaperAccountRow).where(others).values(missed_stop=True))
 
 
 def check_newest(limits: RiskLimits, now: RiskLimits) -> None:
