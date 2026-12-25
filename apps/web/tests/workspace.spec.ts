@@ -382,7 +382,7 @@ test("has search, Assistant and Goals on an account page", async ({ page }) => {
   await expect(page).toHaveURL(/workspace\?view=goals/);
 });
 
-for (const width of [320, 768, 1024, 1440]) {
+for (const width of [320, 640, 768, 1024, 1440]) {
   test(`keeps the top bar inside a window ${width}px wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
     for (const path of ["/", "/workspace?view=assistant", "/account"]) {
