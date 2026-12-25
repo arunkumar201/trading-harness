@@ -11,6 +11,7 @@ from analysis_support import NAME, bars, engine, quote, rising
 from harness.market import SyntheticProvider
 from harness_analysis import LiveAnalysisEngine, ScanBoard, ScanQuery, Update
 from harness_analysis.service import AnalysisService
+from harness_analysis.types import Quality
 from pydantic import ValidationError
 
 
@@ -29,6 +30,15 @@ def test_a_shared_reading_still_grows_old() -> None:
     assert made.view(NAME).status == "live"
     clock.now += made.stale_after + 1
     assert made.view(NAME).status == "stale"
+
+
+def test_a_shared_reading_is_not_live_once_the_feed_lost_its_source() -> None:
+    """That price is the same one again, so nothing but the status tells it apart."""
+    made, _ = engine()
+    made.on_quote(quote("10:00:00", 141.0, seq=1))
+    assert made.view(NAME).status == "live"
+    made.on_quote(quote("10:00:00", 141.0, seq=2, quality=Quality.STALE))
+    assert '"status":"stale"' in made.view(NAME).json_text
 
 
 def test_a_shared_reading_ends_with_a_new_history() -> None:
