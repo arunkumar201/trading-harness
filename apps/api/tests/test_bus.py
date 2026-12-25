@@ -367,6 +367,38 @@ async def test_a_consumer_that_fell_behind_loses_nothing(
 
 
 @pytest.mark.integration
+async def test_trimming_waits_for_the_slowest_consumer(redis_server: Any) -> None:
+    """Also for a message that is handed out and not finished, however long ago."""
+    redis = Redis.from_url(redis_server.url)
+    small, stream = RedisBus(redis, keep=10), "harness:bus:orders"
+
+    async def take_all(consumer: str) -> list[Any]:
+        got = []
+        while (message := await small.read("orders", consumer, "one", 0)) is not None:
+            got.append(message)
+        return got
+
+    for consumer in ("quick", "slow"):
+        await small.join("orders", consumer)
+    for number in range(300):
+        await small.publish("orders", make(f"{number:03}"))
+    for message in await take_all("quick"):
+        await small.ack("orders", "quick", message)
+    held = await take_all("slow")
+    for message in held[1:]:
+        await small.ack("orders", "slow", message)
+    await small.publish("orders", make("next"))
+    assert await redis.xlen(stream) == 301
+    await small.ack("orders", "slow", held[0])
+    await small.publish("orders", make("last"))
+    assert 10 <= await redis.xlen(stream) < 120  # Redis drops whole blocks of 100
+    assert (
+        [m.data for m in await take_all("slow")] == [m.data for m in await take_all("quick")] != []
+    )
+    await small.close()
+
+
+@pytest.mark.integration
 async def test_two_copies_with_one_message_do_the_work_once(
     redis_server: Any, postgres_server: str
 ) -> None:

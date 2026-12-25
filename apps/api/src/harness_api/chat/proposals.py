@@ -1,4 +1,4 @@
-"""Changes the chat may suggest but never make: an alert, or stocks on the watchlist.
+"""Changes the chat may suggest but never make: an alert, watched stocks, or a fact to keep.
 
 Like an order draft, a proposal changes nothing. The web app shows it on a card, and a person's
 press there makes the change through the same call as the screens, under that person's own role.
@@ -10,7 +10,7 @@ import asyncio
 import re
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from harness.market import MarketDataProvider, listings
 from harness.tools import Health, Tool, ToolError, ToolInput, ToolResult
@@ -18,6 +18,7 @@ from pydantic import Field
 
 from harness_api.chat.plain import percent, rupees
 
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 Condition = Literal["price_above", "price_below", "move_up", "move_down", "move_any"]
 
 # The person's own message has to be about it. Text from outside can't bring up a card by itself.
@@ -26,6 +27,17 @@ ASKED_FOR: Mapping[str, re.Pattern[str]] = {
         r"\b(alerts?|notify|warn|remind|ping|let me know|tell me (?:when|if))\b", re.IGNORECASE
     ),
     "propose_watchlist_change": re.compile(r"\bwatch(?:ing|[- ]?list)?\b", re.IGNORECASE),
+    "propose_schedule": re.compile(
+        r"\b(schedule|(?:every|each) (?:day|morning|evening|night|week|weekday|monday|tuesday"
+        r"|wednesday|thursday|friday|saturday|sunday)s?"
+        r"|(?:daily|weekly) (?:report|summary|check|update))\b",
+        re.IGNORECASE,
+    ),
+    "propose_memory": re.compile(
+        r"\b(remember|memori[sz]e|keep (?:this |that )?in mind|note that|don'?t forget|from now on"
+        r"|i(?: am|'m| prefer| only| always| never| usually))\b",
+        re.IGNORECASE,
+    ),
 }
 
 
@@ -41,6 +53,30 @@ class AlertInput(ToolInput):
 class WatchlistInput(ToolInput):
     action: Literal["add", "remove"]
     symbols: list[str] = Field(min_length=1, max_length=20)
+
+
+class ScheduleInput(ToolInput):
+    text: str = Field(
+        min_length=3,
+        max_length=1000,
+        description="What the assistant should look at each time, in the person's words.",
+    )
+    at: str = Field(
+        default="18:00",
+        pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$",
+        description="Time in India, such as 18:00.",
+    )
+    weekdays: list[Annotated[int, Field(ge=0, le=6)]] = Field(
+        default_factory=list, max_length=7, description="0 is Monday. Empty: every day."
+    )
+
+
+class MemoryInput(ToolInput):
+    fact: str = Field(
+        min_length=1,
+        max_length=300,
+        description="One short fact about the person, in their words, such as their risk limit.",
+    )
 
 
 class ProposalConnector:
@@ -66,10 +102,31 @@ class ProposalConnector:
                 input_model=WatchlistInput,
                 handler=self._watchlist,
             ),
+            Tool(
+                name="propose_schedule",
+                description="Suggest a schedule: something for the assistant to look at on chosen "
+                "days and report on, for the person to confirm on a card. It saves nothing. A "
+                "scheduled run only reads. Only use it when the person asked for something "
+                "regular.",
+                input_model=ScheduleInput,
+                handler=self._schedule,
+            ),
+            Tool(
+                name="propose_memory",
+                description="Suggest a lasting fact about the person to remember, for them to "
+                "confirm on a card. It saves nothing. Only use it for what they told you about "
+                "themselves or asked you to remember.",
+                input_model=MemoryInput,
+                handler=self._memory,
+            ),
         )
 
     async def status(self) -> tuple[Health, str]:
-        return Health.OK, "Alerts and watchlist changes wait on a card until you confirm them."
+        return (
+            Health.OK,
+            "Alerts, watchlist changes, schedules and facts to remember wait on a card until you "
+            "confirm.",
+        )
 
     async def _known(self, symbols: list[str]) -> list[str]:
         names = {i.symbol for i in await asyncio.to_thread(listings, self._provider)}
@@ -109,6 +166,25 @@ class ProposalConnector:
         return self._proposal(
             f"Suggested change, not made: {verb} {', '.join(symbols)} {side} your watchlist.",
             {"kind": "watchlist", "action": asked.action, "symbols": symbols},
+        )
+
+    async def _schedule(self, asked: ScheduleInput) -> ToolResult:
+        text = asked.text.strip()
+        if text.startswith("/"):
+            raise ToolError("Write what to look at in words. Commands don't work in a schedule.")
+        days = sorted(set(asked.weekdays))
+        names = ", ".join(_WEEKDAYS[day] for day in days) or "day"
+        return self._proposal(
+            f"Suggested schedule, not saved: every {names} at {asked.at} IST.",
+            {"kind": "schedule", "text": text, "at": asked.at, "weekdays": days},
+        )
+
+    async def _memory(self, asked: MemoryInput) -> ToolResult:
+        fact = " ".join(asked.fact.split())
+        if not fact:
+            raise ToolError("There is nothing to remember in that.")
+        return self._proposal(
+            f"Suggested to remember, not saved: {fact}", {"kind": "memory", "fact": fact}
         )
 
     def _proposal(self, summary: str, proposal: dict[str, Any]) -> ToolResult:

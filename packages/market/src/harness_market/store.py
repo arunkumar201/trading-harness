@@ -191,6 +191,8 @@ class BarStore:
         prices = ["open", "high", "low", "close"]
         frame[prices] = frame[prices].round(_PRICE.scale)
         parts = frame["instrument"].str.partition(":")
+        if frame.empty:  # partition gives no columns then
+            parts = pd.DataFrame(columns=[0, 1, 2], dtype=str)
         frame["exchange"], frame["symbol"] = parts[0], parts[2]
         frame["date"] = frame["start"].dt.tz_convert(IST).dt.tz_localize(None).dt.normalize()
         return frame

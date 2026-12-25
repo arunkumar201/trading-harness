@@ -91,16 +91,28 @@ class ForecastConnector:
     async def _forecast(self, asked: ForecastInput) -> ToolResult:
         found = await self._reader.stock(asked.symbol, asked.horizon)
         models = {model.id: model for model in found.models}
-        said = [_sentence(view, models[view.model_id]) for view in found.forecasts]
+        # As on the screen: with real prices no figure of a model that isn't in use. Sample prices
+        # only ever have models on trial, and everything about them is marked as made up.
+        shown: list[ForecastView] = []
+        held: list[ForecastView] = []
+        for view in found.forecasts:
+            in_use = models[view.model_id].stage == "active"
+            (shown if in_use or found.synthetic else held).append(view)
+        said = [_sentence(view, models[view.model_id]) for view in shown]
+        said += [_held_back(view, models[view.model_id]) for view in held]
         said += [_refusal(found.symbol, refused) for refused in found.without]
-        days = [f.as_of for f in found.forecasts] + [w.as_of for w in found.without]
+        days = [f.as_of for f in shown] + [w.as_of for w in found.without]
         return ToolResult(
             summary=" ".join(said) or f"No forecast is saved for {found.symbol}.",
             data={
                 "symbol": found.symbol,
-                "forecasts": [_answer(view, models[view.model_id]) for view in found.forecasts],
+                "forecasts": [_answer(view, models[view.model_id]) for view in shown],
+                "held_back": [
+                    {"horizon": view.horizon, "model_stage": models[view.model_id].stage}
+                    for view in held
+                ],
                 "without": [refused.model_dump(mode="json") for refused in found.without],
-                "why_none": None if said else await self._reader.why_none(),
+                "why_none": None if said and not held else await self._reader.why_none(),
             },
             source="Saved forecasts",
             as_of=max(days).isoformat() if days else None,
@@ -199,6 +211,13 @@ def _sentence(view: ForecastView, model: ForecastModel) -> str:
         f"{view.symbol} over {_sessions(view.horizon)}: {view.probability:.1%} chance of a gain "
         f"before costs. Model {model.id} ({_STAGE[model.stage]}), made {made:%Y-%m-%d %H:%M} IST."
         f"{late} {record_words(model.track_record)}{_reasons(view)}"
+    )
+
+
+def _held_back(view: ForecastView, model: ForecastModel) -> str:
+    return (
+        f"{view.symbol} over {_sessions(view.horizon)}: there is a forecast, but its model is "
+        f"{_STAGE[model.stage]}. It is not approved for use, so its figures are left out."
     )
 
 

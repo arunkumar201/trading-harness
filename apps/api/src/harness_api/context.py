@@ -22,6 +22,9 @@ Step = Literal["code", "change_password", "set_up_two_step"]
 OWNER = "owner"
 """Whoever runs this app: the login with the password from the settings, or this machine."""
 
+IDEA_DESK = "idea-desk"
+"""Whose research the evening's brief needs (``worker.jobs.idea_desk``). No person has this id."""
+
 FIRST_ORGANISATION = "default"
 """The id of the organisation that every installation starts with. Most never have another."""
 

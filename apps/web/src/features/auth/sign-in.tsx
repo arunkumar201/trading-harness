@@ -1,11 +1,12 @@
 import {
   ArrowLeftIcon,
   Building2Icon,
+  ChevronDownIcon,
   ClockAlertIcon,
   LoaderCircle,
   LockKeyholeIcon,
 } from "lucide-react";
-import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 
 import { ApiError, errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
@@ -13,10 +14,13 @@ import { useSignInWays } from "@/api/queries";
 import { CodeField } from "@/components/code-field";
 import { PasswordField } from "@/components/password-field";
 import { PlaceLink } from "@/components/place-link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { forgotPath, leaveFor, type SignInReason } from "@/lib/route";
+import { cn } from "@/lib/utils";
 
 import { AuthFrame } from "./auth-frame";
 
@@ -90,6 +94,7 @@ function PasswordStep({ why, organisation, onSignedIn, onCode }: PasswordStepPro
   const [error, setError] = useState<string | null>(null);
   const [locked, setLocked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const ways = useSignInWays(organisation).data;
 
   useEffect(() => nameField.current?.focus(), []);
@@ -149,41 +154,56 @@ function PasswordStep({ why, organisation, onSignedIn, onCode }: PasswordStepPro
     <AuthFrame
       title={organisation ? `Sign in to ${organisation}` : "Sign in to the workspace"}
       footer={
-        <details className="group">
-          <summary className="w-fit rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
-            Can’t sign in?
-          </summary>
-          <ul className="mt-2 grid list-disc gap-1 pl-4">
-            <li>An admin of your workspace can send you a link for a new password, or to join.</li>
-            {!organisation && (
+        <Collapsible open={helpOpen} onOpenChange={setHelpOpen}>
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>Can’t sign in?</span>
+              <ChevronDownIcon
+                aria-hidden
+                className={cn("size-3.5 transition-transform", helpOpen && "rotate-180")}
+              />
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-2.5">
+            <ul className="grid list-disc gap-1.5 pl-4 text-xs leading-relaxed">
               <li>
-                Your organisation may have a sign-in address of its own, which ends in /o/ and its
-                name. A name from there doesn’t work here. Your admin knows the address.
+                An admin of your workspace can send you a link for a new password, or to join.
               </li>
-            )}
-            {organisation && (
+              {!organisation && (
+                <li>
+                  Your organisation may have a sign-in address of its own, which ends in /o/ and its
+                  name. A name from there doesn’t work here. Your admin knows the address.
+                </li>
+              )}
+              {organisation && (
+                <li>
+                  You are signing in to the organisation “{organisation}”. Check the address with
+                  your admin if that isn’t yours.
+                </li>
+              )}
               <li>
-                You are signing in to the organisation “{organisation}”. Check the address with your
-                admin if that isn’t yours.
+                Whoever runs the server can leave the name empty and use the owner password from its
+                settings, if it has one.
               </li>
-            )}
-            <li>
-              Whoever runs the server can leave the name empty and use the owner password from its
-              settings, if it has one.
-            </li>
-          </ul>
-        </details>
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
       }
     >
       {why && !locked && (
-        <Notice icon={<ClockAlertIcon aria-hidden className="size-4" />} role="status">
-          {why}
-        </Notice>
+        <Alert variant="info" role="status">
+          <ClockAlertIcon aria-hidden />
+          <AlertDescription>{why}</AlertDescription>
+        </Alert>
       )}
       {locked && (
-        <Notice icon={<LockKeyholeIcon aria-hidden className="size-4" />} role="alert" bad>
-          {locked}
-        </Notice>
+        <Alert variant="destructive" role="alert">
+          <LockKeyholeIcon aria-hidden />
+          <AlertDescription>{locked}</AlertDescription>
+        </Alert>
       )}
       <form
         noValidate
@@ -213,23 +233,26 @@ function PasswordStep({ why, organisation, onSignedIn, onCode }: PasswordStepPro
           autoComplete="current-password"
           readOnly={busy}
           error={error}
+          aside={
+            ways?.forgot_password ? (
+              <PlaceLink to={forgotPath(organisation)} className="text-xs">
+                Forgot your password?
+              </PlaceLink>
+            ) : undefined
+          }
         />
         <Button type="submit" disabled={busy} className="mt-1">
           {busy && <LoaderCircle className="animate-spin" aria-hidden />}
           {busy ? "Signing in" : "Sign in"}
         </Button>
-        {ways?.forgot_password && (
-          <PlaceLink to={forgotPath(organisation)} className="w-fit">
-            Forgot your password?
-          </PlaceLink>
-        )}
       </form>
       {ways?.company && (
         <div className="grid gap-4">
-          <p className="flex items-center gap-3 text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+          <p className="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
             or
           </p>
           <Button
+            type="button"
             variant="outline"
             disabled={busy}
             onClick={() => void goToCompany()}
@@ -301,16 +324,17 @@ function CodeStep({ onSignedIn, onBack }: CodeStepProps) {
             setError(null);
             setRecovery(!recovery);
           }}
-          className="rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className="rounded-sm text-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           {recovery ? "Use the code from the app" : "Lost your phone? Use a recovery code"}
         </button>
       }
     >
       {locked && (
-        <Notice icon={<LockKeyholeIcon aria-hidden className="size-4" />} role="alert" bad>
-          {locked}
-        </Notice>
+        <Alert variant="destructive" role="alert">
+          <LockKeyholeIcon aria-hidden />
+          <AlertDescription>{locked}</AlertDescription>
+        </Alert>
       )}
       <form
         ref={form}
@@ -337,28 +361,5 @@ function CodeStep({ onSignedIn, onBack }: CodeStepProps) {
         </Button>
       </form>
     </AuthFrame>
-  );
-}
-
-interface NoticeProps {
-  icon: ReactNode;
-  role: "status" | "alert";
-  bad?: boolean;
-  children: ReactNode;
-}
-
-function Notice({ icon, role, bad = false, children }: NoticeProps) {
-  return (
-    <div
-      role={role}
-      className={
-        bad
-          ? "flex gap-2 rounded-md border border-destructive/50 bg-card p-3 text-destructive"
-          : "flex gap-2 rounded-md border bg-card p-3"
-      }
-    >
-      <span className="mt-0.5 shrink-0">{icon}</span>
-      <p>{children}</p>
-    </div>
   );
 }

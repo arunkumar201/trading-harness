@@ -1,0 +1,17 @@
+{
+  "event_id": "472ff2a9-f647-5b59-a4cc-ba571dd26d62",
+  "type": "order.modified.v1",
+  "occurred_at": "2026-12-22T04:31:30Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 22,
+  "trace_id": "example-trace",
+  "organisation_id": "default",
+  "payload": {
+    "order_id": "paper-7",
+    "quantity": 50,
+    "price": "1495.0000",
+    "trigger_price": null,
+    "limits_version": 2
+  }
+}

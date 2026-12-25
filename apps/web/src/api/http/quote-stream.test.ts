@@ -32,11 +32,13 @@ const batch = (last: number, time?: string | number) => ({
 function listen(api: HarnessApi, symbols = ["TCS"]) {
   const states: [FeedState, string?][] = [];
   const batches: QuoteBatch[] = [];
+  let alive = 0;
   const stop = api.streamQuotes(symbols, {
     onQuotes: (next) => void batches.push(next),
+    onAlive: () => void (alive += 1),
     onState: (state, detail) => void states.push(detail ? [state, detail] : [state]),
   });
-  return { states, batches, stop, names: () => states.map(([state]) => state) };
+  return { states, batches, stop, alive: () => alive, names: () => states.map(([state]) => state) };
 }
 
 const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
@@ -142,6 +144,8 @@ describe("the live stream", () => {
     streams[0]?.send("quotes", batch(1));
     await settle(59_000);
     streams[0]?.raw(": ping\n\n");
+    await settle();
+    expect(feed.alive()).toBe(2);
     await settle(59_000);
     expect(calls).toHaveLength(1);
     await settle(1001);

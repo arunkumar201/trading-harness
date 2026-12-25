@@ -135,6 +135,7 @@ export class QuoteSubscription {
     const close = () => connection.abort();
     let silence = setTimeout(close, SILENCE_LIMIT_MS);
     const onBytes = () => {
+      this.handlers.onAlive?.();
       clearTimeout(silence);
       silence = setTimeout(close, SILENCE_LIMIT_MS);
     };

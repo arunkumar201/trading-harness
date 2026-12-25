@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from harness.calendar import IST
-from sqlalchemy import delete, func, insert, or_, select, update
+from sqlalchemy import String, cast, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
@@ -79,23 +79,18 @@ class Goals:
             "most_active": MOST_ACTIVE,
         }
 
-    async def create(self, text: str, at: str, weekday: int | None, ends_on: date) -> None:
+    async def create(self, text: str, at: str, weekdays: list[int], ends_on: date) -> None:
         who = _person()
-        if is_command(text):
-            raise ApiError(422, "invalid_request", "Write the goal in words. Commands don't work.")
         now = self._clock()
         today = now.astimezone(IST).date()
-        if not today <= ends_on <= today + timedelta(days=MOST_DAYS):
-            raise ApiError(
-                422, "invalid_request", f"Choose a last day within {MOST_DAYS} days from today."
-            )
+        _check_asked(text, ends_on, today)
         goal = {
             "id": uuid.uuid4().hex,
             "owner_id": who.owner,
             "user_id": who.user_id or None,
             "text": text,
             "at": at,
-            "weekday": weekday,
+            **_days(weekdays),
             "ends_on": ends_on,
             "created_at": now,
             "active_since": now,
@@ -103,10 +98,30 @@ class Goals:
         async with self._sessions.begin() as session:
             # The audit row comes first and keeps two of these from running at once. Everyone in
             # the organisation may read it, so it doesn't say what the goal is.
-            when = {"at": at, "weekday": weekday, "ends_on": ends_on}
+            when = {"at": at, "weekdays": weekdays, "ends_on": ends_on}
             await self._audit.add(session, "goal.create", target=str(goal["id"]), after=when)
             await self._check_room(session, today)
             await session.execute(insert(GoalRow).values(goal))
+
+    async def edit(
+        self, goal_id: str, text: str, at: str, weekdays: list[int], ends_on: date
+    ) -> None:
+        _person()
+        now = self._clock()
+        today = now.astimezone(IST).date()
+        async with self._sessions.begin() as session:
+            when = {"at": at, "weekdays": weekdays, "ends_on": ends_on}
+            await self._audit.add(session, "goal.change", target=goal_id, after=when)
+            goal = await _mine(session, goal_id)  # first: another's goal is not there at all
+            _check_asked(text, ends_on, today)
+            over = goal.ends_on < today
+            if over and goal.paused_at is None:
+                await self._check_room(session, today)  # it takes a place again
+            values = {"text": text, "at": at, "ends_on": ends_on, **_days(weekdays)}
+            # A new time must not run for one that has passed already.
+            if over or (at, sorted(set(weekdays))) != (goal.at, days_of(goal)):
+                values["active_since"] = now
+            await session.execute(update(GoalRow).where(GoalRow.id == goal_id).values(values))
 
     async def pause(self, goal_id: str, paused: bool) -> None:
         _person()
@@ -192,12 +207,13 @@ class Goals:
             last = min(now, datetime.combine(day, time.max, IST))
             if first > last:
                 continue
+            days = func.coalesce(GoalRow.weekdays, cast(GoalRow.weekday, String))
             query = select(
                 GoalRow.id, GoalRow.organisation_id, GoalRow.at, GoalRow.active_since
             ).where(
                 GoalRow.paused_at.is_(None),
                 GoalRow.ends_on >= day,
-                or_(GoalRow.weekday.is_(None), GoalRow.weekday == day.weekday()),
+                or_(days.is_(None), days.contains(str(day.weekday()))),
                 GoalRow.at.between(f"{first:%H:%M}", f"{last:%H:%M}"),
                 GoalRow.organisation_id.in_(
                     select(OrganisationRow.id).where(OrganisationRow.suspended_at.is_(None))
@@ -239,7 +255,7 @@ class Goals:
             "id": goal.id,
             "text": goal.text,
             "at": goal.at,
-            "weekday": goal.weekday,
+            "weekdays": days_of(goal),
             "ends_on": goal.ends_on,
             "created_at": goal.created_at,
             "state": state,
@@ -254,9 +270,36 @@ def next_run(goal: GoalRow, now: datetime) -> datetime | None:
     for day in (today + timedelta(days=n) for n in range(8)):
         if day > goal.ends_on:
             break
-        if goal.weekday in (None, day.weekday()) and (slot := _slot(day, goal.at)) > now:
+        on = not (days := days_of(goal)) or day.weekday() in days
+        if on and (slot := _slot(day, goal.at)) > now:
             return slot
     return None
+
+
+def days_of(goal: GoalRow) -> list[int]:
+    """The weekdays it runs on, 0 for Monday. Empty: every day."""
+    if goal.weekdays is not None:
+        return [int(day) for day in goal.weekdays]
+    return [] if goal.weekday is None else [goal.weekday]
+
+
+def _days(weekdays: list[int]) -> dict[str, Any]:
+    days = sorted(set(weekdays))
+    if len(days) == 7:
+        days = []
+    return {
+        "weekday": days[0] if len(days) == 1 else None,
+        "weekdays": "".join(map(str, days)) or None,
+    }
+
+
+def _check_asked(text: str, ends_on: date, today: date) -> None:
+    if is_command(text):
+        raise ApiError(422, "invalid_request", "Write the goal in words. Commands don't work.")
+    if not today <= ends_on <= today + timedelta(days=MOST_DAYS):
+        raise ApiError(
+            422, "invalid_request", f"Choose a last day within {MOST_DAYS} days from today."
+        )
 
 
 def new_run(run_id: str, goal_id: str, now: datetime, *, scheduled: bool = False) -> dict[str, Any]:

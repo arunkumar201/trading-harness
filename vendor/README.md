@@ -29,7 +29,8 @@ Each folder keeps the upstream `LICENSE` and `NOTICE`.
 
 - **vibe-trading:** cut to NSE and BSE. Other engines, loaders, market routing, settings, the data
   gateway and the config and tools packages are removed. The list of edited files is in its
-  `SOURCE.md`.
+  `SOURCE.md`. The monthly returns and drawdown tables of its web app are in
+  `apps/web/src/vendor/vibe-trading/tearsheet.ts`, with the changes named at the top of the file.
 
 ## Known problems in the copied code
 
@@ -40,5 +41,15 @@ the others has a GitHub issue.
 - \* `oq_broker.paper` takes no charges, never checks for enough cash, fills stop orders without waiting
   for the trigger, never fills a resting limit order later, lets you sell delivery shares you don't
   hold, and doesn't lower holdings when you sell.
-- `oq_data.bhavcopy` switches to the newer NSE file format in July 2020. Check that date against real files.
+- \* `oq_data.bhavcopy` switches to the newer NSE file format in July 2020, four years early, so its
+  addresses for July 2020 to July 2024 are wrong. `harness_market` downloads the files itself, with the
+  date from NSE circular 62424 (8 July 2024). Don't use `oq sync` for those years.
 - `oq_backtest.costs.TaxConfig` holds capital gains rates from before the July 2024 budget.
+
+## Zelvara chat UI
+
+`apps/web/src/features/chat` (`runtime.ts`, `thread.tsx`, `tool-group.tsx`, `tool-row.tsx`,
+`markdown-view.tsx`, `message-queue.tsx`, and the composer, bubble and action styles) is adapted from `apps/web/src/components/chat-core` and
+`components/assistant-ui` of [zelvara-agentic-platform](https://github.com/arunkumar201/zelvara-agentic-platform),
+commit `6c069573e750d2d006ecae700ade3d6821d1da57`, Apache-2.0. Its license is in
+`apps/web/src/vendor/zelvara/`. It was rewritten for our stream and our tool cards.

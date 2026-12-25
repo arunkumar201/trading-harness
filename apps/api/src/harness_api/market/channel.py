@@ -7,7 +7,7 @@ that the market process is alive when no price changes.
 
 Orders, fills, bars and feed events must not get lost, so they never go this way. They belong on
 the event bus (issue #40). A reader builds the bars that a chart shows from the prices it got, so
-their highs and lows can miss a price that was replaced within 0.05 seconds.
+their highs and lows can miss a price that was replaced within 0.005 seconds.
 """
 
 from __future__ import annotations
@@ -39,7 +39,9 @@ from redis.exceptions import RedisError
 log = structlog.get_logger("harness_api.market.channel")
 
 CHANNEL = "harness:quotes"
-_TOGETHER = 0.05  # prices that arrive within this many seconds share a message
+_TOGETHER = 0.005
+"""Prices that arrive within this many seconds of the last message share the next one. After a quiet
+moment a price goes out at once."""
 _TABLE_EVERY = 2.0
 _SILENT_AFTER = 3 * _TABLE_EVERY  # then the connection or the market process is gone
 _RETRY_SECONDS = 1.0
@@ -195,7 +197,14 @@ class QuoteReader:
         try:
             message = orjson.loads(data)
             run, ahead = str(message["run"]), timedelta(seconds=message["ahead"])
-            quotes = [Quote.from_json(row) for row in message["quotes"]]
+            # The whole table comes every two seconds. Most of it is known, and reading thousands
+            # of prices again would hold up the new ones.
+            latest = self.hub.latest if run == self._run else {}
+            quotes = [
+                Quote.from_json(row)
+                for row in message["quotes"]
+                if (old := latest.get(row["instrument"])) is None or row["seq"] > old.seq
+            ]
             stale = {InstrumentId(name) for name in message["stale"]}
             datetime.now(UTC) + ahead  # ``clock`` must not fail later
         except (KeyError, OverflowError, TypeError, ValueError):

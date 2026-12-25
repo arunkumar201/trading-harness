@@ -65,6 +65,17 @@ export const signedInAs = (role: Role, name = "asha"): Pick<HarnessApi, "getSess
   getSession: async () => ({ required: true, authenticated: true, role, name }),
 });
 
+/** An admin who also runs the server. */
+export const signedInAsOperator = (): Pick<HarnessApi, "getSession"> => ({
+  getSession: async () => ({
+    required: true,
+    authenticated: true,
+    role: "admin",
+    name: "asha",
+    operator: true,
+  }),
+});
+
 /** The same account after a change of trading state. */
 export const makeAccountIn = (state: TradingState, reason: string | null = null): AccountSnapshot =>
   makeAccount({
@@ -75,7 +86,15 @@ export const makeAccountIn = (state: TradingState, reason: string | null = null)
 
 /** A backend where every method fails unless the test supplies it. */
 export function fakeApi(methods: Partial<HarnessApi> = {}): HarnessApi {
-  const base: Partial<HarnessApi> = { kind: "sample", streamQuotes: () => () => {}, ...methods };
+  const base: Partial<HarnessApi> = {
+    kind: "sample",
+    streamQuotes: () => () => {},
+    // Says nothing and never ends, like a run that waits for a worker.
+    streamResearch: () => ({
+      [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }),
+    }),
+    ...methods,
+  };
   return new Proxy(base, {
     get(target, name) {
       if (name in target) return Reflect.get(target, name);

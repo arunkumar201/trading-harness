@@ -4,6 +4,7 @@ import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { PlaceLink } from "@/components/place-link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,19 +52,19 @@ export function ForgotPassword({ organisation }: { organisation: string | null }
   if (asked) {
     return (
       <AuthFrame title="Look in your mail" footer={back}>
-        <div role="status" className="flex gap-2 rounded-md border bg-card p-3">
-          <MailIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <div className="grid gap-2">
+        <Alert variant="info" role="status">
+          <MailIcon aria-hidden />
+          <AlertDescription>
             <p>
               If there is an account with an e-mail address for what you entered, a link to choose a
               new password is on its way. It works once, for an hour.
             </p>
-            <p className="text-muted-foreground">
+            <p className="opacity-85">
               Nothing after a few minutes? Look in your junk mail, or ask an admin of your workspace
               for a link.
             </p>
-          </div>
-        </div>
+          </AlertDescription>
+        </Alert>
       </AuthFrame>
     );
   }

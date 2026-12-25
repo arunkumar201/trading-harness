@@ -1,6 +1,7 @@
 import {
   ActivityIcon,
   CircleHelpIcon,
+  CookieIcon,
   FileTextIcon,
   ListChecksIcon,
   ShieldCheckIcon,
@@ -28,6 +29,7 @@ const NOTICES = [
   { path: "/legal/risk", title: "Risk notice", icon: TriangleAlertIcon },
   { path: "/legal/terms", title: "Terms", icon: FileTextIcon },
   { path: "/legal/privacy", title: "Privacy", icon: ShieldCheckIcon },
+  { path: "/legal/cookies", title: "Cookies", icon: CookieIcon },
 ];
 
 interface Page {

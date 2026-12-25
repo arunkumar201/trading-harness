@@ -15,6 +15,8 @@ const make = (symbol: string, extra: Partial<ScreenerRow> = {}): ScreenerRow => 
   last: 100,
   change_pct: 0,
   volume: 250_000,
+  volume_ratio: 1,
+  delivery_pct: 50,
   rsi_14: 50,
   sma_50: 80,
   high_52w: 200,
@@ -27,7 +29,7 @@ const rows = [
   make("CCC", { change_pct: -2, rsi_14: 25, sector: "Bank" }),
 ];
 const backend = (list = rows): Partial<HarnessApi> => ({
-  getScreener: () => Promise.resolve({ rows: list, meta: SAMPLE_META }),
+  getScreener: () => Promise.resolve({ rows: list, flows: null, meta: SAMPLE_META }),
 });
 
 const initial = usePreferences.getState();
@@ -126,8 +128,8 @@ it("shows live prices without moving the rows", async () => {
 it("takes a new snapshot only when asked", async () => {
   const getScreener = vi
     .fn<HarnessApi["getScreener"]>()
-    .mockResolvedValueOnce({ rows, meta: SAMPLE_META })
-    .mockResolvedValueOnce({ rows: rows.slice(0, 1), meta: SAMPLE_META })
+    .mockResolvedValueOnce({ rows, flows: null, meta: SAMPLE_META })
+    .mockResolvedValueOnce({ rows: rows.slice(0, 1), flows: null, meta: SAMPLE_META })
     .mockRejectedValueOnce(new ApiError("down", "The backend is down."));
   const { user } = renderPanel(<ScreenerPanel />, { getScreener });
   await table();
@@ -186,7 +188,7 @@ it("offers another try when loading fails", async () => {
   const getScreener = vi
     .fn<HarnessApi["getScreener"]>()
     .mockRejectedValueOnce(new ApiError("down", "The backend is down."))
-    .mockResolvedValueOnce({ rows, meta: SAMPLE_META });
+    .mockResolvedValueOnce({ rows, flows: null, meta: SAMPLE_META });
   const { user } = renderPanel(<ScreenerPanel />, { getScreener });
   expect(await screen.findByText("The backend is down.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -195,8 +197,35 @@ it("offers another try when loading fails", async () => {
 
 it("says what is missing from the list", async () => {
   const issue = "Only the first 250 of 2000 symbols are shown.";
-  const getScreener = () => Promise.resolve({ rows, meta: { ...SAMPLE_META, issues: [issue] } });
+  const getScreener = () =>
+    Promise.resolve({ rows, flows: null, meta: { ...SAMPLE_META, issues: [issue] } });
   renderPanel(<ScreenerPanel />, { getScreener });
   await table();
   expect(screen.getByText(issue, { exact: false })).toBeVisible();
+});
+
+it("filters by volume and delivery share, and says what institutions bought", async () => {
+  const list = [make("AAA", { volume_ratio: 2.5, delivery_pct: 70 }), make("BBB")];
+  const flows = { fii_net_cr: -1234.5, dii_net_cr: 987 };
+  const { user } = renderPanel(<ScreenerPanel />, {
+    getScreener: async () => ({ rows: list, flows, meta: SAMPLE_META }),
+  });
+  await table();
+  expect(screen.getByTitle(/Foreign \(FII\)/)).toHaveTextContent(
+    "FII -₹1,234.50 Cr, DII +₹987.00 Cr",
+  );
+  await user.click(screen.getByRole("button", { name: "Volume over 1.5x usual" }));
+  await user.click(screen.getByRole("button", { name: "Delivery over 60%" }));
+  expect(order()).toEqual(["AAA"]);
+  const row = screen.getByRole("button", { name: "AAA" }).closest("tr");
+  expect(row).toHaveTextContent("2.50x");
+  expect(row).toHaveTextContent("70.00%");
+});
+
+it("says no data, and offers no filter, where none is loaded", async () => {
+  renderPanel(<ScreenerPanel />, backend([make("AAA", { delivery_pct: null })]));
+  await table();
+  expect(screen.getByText("FII and DII: no data")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Delivery over 60%" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "AAA" }).closest("tr")).toHaveTextContent("No data");
 });

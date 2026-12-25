@@ -26,10 +26,20 @@ log = logging.getLogger("harness_research")
 
 NEWS_TOOL = "get_world_events"
 FILINGS_TOOL = "get_company_announcements"
-# Everything a run may call. All of them only read public market data.
+# Everything a run may call. None of them drafts an order or touches the paper account.
 READ_TOOLS = frozenset(
-    {"list_instruments", "get_price_history", "get_market_overview", NEWS_TOOL, FILINGS_TOOL}
+    {
+        "list_instruments",
+        "get_price_history",
+        "get_market_overview",
+        "run_backtest",
+        "get_stock_forecast",
+        NEWS_TOOL,
+        FILINGS_TOOL,
+    }
 )
+UNPROVEN = "forecast-unproven-"
+"""How the id of a source starts that holds a forecast nobody should rely on yet."""
 
 
 class Work(BaseModel):

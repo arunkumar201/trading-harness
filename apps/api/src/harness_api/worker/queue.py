@@ -7,7 +7,7 @@ lease lapses and another worker takes the job. Works on PostgreSQL and SQLite.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Callable, Collection, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -61,6 +61,8 @@ class Job:
 
 
 Beat = Literal["ok", "cancel", "lost"]
+Record = Callable[[AsyncSession], Awaitable[None]]
+"""Writes who did it, in the transaction of the change. Not called when nothing changed."""
 
 
 def utc_now() -> datetime:
@@ -164,7 +166,7 @@ class JobQueue:
             row = await session.get(JobRow, key)
             return None if row is None else _job(row)
 
-    async def restart(self, key: str) -> bool:
+    async def restart(self, key: str, record: Record | None = None) -> bool:
         """Queue a failed or cancelled job again, as if it were new. False when it is neither."""
         now = self._clock()
         ended = (JobStatus.FAILED, JobStatus.CANCELLED)
@@ -185,6 +187,8 @@ class JobQueue:
                 .returning(JobRow.id)
                 .execution_options(synchronize_session=False)
             )
+            if queued is not None and record is not None:
+                await record(session)
             return queued is not None
 
     async def unfinished(self, kind: str, ended_since: datetime) -> list[Job]:
@@ -197,6 +201,13 @@ class JobQueue:
             .where(JobRow.kind == kind, or_(active, and_(ended, JobRow.updated_at >= ended_since)))
             .order_by(JobRow.created_at.desc(), JobRow.id)
         )
+        async with self._session(write=False) as session:
+            return [_job(row) for row in await session.scalars(query)]
+
+    async def newest(self, kinds: Collection[str], limit: int) -> list[Job]:
+        """The jobs of these kinds that were asked for last, in any state."""
+        query = select(JobRow).where(JobRow.kind.in_(kinds))
+        query = query.order_by(JobRow.created_at.desc(), JobRow.id).limit(limit)
         async with self._session(write=False) as session:
             return [_job(row) for row in await session.scalars(query)]
 
@@ -303,12 +314,12 @@ class JobQueue:
         )
         return written is not None
 
-    async def cancel(self, key: str) -> Job | None:
+    async def cancel(self, key: str, record: Record | None = None) -> Job | None:
         """A waiting job ends at once. A running one is told at its next beat."""
         waiting = JobRow.status == JobStatus.QUEUED
         async with self._session() as session:
             # One statement, so no worker can take the job between a look and the write.
-            await session.execute(
+            told = await session.scalar(
                 update(JobRow)
                 .where(JobRow.id == key, JobRow.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
                 .values(
@@ -316,8 +327,11 @@ class JobQueue:
                     cancel_requested=True,
                     updated_at=self._clock(),
                 )
+                .returning(JobRow.id)
                 .execution_options(synchronize_session=False)
             )
+            if told is not None and record is not None:
+                await record(session)
         return await self.get(key)
 
     async def _write(self, job: Job, **values: Any) -> bool | None:

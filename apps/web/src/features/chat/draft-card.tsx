@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useApi } from "@/api/context";
 import { useAccount } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
-import type { AccountSnapshot, OrderDraft, OrderType } from "@/api/types";
+import type { AccountSnapshot, FillsIn, OrderDraft, OrderType } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { formatInr, formatInrWhole, formatPercent, formatQuantity, formatTime } from "@/lib/format";
@@ -117,6 +117,12 @@ export function DraftCard({ draft, synthetic }: { draft: OrderDraft; synthetic: 
   );
 }
 
+const FILLS: Record<FillsIn, string> = {
+  CLOSE: "At the next session's close or later",
+  DAY: "At the next sample price",
+  PRACTICE: "In a practice session, at the next sample price",
+};
+
 function Details({
   draft,
   synthetic,
@@ -152,7 +158,7 @@ function Details({
   // Once it is decided, the account moves on and these would be about another moment.
   if (open) lines.push(...effect(draft, account));
   // The backend never fills at the moment an order is placed. The sample market does.
-  if (atClose) lines.push(["Fills", "At the next session's close or later"]);
+  if (atClose) lines.push(["Fills", FILLS[account?.fills_in ?? "CLOSE"]]);
   // Not in the status line below, which a screen reader would read out each second.
   if (open) lines.push(["Time left", <TimeLeft key="time" until={draft.expires_at} />]);
   return (
