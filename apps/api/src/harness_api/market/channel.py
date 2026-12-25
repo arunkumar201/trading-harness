@@ -3,7 +3,8 @@
 Only the newest price of a stock matters, so nothing queues here. While Redis is slow or away the
 sender holds one price per stock, and a message that nobody read is not sent again: every message
 that says ``all`` has the whole table, and one goes out every two seconds. It also tells a reader
-that the market process is alive when no price changes.
+that the market process is alive when no price changes. Sample and real prices have a channel each,
+so that a reader of one never hears the other.
 
 Orders, fills, bars and feed events must not get lost, so they never go this way. They belong on
 the event bus (issue #40). A reader builds the bars that a chart shows from the prices it got, so
@@ -38,7 +39,8 @@ from redis.exceptions import RedisError
 
 log = structlog.get_logger("harness_api.market.channel")
 
-CHANNEL = "harness:quotes"
+CHANNEL = "harness:quotes"  # sample prices
+REAL_CHANNEL = "harness:quotes:real"
 _TOGETHER = 0.005
 """Prices that arrive within this many seconds of the last message share the next one. After a quiet
 moment a price goes out at once."""
@@ -60,7 +62,8 @@ def connect(url: str) -> Redis:
 
 
 class QuoteSender:
-    """Sends what a hub publishes. ``clock`` and ``is_stale`` are those of the feed behind it."""
+    """Sends what a hub publishes. ``clock``, ``is_stale`` and ``synthetic`` are those of the feed
+    behind it."""
 
     def __init__(
         self,
@@ -68,8 +71,10 @@ class QuoteSender:
         redis: Redis,
         clock: Callable[[], datetime],
         is_stale: Callable[[InstrumentId], bool] = lambda _: False,
+        synthetic: bool = True,
     ) -> None:
         self.connected = False
+        self._channel = CHANNEL if synthetic else REAL_CHANNEL
         self._hub = hub
         self._redis = redis
         self._clock = clock
@@ -96,7 +101,7 @@ class QuoteSender:
                 continue
             try:
                 message = self._table() if table else self._message(new)
-                await self._redis.publish(CHANNEL, message)
+                await self._redis.publish(self._channel, message)
             except _LOST as error:
                 if self.connected or next_table == 0:
                     log.warning("quotes_not_sent", error=type(error).__name__)
@@ -130,8 +135,12 @@ class QuoteReader:
     The reader closes ``redis`` when it ends.
     """
 
-    def __init__(self, redis: Redis, clock: Callable[[], datetime] | None = None) -> None:
-        """``clock`` is used until the first message says what time it is for the feed."""
+    def __init__(
+        self, redis: Redis, clock: Callable[[], datetime] | None = None, *, synthetic: bool = True
+    ) -> None:
+        """``clock`` is used until the first message says what time it is for the feed.
+        ``synthetic`` says whether to hear the sample prices or the real ones."""
+        self._channel = CHANNEL if synthetic else REAL_CHANNEL
         self.hub = LiveHub()
         self.builder = BarBuilder()
         """Today's one-minute bars, from the prices heard since this reader started."""
@@ -173,7 +182,7 @@ class QuoteReader:
         while True:
             try:
                 async with self._redis.pubsub() as channel:
-                    await channel.subscribe(CHANNEL)
+                    await channel.subscribe(self._channel)
                     async with asyncio.timeout(_SILENT_AFTER) as silence:
                         async for message in channel.listen():
                             if message["type"] != "message":
@@ -225,7 +234,8 @@ class QuoteReader:
             if known is None or quote.seq > known.seq:
                 self.hub.publish_quote(quote)
                 self._stale.discard(quote.instrument)
-                self._add_to_bars(quote)
+                if quote.quality is not Quality.STALE:  # an old price said again is no trade
+                    self._add_to_bars(quote)
         self._stale |= stale
 
     def _add_to_bars(self, quote: Quote) -> None:

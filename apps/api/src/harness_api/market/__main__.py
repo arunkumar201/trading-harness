@@ -37,7 +37,11 @@ class Feeds(Parts):
         self._feeds: dict[str, MarketFeed] = {}
 
     def first(self) -> MarketFeed | None:
-        return next(iter(self._feeds.values()), None)
+        """The one to stream. Real prices never go beside a sample history, nor the reverse."""
+        return next((feed for feed in self._feeds.values() if self._fits(feed)), None)
+
+    def _fits(self, feed: MarketFeed) -> bool:
+        return feed.source.synthetic == (self._settings.market_provider == "synthetic")
 
     async def start(self, spec: AnySpec, settings: IntegrationSettings) -> None:
         if spec.feed is not None:
@@ -50,6 +54,9 @@ class Feeds(Parts):
         feed = self._feeds.get(spec.id)
         if feed is None:
             return Health.OK, "Running."
+        if not self._fits(feed):
+            needed = "synthetic" if feed.source.synthetic else "bhavcopy"
+            return Health.DEGRADED, f"Its prices are not used: they need MARKET_PROVIDER={needed}."
         if feed is not self.first():
             return Health.DEGRADED, "Another integration's prices are in use."
         return (Health.OK, "Prices come in.") if feed.connected else (Health.DOWN, "No prices.")
@@ -137,7 +144,7 @@ async def stream_prices(
     Closed bars and feed events are on ``feed.hub`` too. To put them on the event bus (issue #40),
     start one more task here that reads its own ``feed.hub.subscribe()``.
     """
-    sender = QuoteSender(feed.hub, redis, feed.clock, feed.is_stale)
+    sender = QuoteSender(feed.hub, redis, feed.clock, feed.is_stale, feed.source.synthetic)
     started = feed.clock()
     FEED_AGE.set_function(lambda: (feed.clock() - (feed.last_received or started)).total_seconds())
 

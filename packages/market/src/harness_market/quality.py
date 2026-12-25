@@ -30,6 +30,7 @@ class Rejected(StrEnum):
     OUTSIDE_SESSION = "outside_session"
     NO_CALENDAR = "no_calendar"
     OLD_DAY = "old_day"
+    MIXED = "mixed_sample_and_real"  # ``MarketFeed`` refuses it: the gate doesn't know the source
 
 
 @dataclass(frozen=True, slots=True)
