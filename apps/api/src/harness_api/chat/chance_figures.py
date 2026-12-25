@@ -108,7 +108,11 @@ _SAID_OF = re.compile(
 # "For the other one it is 82%", right after a sentence that gave a chance.
 _POINTS_AT = re.compile(rf"(?:\b(?:is|at|has|gets)|[,:]){_FEW}{_SIGN}", re.IGNORECASE)
 _OF_A_MOVE = re.compile(rf"\b(?:{_MOVES}|returns?)\b", re.IGNORECASE)
-_ASIDE = re.compile(r",\s*(?:i think|i guess|i believe|i'd say|in my view),", re.IGNORECASE)
+# ", I think," and ", before costs," part no chance from its figure.
+_ASIDE = re.compile(
+    r",\s*(?:i think|i guess|i believe|i'd say|in my view|(?:before|after|net of)\b[^,.]{0,30}),",
+    re.IGNORECASE,
+)
 _NO_BREAK = r"(?:(?!\b(?:but|and|while)\b)[^,;!?\n\u2014])"
 _CHANCE_BEFORE = re.compile(
     rf"\b(?:{_NOUN})\b{_NO_BREAK}{{0,80}}$|\b(?:{_SURE})\b{_NO_BREAK}{{0,15}}$", re.IGNORECASE

@@ -112,6 +112,7 @@ INVENTED = [
     "Chances of a gain:\n\n- ZELQORA: an 82% chance\n- QUIBTA: 82%\n",
     "Stock | Chance\n---|---\nZELQORA | 82%\nQUIBTA | 82%\n",
     "The chance of a gain after costs is 82%.",
+    "The chance of a gain, before costs, is 82%.",
     "The chance of hitting your stop-loss is 82%.",
     "The probability of hitting the upper limit is 82%.",
     "The chance of a dividend is 82%.",
