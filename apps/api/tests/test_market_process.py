@@ -444,11 +444,19 @@ async def test_real_prices_go_from_a_live_source_to_the_api(
             assert not batch["meta"]["synthetic"]
             return [q["quality"] for q in batch["quotes"]] == [quality]
 
+        async def status_says() -> str:
+            data = (await client.get("/api/v1/status")).json()["data"]
+            (live,) = [item["state"] for item in data if item["key"] == "live"]
+            return str(live)
+
         await until(lambda: shows("ok"), 30)
+        assert await status_says() == "ok"
         source.up = False
         await until(lambda: shows("stale"))
+        assert await status_says() == "late"
         source.up = True
         await until(lambda: shows("ok"), 20)
+        assert await status_says() == "ok"
         assert source.subscribed == 2
 
 

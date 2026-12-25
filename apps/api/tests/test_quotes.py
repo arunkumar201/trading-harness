@@ -478,3 +478,49 @@ async def test_a_bar_built_from_market_process_prices_is_corrected_on_the_stream
         corrected = body(await anext(stream), "bar.corrected")
     assert (corrected["symbol"], corrected["bar"]["close"]) == (SYMBOL, 105)
     await stream.aclose()
+
+
+async def test_bars_say_what_an_outage_of_the_source_may_have_cost() -> None:
+    now = [datetime(2026, 12, 21, 10, 0, 30, tzinfo=IST)]
+    redis = redis_at("redis://127.0.0.1:1/0")  # never called
+    sender = QuoteSender(LiveHub(), redis, lambda: now[0])
+    reader = QuoteReader(redis)
+    reader.clock = lambda: now[0]  # type: ignore[method-assign]
+    live = LivePrices(reader, PROVIDER)
+
+    def hear(clock: str, seq: int, quality: Quality = Quality.SIMULATED, told: str = "") -> None:
+        now[0] = at(told or clock)
+        price = heard(100 + seq, seq, 500 + seq, at(clock))
+        reader.receive(message(sender, replace(price, quality=quality)))
+
+    def missed() -> dict[str, bool]:
+        return {f"{b.start:%H:%M}": Flag.GAP in b.flags for b in reader.builder.current(FIRST)}
+
+    hear("10:00:30", 1)  # the reader joined inside this minute
+    hear("10:01:10", 2)
+    assert missed() == {"10:00": True, "10:01": False}
+    hear("10:01:10", 3, Quality.STALE, told="10:01:20")  # the source dropped
+    assert missed() == {"10:00": True, "10:01": True}
+    hear("10:04:05", 4)
+    hear("10:05:02", 5)
+    assert missed() == {"10:00": True, "10:01": True, "10:04": True, "10:05": False}
+    assert any("miss trades" in issue for issue in live.bars(SYMBOL, "1m")["meta"].issues)
+
+
+@pytest.mark.parametrize(
+    ("priced", "looked", "old"),
+    [
+        ("10:00:00", "10:00:05", False),
+        ("10:00:00", "10:05:00", True),  # the market is open and nothing comes
+        ("15:29:59", "17:00:00", False),  # the market is shut: this is the close
+    ],
+)
+def test_the_newest_price_is_old_only_while_it_could_have_moved(
+    priced: str, looked: str, old: bool
+) -> None:
+    source, now = NoSource(), [at(priced)]
+    source.synthetic = False
+    feed = MarketFeed(source, [FIRST], clock=lambda: now[0])
+    feed.on_tick(replace(tick(priced, 100), synthetic=False))
+    now[0] = at(looked)
+    assert LivePrices(feed, PROVIDER).newest() == (at(priced), False, old)

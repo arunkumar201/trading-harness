@@ -152,6 +152,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "data":[{"key":"daily|live|forecasts|news","title","state":"ok|late|sample|none","as_of":"date"|null,"at":"ISO"|null,"detail"}]}
 //   "off" is what nobody switched on, and is no fault. "down" overall means that nothing can be saved. "limited" background work
 //   means that a job has waited longer than 10 minutes. With the database down, "data" has no forecasts and news.
+//   "live" is "late" while the newest real price is stale: the feed is not sending.
 // GuideView {"hidden":bool,"workspace":[{"key","done"}],"you":[{"key","done"}]}. "workspace" is empty unless the caller is an admin,
 //   and "you" has only what the caller's role may do. "done" comes from what is stored, never from a tick.
 
@@ -165,8 +166,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // live prices has its key in `.env` and `REDIS_URL` is set: `market` streams it, `meta.synthetic` is false and a good
 // price is `ok`. No such source exists yet. One whose prices don't fit `MARKET_PROVIDER` is not streamed, and its
 // integration is `degraded`, so sample and real prices are never mixed.
-// Whether there is a live feed follows the key, not the integration's switch: with the key set and the switch off, the three
-// answers are 200 with no prices, and price alerts wait for them.
+// Whether there is a live feed is decided by the key when the API starts, not by the integration's switch. Started with the
+// switch off, the three answers are 200 with no prices. Switched off later, they keep the last prices, marked `stale`.
+// Either way, price alerts wait for new ones.
 // When `market` loses its connection to a source, every price of a market that isn't shut is `stale` at once, and stays
 // so until a newer price of that stock comes in. The source is asked again by itself, after 1 second and then up to 30.
 // The stream. Each event's data has `seq`: 1 for the first of a connection, then one more each time, over both kinds of

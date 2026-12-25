@@ -146,6 +146,7 @@ class QuoteReader:
         """Today's one-minute bars, from the prices heard since this reader started."""
         self._calendar = MarketCalendar()
         self._stale: set[InstrumentId] = set()
+        self._dropped: datetime | None = None  # since when the market process has had no source
         self._redis = redis
         self._first_clock = clock or (lambda: datetime.now(UTC))
         self._ahead: timedelta | None = None
@@ -225,6 +226,7 @@ class QuoteReader:
             self._run = run
             self.hub.latest.clear()
             self._stale.clear()
+            self._dropped = None
             self.builder = BarBuilder()
             self.builder.watch_from(now)
             self.builder.lose(now)  # its first minute began before
@@ -234,9 +236,21 @@ class QuoteReader:
             if known is None or quote.seq > known.seq:
                 self.hub.publish_quote(quote)
                 self._stale.discard(quote.instrument)
-                if quote.quality is not Quality.STALE:  # an old price said again is no trade
-                    self._add_to_bars(quote)
+                self._to_bars(quote, now)
         self._stale |= stale
+
+    def _to_bars(self, quote: Quote, now: datetime) -> None:
+        """A stale quote says that the source dropped: no trade, and trades may be missed until
+        the next good one."""
+        if quote.quality is Quality.STALE:
+            if self._dropped is None:
+                self._dropped = now
+                self.builder.mark_gap(now, now)  # the open bar says so during the outage too
+            return
+        if self._dropped is not None:
+            self.builder.mark_gap(self._dropped, max(self._dropped, quote.exchange_ts))
+            self._dropped = None
+        self._add_to_bars(quote)
 
     def _add_to_bars(self, quote: Quote) -> None:
         try:

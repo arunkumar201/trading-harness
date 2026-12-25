@@ -132,12 +132,14 @@ class LivePrices:
                 continue
         return self._known & found
 
-    def newest(self) -> tuple[datetime | None, bool]:
-        """When the last price of any stock was made, and whether it is a made-up one."""
+    def newest(self) -> tuple[datetime | None, bool, bool]:
+        """When the last price of any stock was made, whether it is a made-up one, and whether it
+        is stale now."""
         latest = max(self._prices.hub.latest.values(), key=lambda q: q.exchange_ts, default=None)
         if latest is None:
-            return None, False
-        return latest.exchange_ts.astimezone(UTC), Flag.SYNTHETIC in latest.flags
+            return None, False, False
+        old = self._prices.quality(latest.instrument) is Quality.STALE
+        return latest.exchange_ts.astimezone(UTC), Flag.SYNTHETIC in latest.flags, old
 
     def batch(self, names: Iterable[InstrumentId]) -> dict[str, Any]:
         """Leaves out a stock with no price yet, or whose previous close isn't known."""
