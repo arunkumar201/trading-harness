@@ -24,6 +24,8 @@ def to_live_quote(quote: Quote, sequence: int) -> LiveQuote:
     quality = Quality.SIMULATED if Flag.SYNTHETIC in quote.flags else Quality.OK
     if quote.quality is FeedQuality.STALE:  # the feed lost its connection: not a price of now
         quality = Quality.STALE
+    elif quote.quality is FeedQuality.SUSPECT:  # the engine leaves it out
+        quality = Quality.SUSPECT
     return LiveQuote(
         instrument=str(quote.instrument),
         last=float(quote.price),

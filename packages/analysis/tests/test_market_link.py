@@ -54,6 +54,16 @@ async def test_a_price_said_again_as_stale_stays_stale(provider: SyntheticProvid
     await listening.aclose()
 
 
+async def test_a_doubtful_price_stays_doubtful(provider: SyntheticProvider) -> None:
+    feed = MarketFeed(SampleSource(provider), [SYMBOL], clock=lambda: at("10:00:00"))
+    listening = MarketQuotes(feed).quotes()
+    feed.on_tick(tick("09:59:59", "100.00", 1))
+    await anext(listening)
+    feed.hub.publish_quote(replace(feed.hub.latest[SYMBOL], quality=Quality.SUSPECT, seq=2))
+    assert (await anext(listening)).quality == "suspect"
+    await listening.aclose()
+
+
 async def test_today_is_built_from_the_feed_not_from_history() -> None:
     provider = SyntheticProvider(end=date(2026, 12, 21))
     morning = AnalysisService(provider, LiveAnalysisEngine(), clock=lambda: at("10:00:00"))
