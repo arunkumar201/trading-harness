@@ -204,7 +204,7 @@ def _live(app: Services, now: datetime) -> DataFreshness:
             state="none",
             detail="Not connected. Screens show the last daily price instead.",
         )
-    newest, simulated = app.live.newest()
+    newest, simulated, stale = app.live.newest()
     if newest is None:
         return DataFreshness(
             key="live", title=title, state="none", detail="No price has come in yet."
@@ -216,6 +216,14 @@ def _live(app: Services, now: datetime) -> DataFreshness:
             state="sample",
             at=newest,
             detail="Made-up prices that move, also when the market is closed.",
+        )
+    if stale:
+        return DataFreshness(
+            key="live",
+            title=title,
+            state="late",
+            at=newest,
+            detail="The feed is not sending. The last prices it gave are marked as old.",
         )
     old = now - newest > _LIVE_IS_OLD
     return DataFreshness(

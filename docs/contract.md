@@ -157,6 +157,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   means that a job has waited longer than 10 minutes. The part `account_check` is the daily check of the paper account
 //   against its trades and prices: "down" when the newest check found a difference, "off" when no worker has made a check
 //   yet. With the database down, "data" has no forecasts and news.
+//   "live" is "late" while the newest real price is stale: the feed is not sending.
 // GuideView {"hidden":bool,"workspace":[{"key","done"}],"you":[{"key","done"}]}. "workspace" is empty unless the caller is an admin,
 //   and "you" has only what the caller's role may do. "done" comes from what is stored, never from a tick.
 
@@ -166,6 +167,15 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // Live prices. With no live feed all three answers are 404 `not_found`: use daily prices. `symbols` takes `INFY`,
 // `NSE:INFY` or `BSE:INFY`. A stock that is unknown, has no live price yet or has no known previous close is left out,
 // so `quotes` can be empty. `open`, `high`, `low` and `volume` count from when the feed started.
+// Sample prices have a live feed by themselves. With `MARKET_PROVIDER=bhavcopy` there is one only when a source of real
+// live prices has its key in `.env` and `REDIS_URL` is set: `market` streams it, `meta.synthetic` is false and a good
+// price is `ok`. No such source exists yet. One whose prices don't fit `MARKET_PROVIDER` is not streamed, and its
+// integration is `degraded`, so sample and real prices are never mixed.
+// Whether there is a live feed is decided by the key when the API starts, not by the integration's switch. Started with the
+// switch off, the three answers are 200 with no prices. Switched off later, they keep the last prices, marked `stale`.
+// Either way, price alerts wait for new ones.
+// When `market` loses its connection to a source, every price of a market that isn't shut is `stale` at once, and stays
+// so until a newer price of that stock comes in. The source is asked again by itself, after 1 second and then up to 30.
 // The stream. Each event's data has `seq`: 1 for the first of a connection, then one more each time, over both kinds of
 // event. A jump means that one was lost: close and connect again, which starts with every price.
 //   event: quotes         data: {"seq":1, ...QuoteBatch}   the first has every price asked for, later ones what changed
@@ -544,7 +554,7 @@ with the routes below. Alerts are tools, run with
   the next one opens, because with daily prices it is known only after the close.
 - On sample prices without the live feed, alerts that need a price are refused (400), and the `monitoring` service says `not_configured`, so
   the web app keeps price alerts in the browser.
-- With real daily prices and no live ones, the worker checks alerts once each evening, after the day's prices load, and never on the prices
+- With real daily prices and no live ones (no live source has its key in `.env`), the worker checks alerts once each evening, after the day's prices load, and never on the prices
   of an earlier session. It takes `price_level`, `percent_move` without `window_seconds`, and `volume_jump` with `"interval":"1d"`, which is
   the day's volume beside the average of the last `lookback_bars` sessions. Others that need a price are refused (400), and so is `1d` for volume on live prices.
   A rule fires at most once for each session. The title and body name the day of the close, and the body has what the company told NSE that
@@ -1212,8 +1222,8 @@ The API runs queued research itself. Where `python -m harness_api.worker` runs, 
 `python -m harness_api.market` (port 8002), `.core` (8001) and `.worker` (8003). SIGTERM ends each one, and the API,
 within 30 seconds with exit code 0. `market` and `core` never import an AI client.
 
-`market` sends live prices on the Redis channel `harness:quotes`. Read them with `QuoteReader` from
-`harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
+`market` sends live prices on the Redis channel `harness:quotes`, and real ones on `harness:quotes:real`. Read them with
+`QuoteReader` (`synthetic=False` for the real ones) from `harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
 `market` or Redis is gone. `reader.quality()` also knows which prices are old, and `reader.builder` holds the one-minute
 bars made from the prices heard, and `reader.hub` passes on their corrections. Nothing queues, so a price can be skipped.
 Orders, fills and bars never go this way.

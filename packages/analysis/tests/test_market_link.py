@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -10,7 +11,7 @@ from analysis_support import at
 from harness.calendar import IST
 from harness.market import SyntheticProvider
 from harness_analysis import AnalysisService, LiveAnalysisEngine, MarketQuotes, usual_volume
-from harness_market import InstrumentId, MarketFeed, Tick, TimeBar
+from harness_market import InstrumentId, MarketFeed, Quality, Tick, TimeBar
 from harness_market.providers import SampleSource
 
 SYMBOL = InstrumentId.of("ZELQORA")
@@ -40,6 +41,27 @@ async def test_feed_ticks_reach_listeners(provider: SyntheticProvider) -> None:
     await asyncio.gather(running, return_exceptions=True)
     await updates.aclose()
     assert not service.feed_running and feed.hub.subscribers == 0
+
+
+async def test_a_price_said_again_as_stale_stays_stale(provider: SyntheticProvider) -> None:
+    feed = MarketFeed(SampleSource(provider), [SYMBOL], clock=lambda: at("10:00:00"))
+    listening = MarketQuotes(feed).quotes()
+    feed.on_tick(tick("09:59:59", "100.00", 1))
+    good = await anext(listening)
+    feed.hub.publish_quote(replace(feed.hub.latest[SYMBOL], quality=Quality.STALE, seq=2))
+    old = await anext(listening)
+    assert (good.quality, old.quality) == ("simulated", "stale")
+    await listening.aclose()
+
+
+async def test_a_doubtful_price_stays_doubtful(provider: SyntheticProvider) -> None:
+    feed = MarketFeed(SampleSource(provider), [SYMBOL], clock=lambda: at("10:00:00"))
+    listening = MarketQuotes(feed).quotes()
+    feed.on_tick(tick("09:59:59", "100.00", 1))
+    await anext(listening)
+    feed.hub.publish_quote(replace(feed.hub.latest[SYMBOL], quality=Quality.SUSPECT, seq=2))
+    assert (await anext(listening)).quality == "suspect"
+    await listening.aclose()
 
 
 async def test_today_is_built_from_the_feed_not_from_history() -> None:

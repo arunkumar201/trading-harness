@@ -51,6 +51,9 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 ## Rules
 
 - A tick outside a known session is rejected. A year with no holiday list is rejected too.
+- A made-up tick from a real source is rejected, and the reverse.
+- When a live source's stream ends or fails, every price of a market that isn't shut is `stale` at once,
+  until a newer price of that stock comes.
 - From 3 August 2026, stocks in the closing auction stop continuous trading at 15:15 and get their
   closing price from the auction. Pass their ids as `TickGate(closing_auction=...)`. The list
   comes from the exchange's security file, which this package does not download yet.
@@ -135,8 +138,13 @@ read yet, so try `--dry-run` of the sync first. Check the terms of use of the so
 With `MARKET_PROVIDER=bhavcopy` the API, the worker and `core` read `StoredHistory` over the store that
 the worker fills, with the splits and bonuses of `actions/NSE.csv` beside it (`harness_api/prices.py`).
 That file can be corrected by hand. Prices that `oq sync` saved come over once with
-`python -m harness_market --import-openquant ~/.openquant --out data/market`. The live feed below is only
-wired for sample prices.
+`python -m harness_market --import-openquant ~/.openquant --out data/market`.
+
+Real live prices are wired too, though no provider exists yet. A `TickSource` with `synthetic = False` comes
+in as the `feed` of an integration (`apps/api/src/harness_api/integrations/catalogue/`) that names its key in
+`env`. With that key, `MARKET_PROVIDER=bhavcopy` and `REDIS_URL`, the market process streams it and the API
+reads it. The source must raise when its connection dies, also when it dies without a word (a ping with a
+time limit): only then are the prices marked old at once and the connection made again.
 
 ```python
 # sample data: clock = practice_clock(), passed to both SampleSource and MarketFeed
