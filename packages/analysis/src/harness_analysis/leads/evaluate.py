@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 from bisect import bisect_left
 from collections.abc import Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from itertools import groupby
@@ -22,13 +22,12 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
-from harness.charges import SCHEDULES, charges_for, earliest_day
+from harness.charges import SCHEDULES, charges_on, earliest_day, rates_on
 from harness.domain import (
     ChargeableTrade,
     ChargeBreakdown,
     DataMeta,
     InstrumentId,
-    Money,
     Price,
     Quantity,
     Side,
@@ -66,18 +65,12 @@ class NotBought(ValueError):
 
 
 class DeliveryCharges:
-    """What a delivery trade on NSE costs on its day, at a broker that takes no brokerage.
-
-    A day before the table of rates starts pays its first row.
-    """
+    """What a delivery trade on NSE costs on its day, at a broker that takes no brokerage."""
 
     def charges(self, trade: ChargeableTrade, /) -> ChargeBreakdown:
         if trade.instrument_id.exchange != "NSE":
             raise ValueError(f"There are no charge rates here for {trade.instrument_id}.")
-        day = max(trade.day, earliest_day("NSE"))
-        value = Decimal(trade.price) * int(trade.quantity)
-        parts = charges_for(day, trade.side, value)
-        return ChargeBreakdown(**{name: Money(part) for name, part in asdict(parts).items()})
+        return charges_on(trade)
 
 
 _DELIVERY = DeliveryCharges()
@@ -254,12 +247,16 @@ def evaluate(
 ) -> Report:
     """Ask ``rule`` for the leads of each session from ``start`` to ``end``, and follow them.
 
-    It is given the announcements up to that session, newest first.
+    It is given the announcements up to that session, newest first. With ``DeliveryCharges`` the
+    first session is not before the table of rates starts.
 
     Raises ``LookAhead`` if the rule reads a price after the session it is asked about. A rule that
     keeps prices of its own, from outside ``panel``, is not caught.
     """
     days = _days(panel)
+    if len(days) and isinstance(charges, DeliveryCharges):
+        rates_on(min(end or date.max, days[-1].date()))  # none on the last day: none on any
+        start = max(start or date.min, earliest_day("NSE"))
     rows = [
         i
         for i, day in enumerate(days.date)
@@ -399,7 +396,7 @@ def cautions(report: Report) -> list[str]:
         "the real error is larger than the plain one.",
         f"Each lead is ₹{ORDER_VALUE:,} from the exact open to the exact close. The gap between "
         "buying and selling prices is not counted.",
-        "Days before April 2023 pay the charges of April 2023.",
+        f"There are no charge rates before {earliest_day('NSE')}, so no earlier day is tested.",
         *report.meta.issues,
     ]
 

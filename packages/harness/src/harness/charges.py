@@ -1,4 +1,8 @@
-"""What a delivery (CNC) trade on NSE or BSE costs, by the date it happened.
+"""What a trade costs, by its market and the date it happened: :func:`charges_on`.
+
+The table here is for delivery (CNC) trades on NSE and BSE. The US one is in
+:mod:`harness.us_charges`.
+A market or a day without a table raises :class:`NoRates`, so a trade is never free by mistake.
 
 Rates change, so each row says from which day it applies. A backtest of 2023 pays 2023's rates.
 
@@ -13,10 +17,15 @@ How a contract note rounds is not checked: each item here is rounded to the pais
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, fields
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
+from typing import Literal, cast
+
+from harness.domain import US_EXCHANGES, ChargeableTrade, ChargeBreakdown, Money
+from harness.domain.charges import Source
+from harness.tools import ToolError
+from harness.us_charges import FIRST_DAY, LAST_DAY, us_charges
 
 Side = Literal["BUY", "SELL"]
 Exchange = Literal["NSE", "BSE"]
@@ -26,13 +35,6 @@ ZERO = Decimal("0.00")
 # A Decimal built from a float, such as Decimal(0.1), has far more digits than any price or rate. So
 # has what it is multiplied into, where a large value leaves few of them behind the point.
 MAX_DIGITS = 20
-
-
-@dataclass(frozen=True, slots=True)
-class Source:
-    url: str
-    confirmed: bool = True
-    checked_on: date = date(2026, 12, 22)
 
 
 _NSE_LEVIES = Source(
@@ -146,11 +148,13 @@ BROKERAGE: dict[str, Decimal] = {
 }
 
 
-class NoRates(LookupError):
-    """There is no charge row for that day."""
+class NoRates(ToolError):
+    """There are no charge rates for that market or day."""
 
 
 def rates_on(day: date, exchange: Exchange = "NSE") -> Rates:
+    if exchange not in SCHEDULES:
+        raise NoRates(f"There are no charge rates for {exchange}.")
     for rates in reversed(SCHEDULES[exchange]):
         if rates.valid_from <= day:
             return rates
@@ -162,6 +166,33 @@ def rates_on(day: date, exchange: Exchange = "NSE") -> Rates:
 
 def earliest_day(exchange: Exchange = "NSE") -> date:
     return SCHEDULES[exchange][0].valid_from
+
+
+def starts_late(first: date) -> str:
+    """What a test on past prices says when it had to leave out the days before the table."""
+    return f"There are no charge rates before {earliest_day()}, so trading starts on {first}."
+
+
+def charges_on(trade: ChargeableTrade, *, us_broker_fee: Money = Money("0")) -> ChargeBreakdown:
+    """The charges of ``trade`` by the table of its own market and day.
+
+    ``us_broker_fee`` is what the broker takes for each trade in the US, in dollars. An Indian trade
+    pays no brokerage here: :func:`broker_charges` has that.
+    """
+    market = trade.instrument_id.exchange
+    if market in US_EXCHANGES:
+        if us_broker_fee < 0:
+            raise ValueError("us_broker_fee can't be negative")
+        items = us_charges(trade.day, trade.side, trade.quantity, trade.price, us_broker_fee)
+        if items is None:
+            raise NoRates(
+                f"No {market} charge rates for {trade.day}. "
+                f"The table has {FIRST_DAY} to {LAST_DAY}."
+            )
+        return ChargeBreakdown(items=items)
+    value = Decimal(trade.price) * int(trade.quantity)
+    parts = charges_for(trade.day, trade.side, value, exchange=cast("Exchange", market))
+    return ChargeBreakdown(items={name: Money(part) for name, part in asdict(parts).items()})
 
 
 def charges_for(
@@ -213,13 +244,11 @@ def broker_charges(
 ) -> Charges:
     """NSE charges of ``day`` plus the brokerage of the broker named by ``costs``.
 
-    ``zero`` charges nothing at all. A day before the table starts pays its first row.
+    ``zero`` charges nothing at all.
     """
     if costs == "zero":
         return Charges()
-    return charges_for(
-        max(day, earliest_day()), side, value, brokerage_rate=BROKERAGE[costs], dp=dp
-    )
+    return charges_for(day, side, value, brokerage_rate=BROKERAGE[costs], dp=dp)
 
 
 def _paise(value: Decimal) -> Decimal:

@@ -4,10 +4,11 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from harness.charges import BROKERAGE, broker_charges
+from harness.charges import BROKERAGE, NoRates, broker_charges
 from harness.market import SyntheticProvider
 from harness.research import BacktestReport, BacktestSpec
 from harness.strategy.registry import StrategyEntry, StrategyRegistry
+from harness.testing import FrameProvider, frame
 from harness.tools import ToolError
 from harness_backtest import RankedStrategy, plan_run, run_spec
 from oq_backtest.costs import resolve_config
@@ -79,8 +80,10 @@ def test_the_charges_are_those_of_the_broker(
     # The same brokerage as the quick backtest.
     for name, rate in BROKERAGE.items():
         assert float(rate) == resolve_config(name).brokerage_rate
-    old = broker_charges(date(2020, 1, 1), "BUY", Decimal(100_000), "full_service")
-    assert old.brokerage == 500
+    first = broker_charges(date(2023, 4, 1), "BUY", Decimal(100_000), "full_service")
+    assert first.brokerage == 500
+    with pytest.raises(NoRates):
+        broker_charges(date(2020, 1, 1), "BUY", Decimal(100_000), "full_service")
 
 
 def test_the_same_run_has_the_same_fingerprint(source: SyntheticProvider) -> None:
@@ -104,3 +107,22 @@ def test_a_spec_that_cannot_run_is_refused_before_the_run(source: SyntheticProvi
         plan_run(source, SPEC.model_copy(update={"symbols": ["NOSUCH"]}))
     with pytest.raises(ToolError, match="earlier start"):
         plan_run(source, SPEC.model_copy(update={"start": date(2025, 6, 20)}))
+
+
+def test_a_run_starts_on_the_first_day_with_charge_rates_and_says_so() -> None:
+    # 1 April 2023 was a Saturday. The days before it still feed the first ranking.
+    prices = {name: [100.0 + i % (5 + n) for i in range(90)] for n, name in enumerate("ABCDEF")}
+    old = FrameProvider(frame(prices, start="2023-01-02"))
+    spec = BacktestSpec(lookback=20, start=date(2023, 1, 2))
+    plan, report = plan_run(old, spec), run_spec(old, spec)
+    assert plan.start == report.equity[0].date == date(2023, 4, 3)
+    assert plan.sessions == len(report.equity)
+    assert report.metrics.total_cost_inr and report.figures and report.figures["orders_filled"]
+    said = "There are no charge rates before 2023-04-01, so trading starts on 2023-04-03."
+    assert [w for w in report.warnings if "trading starts" in w.lower()] == [said]
+
+    free = spec.model_copy(update={"costs": "zero"})
+    assert plan_run(old, free).start == date(2023, 1, 30)
+    assert not any("no charge rates" in w for w in run_spec(old, free).warnings)
+    with pytest.raises(NoRates, match="starts on 2023-04-01"):
+        plan_run(FrameProvider(frame(prices, start="2022-01-03")), spec)

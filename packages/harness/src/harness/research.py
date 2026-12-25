@@ -34,7 +34,8 @@ from pydantic import BaseModel, Field, model_validator
 from vibe_factors.analysis import compute_ic_series
 from vibe_factors.zoo import qlib158
 
-from harness.charges import BROKERAGE, earliest_day, rates_on
+from harness.charges import BROKERAGE, NoRates, earliest_day, rates_on, starts_late
+from harness.domain import US_EXCHANGES
 from harness.market import DataMeta, MarketDataProvider, Panel
 from harness.tools import ToolError, ToolInput
 
@@ -206,7 +207,7 @@ def dated_costs(broker: str) -> Costs:
     brokerage_rate = float(BROKERAGE[broker])
 
     def costs(day: date, buys: np.ndarray, sells: np.ndarray) -> Mapping[str, float]:
-        rates = rates_on(max(day, earliest_day()))
+        rates = rates_on(day)
         bought, sold = float(buys.sum()), float(sells.sum())
         value = bought + sold
         brokerage = value * brokerage_rate
@@ -294,7 +295,14 @@ def run_backtest(
     first_trade = warmup + execution_lag
     if spec.start is not None:
         first_trade = max(first_trade, int(raw.index.searchsorted(pd.Timestamp(spec.start))))
+    asked, first_trade = first_trade, max(first_trade, _first_charged(raw, spec))
     if len(raw) - first_trade < MIN_SESSIONS:
+        if first_trade > asked:
+            raise ToolError(
+                f"There are only {max(len(raw) - first_trade, 0)} sessions of prices from "
+                f"{earliest_day()} on, and no charge rates before it. A test needs at least "
+                f"{MIN_SESSIONS}."
+            )
         if first_trade > warmup + execution_lag:
             raise ToolError(
                 f"There are only {max(len(raw) - first_trade, 0)} sessions of prices from "
@@ -338,9 +346,22 @@ def run_backtest(
         costs=CostTotals(**{k: round(v, 2) for k, v in result.costs.items()}),
         equity=equity,
         folds=fold_reports(index, result.net, benchmark.net),
-        warnings=_warnings(provider, spec, raw, filled, first_trade, result.trades),
+        warnings=_warnings(
+            provider, spec, raw, filled, first_trade, result.trades, late=first_trade > asked
+        ),
         meta=meta,
     )
+
+
+def _first_charged(close: pd.DataFrame, spec: BacktestSpec) -> int:
+    """The first row whose trades can be charged."""
+    if spec.costs == "zero":
+        return 0
+    if any(str(symbol).partition(":")[0] in US_EXCHANGES for symbol in close.columns):
+        raise NoRates("This backtest has Indian charges only, so it can't test a US share.")
+    days = cast("pd.DatetimeIndex", close.index)
+    rates_on(days[-1].date())  # with no rates on the last day there are none on any
+    return int(days.searchsorted(pd.Timestamp(earliest_day())))
 
 
 def _load_close(provider: MarketDataProvider, spec: BacktestSpec) -> pd.DataFrame:
@@ -403,6 +424,7 @@ def _warnings(
     filled: pd.DataFrame,
     first_trade: int,
     trades: int,
+    late: bool,
 ) -> list[str]:
     out = []
     if provider.synthetic:
@@ -419,7 +441,9 @@ def _warnings(
     if sessions < SHORT_WINDOW:
         out.append(f"The test covers {sessions} sessions, less than a year.")
     first_day = cast("pd.Timestamp", raw.index[first_trade]).date()
-    if spec.start is not None and (first_day - spec.start).days > 7:
+    if late:
+        out.append(starts_late(first_day))
+    elif spec.start is not None and (first_day - spec.start).days > 7:
         out.append(f"Trading starts on {first_day}, because earlier prices are needed to rank.")
     gaps = int((raw.isna() & filled.notna()).to_numpy()[first_trade:].sum())
     if gaps:

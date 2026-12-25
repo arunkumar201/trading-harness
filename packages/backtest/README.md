@@ -157,7 +157,9 @@ the last two dates in `bars.panel(...)`.
 - Without a `universe` the stock list is today's, so delisted companies are missing. No index history
   comes with the repo.
 - `check_lookahead` runs without a `universe`.
-- NSE charge rates start at April 2023 and BSE's at December 2022.
+- NSE charge rates start at April 2023, so a run with charges starts there at the earliest and its
+  report says so. Earlier prices still feed the first ranking. BSE's start at December 2022.
+- Charges are NSE's for every share. A US share can't be ordered, so it can't be tested here.
 - How a contract note rounds, and the depository (DP) charge, are not confirmed from an official
   source. `harness.charges.SOURCES` marks them.
 
