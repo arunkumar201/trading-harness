@@ -1,8 +1,8 @@
 """Turns an amount into another currency, and always gives back what it was and by which rate.
 
 The one rule for rounding: work with the unrounded figure and round once, at the end, to the
-smallest unit of the target currency, halves away from zero. So a total can differ by a unit from
-the sum of its rounded parts, and going back to the first currency starts from ``unrounded``.
+smallest unit of the target currency, halves away from zero. So a total can differ from the sum of
+its rounded parts, and going back to the first currency starts from ``unrounded``.
 """
 
 from __future__ import annotations
@@ -65,5 +65,11 @@ def convert(amount: Amount, to: str, at: datetime, rates: RateHistory) -> Conver
 def total(amounts: Iterable[Amount], to: str, at: datetime, rates: RateHistory) -> Total:
     """The sum in ``to``. One amount without a rate raises ``NoRate``, so no part goes missing."""
     parts = tuple(convert(amount, to, at, rates) for amount in amounts)
-    exact = sum((part.unrounded.value for part in parts), Decimal(0))
+    # Added up before the rate: divided parts each lose a digit, and half a unit then rounds down.
+    sums: dict[str, Decimal] = {}
+    for part in parts:
+        value, currency = part.original.value, part.original.currency
+        sums[currency] = sums.get(currency, Decimal(0)) + value
+    converted = (convert(Amount(value, own), to, at, rates) for own, value in sums.items())
+    exact = sum((part.unrounded.value for part in converted), Decimal(0))
     return Total(Amount(exact, to).rounded(), parts)

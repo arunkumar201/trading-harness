@@ -202,6 +202,14 @@ def test_a_total_is_rounded_once_and_not_part_by_part() -> None:
     assert small.amount == usd("0.01")
 
 
+@pytest.mark.parametrize(("sign", "cents"), [(1, "0.03"), (-1, "-0.03")])
+def test_a_total_of_exactly_half_a_cent_rounds_away_from_zero(sign: int, cents: str) -> None:
+    """2.13 / 85.20 is 0.025. Dividing each part first gives 0.02499..., which rounds to 0.02."""
+    rates = RateHistory([rate(6, "85.20")])
+    parts = [inr(sign * Decimal(value)) for value in ("0.01", "0.87", "1.25")]
+    assert total(parts, "USD", moment(8), rates).amount == usd(cents)
+
+
 def test_an_empty_total_is_zero() -> None:
     assert total([], "INR", moment(8), RATES).amount == inr("0.00")
 
