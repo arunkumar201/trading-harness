@@ -1,7 +1,8 @@
-"""Checks the model's words about chances against the forecast tool.
+"""Checks the model's words about chances against the tool results.
 
-The words are on the screen as they come, so they can't be taken back. What is wrong or missing is
-said at the end of the same answer.
+``ChanceGate`` holds the words back until a sentence is whole, and a sentence with a chance that no
+tool gave is never sent. ``missing_words`` reads the finished answer once more, for a track record
+that was left out.
 """
 
 from __future__ import annotations
@@ -12,36 +13,189 @@ from typing import Any
 
 from harness.tools import ToolResult
 
-_SHARE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*(?:%|per ?cent\b)", re.IGNORECASE)
-_CHANCE = re.compile(
-    r"\b(?:chances?|probabilit(?:y|ies)|probably|likelihood|odds|(?:un)?likely)\b", re.IGNORECASE
+from harness_api.chat.chance_figures import (
+    TALKS_OF_CHANCE,
+    Figure,
+    Kind,
+    asks_for_a_chance,
+    figures,
+    plain,
 )
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n")
-_NOT_A_FORECAST = {"0", "50", "100"}  # "no better than 50%", "nothing is 100% sure"
+
+WITHHELD = "(I left out a sentence here, because it gave a chance that no tool result holds.)"
+LEFT_OUT = "left out, as no tool gave it"
+
+_SHARE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*(?:%|per ?cent\b)", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"[.!?\u0964][\"'\u201d\u2019)\]*_]*\s+(?=[^\sa-z])|\n")
+_GOES_ON = re.compile(
+    r"^\s*\d+[.)]?\s*$|\b(?:approx|vs|e\.g|i\.e|etc|no|rs|est|prob)\.\s*$", re.IGNORECASE
+)
+_ITEM = re.compile(r"\s*(?:[-*+\u2022]|\d+[.)])\s")
+_TABLE_LINE = re.compile(r"[\s|:-]+")
+
+# The names under which tools give chances and how often something was right.
+_CHANCE_FIELD = re.compile(
+    r"prob|chance|likelihood|odds|(?:right|gain|win|hit)_(?:share|rate)|base_rate"
+)
+_WAS_RIGHT = re.compile(r"\b(?:right|correct|accura\w+)\b", re.IGNORECASE)
+
+# The person's own figure may be repeated to turn it down or to say that it is theirs.
+_DENIES = re.compile(
+    r"(?:n't|\bcannot|\bnot|\bno|\bnever|\bnothing|\bnone|\bwithout)\b"
+    r"(?:(?!\b(?:but|doubt|only|just|less|below|under)\b)[^,;:])*$",
+    re.IGNORECASE,
+)
+_THEIRS = re.compile(
+    r"\byou (?:said|say|asked|mention\w*|gave|wrote|quoted|suggest\w*)\b"
+    r"|\byour (?:figure|number)\b",
+    re.IGNORECASE,
+)
+# "No better than 50%", "a chance of 50% or more".
+_COMPARES = re.compile(r"\b(?:than|above|below|over|under|between|versus|vs)\.?\s*(?:an? )?$", re.I)
+_OR_MORE = re.compile(r"\s*or (?:more|less|higher|lower|above|below)\b", re.IGNORECASE)
+
+
+class ChanceGate:
+    """Lets the model's text through sentence by sentence, without the chances it made up.
+
+    ``results`` is the list that the turn adds to, so a sentence sees every result so far.
+    """
+
+    def __init__(
+        self, question: str, history: Sequence[tuple[str, str]], results: Sequence[ToolResult]
+    ) -> None:
+        self._results = results
+        self._asked = [question, *(text for role, text in history if role == "user")]
+        # Answers from before this check existed may hold a figure that was only corrected.
+        self._answered = [
+            text
+            for role, text in history
+            if role != "user" and "Correction: no tool here gave" not in text
+        ]
+        self._held = ""
+        self._lead = ""  # a sentence about a chance that hasn't given its figure yet
+        self._header: list[str] = []  # of the table being written
+        self._about_chance = asks_for_a_chance(question)
+        self._withheld_last = False
+
+    def take(self, text: str) -> str:
+        """What may be sent now that ``text`` has come."""
+        # Only the last mark already held can end a sentence with the new words. Looking no further
+        # back keeps a very long sentence from holding up the server.
+        seen = max(len(self._held.rstrip(" \t\"'\u201d\u2019)]*_")) - 1, 0)
+        self._held += text
+        out, start = "", 0
+        for end in _SENTENCE_END.finditer(self._held, seen):
+            if end[0] != "\n" and _GOES_ON.search(self._held[start : end.end()]):
+                continue
+            out += self._checked(self._held[start : end.end()])
+            start = end.end()
+        self._held = self._held[start:]
+        return out
+
+    def rest(self) -> str:
+        """The last words, once no more will come before a tool runs or the answer ends."""
+        held, self._held = self._held, ""
+        return self._checked(held)
+
+    def _checked(self, sentence: str) -> str:
+        if not re.search(r"\w", sentence):
+            if not _TABLE_LINE.fullmatch(sentence.strip() or "x"):
+                self._header = []
+            return sentence
+        if sentence.lstrip().startswith("|"):
+            return self._row(sentence)
+        self._header = []
+        # A list, or a table without outer bars, goes on under the sentence that leads it.
+        listed = _ITEM.match(sentence) is not None or "|" in sentence
+        if self._invents(sentence, self._lead):
+            if not listed:
+                self._lead = ""
+            gap = sentence[len(sentence.rstrip()) :]
+            said, self._withheld_last = "" if self._withheld_last else WITHHELD, True
+            item = _ITEM.match(sentence)
+            return f"{item[0] if item and said else ''}{said}{gap}"
+        self._withheld_last = False
+        if TALKS_OF_CHANCE.search(sentence):
+            self._about_chance = True
+            if not any(figures(sentence)):
+                self._lead = sentence
+            elif not listed:
+                self._lead = ""
+        elif sentence.rstrip().endswith("?") and asks_for_a_chance(sentence):
+            self._about_chance = True
+        elif not listed:
+            self._lead = ""
+        return sentence
+
+    def _row(self, row: str) -> str:
+        """Each cell of a table is read together with the head of its column."""
+        self._withheld_last = False
+        cells = row.split("|")
+        self._header = self._header or [""] * len(cells)
+        beside = cells[1] if len(cells) > 1 else ""  # "| Chance of a gain | 82% |"
+        for at, cell in enumerate(cells):
+            head = self._header[at] if at < len(self._header) else ""
+            leads = [text for text in (head, beside if at > 1 else "") if text.strip()]
+            if any(self._invents(f"{lead.strip()}: {cell}", "") for lead in leads or [""]):
+                cells[at] = f" {LEFT_OUT} "
+        if not any(self._header):
+            self._header = cells
+        return "|".join(cells)
+
+    def _invents(self, sentence: str, lead: str) -> bool:
+        found = list(figures(sentence, lead, about_chance=self._about_chance))
+        if not found:
+            return False
+        chances = [*_chances([r.model_dump(mode="json") for r in self._results])]
+        chances += [f.percent for text in self._answered for f in _in_text(text)]
+        numbers = list(_numbers([r.model_dump(mode="json") for r in self._results]))
+        numbers += [float(f[1]) for text in self._asked for f in _SHARE.finditer(text)]
+        asked = [f.percent for text in self._asked for f in _in_text(text, every=True)]
+        whole = plain(sentence)
+        return any(
+            not (
+                any(figure.same(held) for held in chances)
+                or (figure.kind is Kind.FIGURE and any(figure.same(n) for n in numbers))
+                or (figure.parts is not None and set(figure.parts) <= _counts(self._results))
+                or _no_claim(figure)
+                or (
+                    any(figure.same(a) for a in asked)
+                    and (_DENIES.search(figure.before) or _THEIRS.search(whole))
+                )
+            )
+            for figure in found
+        )
 
 
 def missing_words(text: str, earlier: Sequence[str], results: Sequence[ToolResult]) -> list[str]:
-    """Sentences to add to ``text``: a chance no tool gave, and a track record left out.
+    """Sentences to add to ``text``: a track record left out, and a chance no tool gave.
 
-    ``earlier`` is the question and the chat before it, whose figures the answer may repeat.
+    The gate keeps such a chance out of an answer, so this only names one in a text that passed no
+    gate. ``earlier`` is the question and the chat before it, whose figures the answer may repeat.
     """
     held = list(_numbers([r.model_dump(mode="json") for r in results]))
-    allowed = _NOT_A_FORECAST | {f[1] for part in earlier for f in _SHARE.finditer(part)}
+    held += [float(f[1]) for part in earlier for f in _SHARE.finditer(part)] + [0, 50, 100]
+    held += [figure.percent for part in earlier for figure in _in_text(part, every=True)]
+    said_chances = list(_in_text(text))
     invented = [
-        f"{figure}%"
-        for sentence in _SENTENCE_END.split(text)
-        if _CHANCE.search(sentence)
-        for figure in (found[1] for found in _SHARE.finditer(sentence))
-        if figure not in allowed and not any(_same(figure, h) for h in held)
+        f"{figure.percent:.{figure.decimals}f}%"
+        for figure in said_chances
+        if not any(figure.same(h) for h in held)
+        and not (figure.parts and set(figure.parts) <= _counts(results))
     ]
     words = []
     if invented:
-        figures = " and ".join(dict.fromkeys(invented))
-        words.append(f"Correction: no tool here gave {figures}. Please ignore that figure.")
+        named = " and ".join(dict.fromkeys(invented))
+        words.append(f"Correction: no tool here gave {named}. Please ignore that figure.")
     said = {float(number.replace(",", "")) for number in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
     for result in results:
         for forecast in result.data.get("forecasts", []):
-            if "track_record" not in forecast or not _gives(text, forecast["probability"]):
+            chance = 100 * forecast["probability"]
+            if "track_record" not in forecast or not (
+                any(abs(float(f[1]) - chance) <= _half(f[1]) for f in _SHARE.finditer(text))
+                or any(figure.same(chance) for figure in said_chances)
+            ):
                 continue
             counts = {forecast["past_forecasts"], forecast["past_right"]}
             short = not forecast["track_record_long_enough"]
@@ -53,12 +207,51 @@ def missing_words(text: str, earlier: Sequence[str], results: Sequence[ToolResul
     return list(dict.fromkeys(words))
 
 
-def _same(figure: str, percent: float) -> bool:
-    return round(percent, len(figure.partition(".")[2])) == float(figure)
+def _half(figure: str) -> float:
+    return 0.5 * 0.1 ** len(figure.partition(".")[2]) + 1e-9
 
 
-def _gives(text: str, probability: float) -> bool:
-    return any(_same(found[1], probability * 100) for found in _SHARE.finditer(text))
+def _no_claim(figure: Figure) -> bool:
+    """ "Nothing is 100% sure" and "no better than 50%" give no chance of their own."""
+    if figure.percent not in (0, 50, 100):
+        return False
+    if _DENIES.search(figure.before):
+        return True
+    compares = _COMPARES.search(figure.before) or _OR_MORE.match(figure.after)
+    return figure.percent == 50 and compares is not None
+
+
+def _in_text(text: str, *, every: bool = False) -> Iterator[Figure]:
+    for sentence in _SENTENCE_END.split(text):
+        yield from figures(sentence, about_chance=every)
+
+
+def _counts(results: Sequence[ToolResult]) -> set[float]:
+    """How many past forecasts there were and how many were right, for "71 out of 132"."""
+    return {
+        float(forecast[name])
+        for result in results
+        for forecast in result.data.get("forecasts", [])
+        for name in ("past_forecasts", "past_right")
+        if name in forecast
+    }
+
+
+def _chances(value: Any, field: str = "") -> Iterator[float]:
+    """Every chance in a tool result, in percent: by its field's name, or by the words around it."""
+    if isinstance(value, dict):
+        for name, item in value.items():
+            yield from _chances(item, str(name))
+    elif isinstance(value, list):
+        for item in value:
+            yield from _chances(item, field)
+    elif isinstance(value, str):
+        for sentence in _SENTENCE_END.split(value):
+            if _WAS_RIGHT.search(sentence):
+                yield from (float(found[1]) for found in _SHARE.finditer(sentence))
+            yield from (f.percent for f in figures(sentence) if f.kind is Kind.CHANCE)
+    elif type(value) in (int, float) and _CHANCE_FIELD.search(field):
+        yield value * 100 if abs(value) <= 1 else value
 
 
 def _numbers(value: Any) -> Iterator[float]:

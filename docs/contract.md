@@ -360,8 +360,11 @@ order, and what was left out is named. An order is still read from the whole mes
 answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
-With a key, the app reads the finished answer once more. When it gives a chance in percent that no tool result, question or
-earlier message holds, or leaves out the track record of a forecast, the app adds a sentence that says so.
+With a key, the model's words are sent sentence by sentence. Each is checked first, and one that gives a chance no tool
+result or earlier message holds ("82%", "0.82", "4 in 5", "eighty percent") is replaced by a sentence that says so; in a table,
+only the cell is. A price move, a discount or a charge is no chance. A chance that the person wrote may be repeated only to turn
+it down or to call it theirs. An answer that fails or is stopped loses its unfinished sentence. When the finished answer leaves
+out the track record of a forecast, the app adds it. The app's own words, and `commands` mode, aren't checked.
 `propose_alert {symbol, condition, level}` and `propose_watchlist_change {action, symbols}` change nothing. Their data is
 `{"proposal":{"kind":"alert","symbol","alert":{"name","instrument_id","trigger"}}}` or
 `{"proposal":{"kind":"watchlist","action":"add"|"remove","symbols"}}`. The web app shows a card, and the person's press calls
