@@ -2791,8 +2791,8 @@ export interface components {
          * AccountSnapshot
          * @description The whole account. ``realised_pnl`` and ``unrealised_pnl`` are before charges.
          *
-         *     The amounts of the account itself are what it has in rupees, the first of ``balances``. There is
-         *     no sum of several currencies here.
+         *     The amounts of the account itself are what it has in rupees, the first of ``balances``. Only
+         *     ``total`` adds several currencies up.
          */
         AccountSnapshot: {
             /** Cash */
@@ -2813,6 +2813,8 @@ export interface components {
              * @default []
              */
             balances: components["schemas"]["BalanceView"][];
+            /** @description Everything together, with the rates it was worked out by. Null for an account with rupees only, whose amounts are the total. */
+            total?: components["schemas"]["TotalView"] | null;
             /** Positions */
             positions: components["schemas"]["PositionView"][];
             /** Orders */
@@ -7307,6 +7309,11 @@ export interface components {
             unrealised_pnl: string;
             /** Sellable Quantity */
             sellable_quantity: number;
+            /**
+             * Priced On
+             * @description The session of last_price, for a share outside India. Null for an Indian one, whose price is that of the account's own session.
+             */
+            priced_on?: string | null;
         };
         /** PriceGap */
         PriceGap: {
@@ -7362,6 +7369,28 @@ export interface components {
             /** Score */
             score: number;
             forecast: components["schemas"]["ForecastView"];
+        };
+        /**
+         * RateView
+         * @description The rate behind a total: rupees for one unit of ``currency``.
+         */
+        RateView: {
+            /** Currency */
+            currency: string;
+            /** Rate */
+            rate: string;
+            /**
+             * As Of
+             * @description The moment the rate is from, if that is known.
+             */
+            as_of: string | null;
+            /** Source */
+            source: string | null;
+            /**
+             * Synthetic
+             * @description True when the rate is made up.
+             */
+            synthetic: boolean | null;
         };
         /** Ready */
         Ready: {
@@ -8257,6 +8286,26 @@ export interface components {
             input_schema: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * TotalView
+         * @description The whole account in one currency. ``cash`` and ``holdings`` add up to ``equity``, which is
+         *     what the risk limits go by.
+         */
+        TotalView: {
+            /**
+             * Currency
+             * @default INR
+             */
+            currency: string;
+            /** Equity */
+            equity: string;
+            /** Cash */
+            cash: string;
+            /** Holdings */
+            holdings: string;
+            /** Rates */
+            rates: components["schemas"]["RateView"][];
         };
         /**
          * TrackRecord

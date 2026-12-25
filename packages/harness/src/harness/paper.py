@@ -29,6 +29,17 @@ Currencies:
   rate, which ``rates`` gives. Without a rate, an order in another currency is refused.
 * An account that never had anything but rupees is saved as it was before there were purses.
 
+Markets outside India:
+
+* ``abroad`` gives the account a market with days, prices and rules of its own. The days are those
+  of the market's own time zone. An order there waits for a close there, and India's days, closes
+  and holidays do nothing to it.
+* The day of the account, which the daily loss limit goes by, stays the Indian one. A close abroad
+  moves what the account is worth in that day, and can stop it.
+* Shares there can be sold on the day they were bought, where the market's rules say so.
+* When such a market is closed to the account again, waiting orders there are cancelled at its next
+  use. Shares stay in it at their last price, can't be traded, and hold up nothing else.
+
 Trading states:
 
 * ``ACTIVE`` takes orders.
@@ -62,8 +73,9 @@ from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, Field
 
-from harness.calendar import CLOSE_PRICE_FROM, CLOSE_PRICE_WINDOW, IST, SessionCalendar
-from harness.charges import BROKERAGE, broker_charges, charges_on
+from harness.abroad import KnownRate, MarketAbroad, Rates, is_fresh
+from harness.calendar import CLOSE_PRICE_FROM, CLOSE_PRICE_WINDOW, IST, SessionCalendar, close_for
+from harness.charges import BROKERAGE, NoRates, broker_charges, charges_on
 from harness.domain import (
     RUPEES,
     ChargeableTrade,
@@ -89,7 +101,7 @@ from harness.intraday import OpenSession, Trade
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.limit_use import RiskView, limit_uses
 from harness.market import MarketDataProvider, NoPrices, ShareAction, listings
-from harness.markets import CURRENCIES, US_MARKETS, currency_of
+from harness.markets import CURRENCIES, US_MARKETS, currency_of, market_abroad
 from harness.money import PAISE, ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
@@ -124,15 +136,17 @@ _NO_SESSION = date(1990, 1, 1)
 performance: the first stored price replaces it."""
 STATE_VERSION = 2
 CURRENCIES_VERSION = 4
-"""Of an account that has, or once had, more than rupees. An app that knows only rupees refuses it.
+"""Of an account that has, or once had, more than rupees. An older app refuses it."""
+MARKETS_VERSION = 6
+"""Of an account that has been in a market outside India. An app that has one day for the whole
+account refuses it.
 
-3 and 5 are the same two in the API's document, without finished orders: harness_api.core.document.
+3, 5 and 7 are the same three in the API's document, without finished orders:
+harness_api.core.document.
 """
 SYSTEM = Actor(ActorKind.SYSTEM, "system")
 
 Clock = Callable[[], datetime]
-Rates = Callable[[str, date], Decimal | None]
-"""Rupees for one unit of a currency, as known on a day. None when there is no rate to go by."""
 
 
 def utc_now() -> datetime:
@@ -182,6 +196,11 @@ class PositionView(BaseModel):
     market_value: Rupees
     unrealised_pnl: Rupees
     sellable_quantity: int
+    priced_on: date | None = Field(
+        default=None,
+        description="The session of last_price, for a share outside India. Null for an Indian one, "
+        "whose price is that of the account's own session.",
+    )
 
 
 class KillSwitchView(BaseModel):
@@ -245,11 +264,32 @@ class BalanceView(BaseModel):
     charges_paid: Rupees
 
 
+class RateView(BaseModel):
+    """The rate behind a total: rupees for one unit of ``currency``."""
+
+    currency: str
+    rate: Rupees
+    as_of: datetime | None = Field(description="The moment the rate is from, if that is known.")
+    source: str | None
+    synthetic: bool | None = Field(description="True when the rate is made up.")
+
+
+class TotalView(BaseModel):
+    """The whole account in one currency. ``cash`` and ``holdings`` add up to ``equity``, which is
+    what the risk limits go by."""
+
+    currency: str = RUPEES
+    equity: Rupees
+    cash: Rupees
+    holdings: Rupees
+    rates: list[RateView]
+
+
 class AccountSnapshot(BaseModel):
     """The whole account. ``realised_pnl`` and ``unrealised_pnl`` are before charges.
 
-    The amounts of the account itself are what it has in rupees, the first of ``balances``. There is
-    no sum of several currencies here.
+    The amounts of the account itself are what it has in rupees, the first of ``balances``. Only
+    ``total`` adds several currencies up.
     """
 
     cash: Rupees
@@ -260,6 +300,11 @@ class AccountSnapshot(BaseModel):
     charges_paid: Rupees
     balances: list[BalanceView] = Field(
         default=[], description="One for each currency. Empty from a server before there were any."
+    )
+    total: TotalView | None = Field(
+        default=None,
+        description="Everything together, with the rates it was worked out by. Null for an account "
+        "with rupees only, whose amounts are the total.",
     )
     positions: list[PositionView]
     orders: list[OrderView]
@@ -344,6 +389,9 @@ class _Position:
         return Money(self.last_price * self.quantity, self.currency)
 
 
+_ONE = KnownRate(Decimal(1))
+
+
 @dataclass(slots=True)
 class _Purse:
     """What the account has in one currency. The amounts name it, so none in another can get in."""
@@ -352,11 +400,11 @@ class _Purse:
     cash: Money
     realised: Money
     charges: Money
-    rate: Decimal = Decimal(1)
+    rate: KnownRate
     """Rupees for one unit, the newest that was known."""
 
     @classmethod
-    def of(cls, starting: Money, rate: Decimal = Decimal(1)) -> _Purse:
+    def of(cls, starting: Money, rate: KnownRate = _ONE) -> _Purse:
         nothing = Money(0, starting.currency)
         return cls(starting, starting, nothing, nothing, rate)
 
@@ -384,6 +432,8 @@ class _Book:
     opened: date | None = None
     """The day after ``session`` whose trades have filled an order, before its close is known.
     ``day_start_equity`` is then that day's."""
+    abroad: dict[str, date] = field(default_factory=dict)
+    """The newest session of each market outside India, by its code. ``session`` is India's."""
 
     @property
     def cash(self) -> Money:
@@ -397,6 +447,16 @@ class _Book:
     @property
     def charges(self) -> Money:
         return self.purses[RUPEES].charges
+
+
+class _Closes(NamedTuple):
+    """A session that is over, with the closes that count for the account."""
+
+    day: date
+    code: str
+    """Of a market outside India. Empty for India, which is the first to close on any day."""
+    prices: dict[str, Decimal]
+    actions: list[ShareAction]
 
 
 def _order_id(account_id: str, number: int) -> str:
@@ -416,6 +476,9 @@ class PaperAccount:
     ``clock`` returns the current time with a zone. ``session`` is the one the account starts in, by
     default the provider's newest. ``other_cash`` is what it starts with beside rupees, by currency,
     and needs ``rates``.
+
+    ``abroad`` is the markets outside India that are open to the account, by code. Without it, as in
+    a replay, ``provider`` and its days stand for every market.
     """
 
     def __init__(
@@ -434,6 +497,7 @@ class PaperAccount:
         finished: FinishedOrders | None = None,
         other_cash: Mapping[str, Decimal] | None = None,
         rates: Rates | None = None,
+        abroad: Mapping[str, MarketAbroad] | None = None,
     ) -> None:
         if not math.isfinite(starting_cash) or money(starting_cash) <= 0:
             raise ValueError("starting_cash must be above 0")
@@ -455,6 +519,9 @@ class PaperAccount:
         self._reset_at: datetime | None = None
         self._changes: list[datetime] = []  # accepted order changes of the last second
         self._rates = rates
+        self._abroad = abroad
+        self._days_abroad: dict[str, tuple[date, str | None]] = {}
+        """``_day`` and ``_shut`` of each market outside India."""
         cash = Money(money(starting_cash))
         self._book = _Book(
             purses={RUPEES: _Purse.of(cash)},
@@ -533,6 +600,8 @@ class PaperAccount:
                 raise OrderIdReused
             return self._view(first)
         now, symbol = self._now(), self._ordered(ticket)
+        if self._code(symbol) and self._fills_from == "trades":
+            raise ToolError("Only Indian shares can be traded this way. Nothing was placed.")
         self._go_ex(symbol)
         self._use_day_of(now)
         last = self._quote(symbol)
@@ -562,7 +631,8 @@ class PaperAccount:
     def preview(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderPreview:
         """Run every check on an order and estimate its cost, without changing anything."""
         account, symbol = self, self._ordered(ticket)
-        if self._provider.last_session() > self._book.session or self._due(symbol):
+        behind = self._provider.last_session() > self._book.session or self._due(symbol)
+        if behind or self._behind_abroad():
             account = type(self).from_state(
                 self.to_state(),
                 self._provider,
@@ -570,6 +640,7 @@ class PaperAccount:
                 calendar=self._calendar,
                 rules=self._rules,
                 rates=self._rates,
+                abroad=self._abroad,
             )
             account._traded, account._traded_on = self._traded, self._traded_on
             account._open, account._company = self._open, self._company
@@ -729,6 +800,8 @@ class PaperAccount:
 
     def _tried_in(self, order: Order) -> tuple[FillsIn, date]:
         """The session a new order is tried in first."""
+        if code := self._code(order.symbol):
+            return "CLOSE", self._days_abroad[code][0]
         if self._open is not None:
             day = self._open_day(self._open)
             if self._has_settled(order, day):
@@ -1061,6 +1134,36 @@ class PaperAccount:
             purses[currency] = _Purse.of(Money(amount, currency), rate)
         return purses
 
+    def open_purse(self, currency: str, amount: Decimal, *, reason: str) -> None:
+        """Give an account its first cash in ``currency``, once, when a market opens to it.
+
+        It is neither a profit nor a way around a limit: the day's loss stays the same amount, and
+        the fall from the peak the same share. Does nothing without a rate or while the books don't
+        match, so that the next use of the account tries again.
+        """
+        book = self._book
+        if currency in book.purses or self._rate(currency) is None or self.reconcile():
+            return
+        before = self._equity()
+        book.purses |= self._purses({currency: amount})
+        entry = Entry(
+            sequence=self._ledger.next_sequence,
+            at=self._now(),
+            session=book.session,
+            postings={"cash": amount, "capital": -amount},
+            kind="GRANT",
+            operator=SYSTEM.id,
+            reason=reason,
+            currency=currency,
+        )
+        self._ledger.post(entry)
+        added = self._equity() - before
+        book.day_start_equity += added
+        # Not by the amount alone, or the same fall would be a smaller share and allow more.
+        more = (before + added) / before if before > 0 else Decimal(1)
+        book.peak_equity = max(money(book.peak_equity * more), self._equity())
+        self._emit("LedgerCorrected", {"entry": entry.to_state(), "added": str(added)})
+
     # --- reading --------------------------------------------------------------------------------
 
     def risk(self) -> RiskView:
@@ -1131,6 +1234,7 @@ class PaperAccount:
         book = self._book
         now = self._now()
         day = self._settled_on(now, self._order_day(now)[0])
+        worth, equity = self._worth(), self._equity()
         positions = [
             PositionView(
                 symbol=symbol,
@@ -1141,6 +1245,7 @@ class PaperAccount:
                 market_value=p.value,
                 unrealised_pnl=p.value - p.cost,
                 sellable_quantity=self._sellable(symbol, day),
+                priced_on=book.abroad.get(self._code(symbol)),
             )
             for symbol, p in sorted(book.positions.items())
         ]
@@ -1148,7 +1253,6 @@ class PaperAccount:
         newest = [o for o in book.orders.values() if began is None or o.placed_at >= began][::-1]
         shown = [o for i, o in enumerate(newest) if i < SHOW_ORDERS or o.working]
         halted = self._state == "HALTED"
-        worth = self._worth()
         balances = [
             BalanceView(
                 currency=currency,
@@ -1164,9 +1268,23 @@ class PaperAccount:
             )
             for currency, purse in book.purses.items()
         ]
+        cash = sum((self._in_rupees(p.cash, c) for c, p in book.purses.items()), ZERO)
+        rates = [
+            RateView(
+                currency=currency,
+                rate=purse.rate.value,
+                as_of=purse.rate.as_of,
+                source=purse.rate.source,
+                synthetic=purse.rate.synthetic,
+            )
+            for currency, purse in book.purses.items()
+            if currency != RUPEES
+        ]
+        total = TotalView(equity=equity, cash=cash, holdings=equity - cash, rates=rates)
         return AccountSnapshot(
             **balances[0].model_dump(exclude={"currency"}),
             balances=balances,
+            total=total if rates else None,
             positions=positions,
             orders=[self._view(o) for o in shown],
             limits=self._limits,
@@ -1198,28 +1316,43 @@ class PaperAccount:
     def refresh(self) -> None:
         """Move to the provider's newest session, one session at a time.
 
-        Each step settles shares, marks prices, tries waiting orders and checks the losses.
+        Each step settles shares, marks prices, tries waiting orders and checks the losses. Sessions
+        of several markets come in the order in which they closed.
         """
-        self._catch_up()
+        self._leave_closed_markets()
+        due = [*self._closes_at_home(), *self._closes_abroad()]
+        for each in sorted(due, key=lambda closes: closes[:2]):
+            if each.code:
+                self._start_session_abroad(each)
+            else:
+                self._start_session(each.day, each.prices, each.actions)
         self._go_ex()
         self._mark_rates()
 
-    def _catch_up(self) -> None:
+    def _leave_closed_markets(self) -> None:
+        for order in self._working():
+            if self._is_closed(order.symbol):
+                name = US_MARKETS[self._code(order.symbol)].name
+                why = f"Cancelled because {name} was switched off here."
+                self._cancel(order, ReasonCode.NOT_TRADABLE, why)
+
+    def _closes_at_home(self) -> list[_Closes]:
         book = self._book
         try:
             newest = max(self._provider.last_session(), self._traded_on or book.session)
         except NoPrices:
             if book.positions or self._working():
                 raise
-            return  # an account with nothing at stake has nothing to mark
+            return []  # an account with nothing at stake has nothing to mark
         if newest <= book.session:
-            return
+            return []
         if book.session == _NO_SESSION:  # its first stored price: it starts like a new account
             book.session = self._day = newest
-            return
-        symbols = sorted({o.symbol for o in self._working()} | set(book.positions))
+            return []
+        symbols, after = self._at_stake(""), book.session + timedelta(days=1)
+        found: list[_Closes] = []
+        actions: list[ShareAction] = []
         if symbols:
-            after = book.session + timedelta(days=1)
             closes = self._provider.raw_closes(symbols, start=after, end=newest)
             actions = self._provider.share_actions(symbols, after, newest)
             for day, row in zip(closes.index, closes.to_numpy(dtype=float), strict=True):
@@ -1228,11 +1361,45 @@ class PaperAccount:
                     for s, p in zip(closes.columns, row, strict=True)
                     if _is_price(float(p))
                 }
-                self._start_session(day.date(), prices, actions)
-        else:
-            actions = []
-        if book.session < newest:
-            self._start_session(newest, {}, actions)
+                found.append(_Closes(day.date(), "", prices, actions))
+        elif book.abroad:  # what it has there moves on each of these days, so none is passed over
+            days = (after + timedelta(days=n) for n in range((newest - after).days))
+            found = [_Closes(day, "", {}, []) for day in days if self._is_session(day)]
+        if not found or found[-1].day < newest:
+            found.append(_Closes(newest, "", {}, actions))
+        return found
+
+    def _is_session(self, day: date) -> bool:
+        if self._rules is None:
+            return self._calendar.is_session(day)
+        return self._rules.calendar.session(day) is not None
+
+    def _behind_abroad(self) -> bool:
+        open_to_it, known = self._abroad or {}, self._book.abroad
+        return any(open_to_it[c].last_session() > known[c] for c in open_to_it.keys() & known)
+
+    def _closes_abroad(self) -> list[_Closes]:
+        book, found = self._book, list[_Closes]()
+        for code, market in (self._abroad or {}).items():
+            if US_MARKETS[code].currency not in book.purses:
+                continue  # it can have nothing there
+            newest, known = market.last_session(), book.abroad.get(code)
+            if known is None:
+                book.abroad[code] = newest
+            elif newest > known:
+                symbols = self._at_stake(code)
+                closes = (
+                    market.closes(symbols, known + timedelta(days=1), newest) if symbols else {}
+                )
+                found += [_Closes(day, code, dict(prices), []) for day, prices in closes.items()]
+                if newest not in closes:
+                    found.append(_Closes(newest, code, {}, []))
+        return found
+
+    def _at_stake(self, code: str) -> list[str]:
+        """The shares of one market that are held or waited for."""
+        every = {o.symbol for o in self._working()} | set(self._book.positions)
+        return sorted(symbol for symbol in every if self._code(symbol) == code)
 
     def _refresh_if_possible(self) -> None:
         with suppress(ToolError, OSError):
@@ -1247,7 +1414,7 @@ class PaperAccount:
             book.day_start_equity = self._equity()
         book.session = self._day = day
         book.opened = self._shut = None
-        bought = self._ledger.bought_in(day)  # during the day, before this close
+        bought = self._bought_in(day)  # during the day, before this close
         for symbol, position in book.positions.items():
             position.bought_this_session = bought.get(symbol, 0)
         for action in actions:
@@ -1271,10 +1438,26 @@ class PaperAccount:
                 "peak_equity": str(book.peak_equity),
             },
         )
+        self._try_waiting("", day, prices)
+
+    def _start_session_abroad(self, closes: _Closes) -> None:
+        """The same in a market outside India. The account's own day goes on."""
+        book, (day, code, prices, _) = self._book, closes
+        book.abroad[code] = day
+        self._days_abroad[code] = day, None
+        for symbol, position in book.positions.items():
+            position.last_price = prices.get(symbol, position.last_price)
+        self._mark_rates()
+        book.peak_equity = max(book.peak_equity, self._equity())
+        self._try_waiting(code, day, prices)
+
+    def _try_waiting(self, code: str, day: date, prices: Mapping[str, Decimal]) -> None:
+        """Let the closes of a session fill the orders that wait for them, and end the others."""
         # Before the orders are tried: a crash that breaks a limit must stop them filling.
         self._stop_on_loss()
-        known_from = self._known_from(day)
-        for order in self._working() if self._fills_from == "closes" else ():
+        known_from = self._known_from(day, code)
+        waiting = [o for o in self._working() if self._code(o.symbol) == code]
+        for order in waiting if self._fills_from == "closes" else ():
             price = prices.get(order.symbol)
             if price is not None and order.working:
                 previous, order.last_price = order.last_price, price
@@ -1282,19 +1465,21 @@ class PaperAccount:
                     if order.fills_in is not None:
                         order.fills_in, order.fills_on = "CLOSE", day
                     self._try_fill(order, price, previous)
-            if self._rules is not None and order.working and order.asked_at < known_from:
+            if self._rules_of(code) is not None and order.working and order.asked_at < known_from:
                 order.move(OrderState.EXPIRED)
                 order.reason = f"It didn't fill in the session of {day}, so it has ended."
                 self._emit("OrderExpired", {"order": order.to_state()})
         self._stop_on_loss()
 
-    def _known_from(self, day: date) -> datetime:
+    def _known_from(self, day: date, code: str = "") -> datetime:
         """From when on ``day`` its price is partly known, so that a new order is for the next."""
         usual = datetime.combine(day, CLOSE_PRICE_FROM, tzinfo=IST)
-        if self._rules is None:
+        if code:
+            usual = close_for(f"{code}:", day) - CLOSE_PRICE_WINDOW
+        if (rules := self._rules_of(code)) is None:
             return usual
         try:
-            session = self._rules.calendar.session(day)
+            session = rules.calendar.session(day)
         except ToolError:  # no holiday list for that year
             return usual
         if session is None:
@@ -1304,20 +1489,57 @@ class PaperAccount:
     def _use_day_of(self, now: datetime) -> None:
         """Set the day an order placed now is for, and whether it can be placed at all."""
         self._day, self._shut = self._order_day(now)
+        for code in self._abroad or {}:
+            self._days_abroad[code] = self._order_day(now, code)
 
-    def _order_day(self, now: datetime) -> tuple[date, str | None]:
+    def _order_day(self, now: datetime, code: str = "") -> tuple[date, str | None]:
         """The day an order placed at ``now`` is for, and why it can't be placed, if it can't."""
-        if self._rules is None:
+        if (rules := self._rules_of(code)) is None:
             return self._book.session, None
-        day = now.astimezone(IST).date()
-        shut = self._rules.shut(day)
-        practising = self._open is not None and self._open.practice
-        if practising if shut is not None else now >= self._known_from(day):
+        day = now.astimezone(US_MARKETS[code].time_zone if code else IST).date()
+        shut = rules.shut(day)
+        practising = not code and self._open is not None and self._open.practice
+        if practising if shut is not None else now >= self._known_from(day, code):
             try:
-                day, shut = self._rules.calendar.add_sessions(day, 1), None
+                day, shut = rules.calendar.add_sessions(day, 1), None
             except ToolError as error:
                 shut = shut or str(error)
         return day, shut
+
+    # --- one market or another --------------------------------------------------------------------
+
+    def _code(self, symbol: str) -> str:
+        """The code of a market that has days of its own in this account, and empty for the others:
+        those go by the account's own session."""
+        market = None if self._abroad is None else market_abroad(symbol)
+        return "" if market is None else market.code
+
+    def _market(self, symbol: str) -> MarketAbroad | None:
+        return (self._abroad or {}).get(self._code(symbol))
+
+    def _is_closed(self, symbol: str) -> bool:
+        """Whether its market was closed to the account since."""
+        return bool(self._code(symbol)) and self._market(symbol) is None
+
+    def _rules_of(self, code: str) -> ExchangeRules | None:
+        return (self._abroad or {})[code].rules if code else self._rules
+
+    def _session_of(self, symbol: str) -> date:
+        """The newest session of its market."""
+        if (market := self._market(symbol)) is None:
+            return self._book.session
+        return self._book.abroad.get(self._code(symbol)) or market.last_session()
+
+    def _day_of(self, symbol: str) -> tuple[date, str | None]:
+        """The day whose rules count for it now, and why no order can be placed for it, if so."""
+        if not (code := self._code(symbol)):
+            return self._day, self._shut
+        return self._days_abroad.get(code) or (self._session_of(symbol), None)
+
+    def _bought_in(self, session: date) -> dict[str, int]:
+        """What can't be sold on the day of that session, because it was bought on it."""
+        bought = self._ledger.bought_in(session)
+        return {symbol: n for symbol, n in bought.items() if not _same_day_selling(symbol)}
 
     # --- splits and bonuses -----------------------------------------------------------------------
 
@@ -1327,7 +1549,8 @@ class PaperAccount:
         For the stocks held or waited for, and those in ``also``.
         """
         session, today = self._book.session, self._now().astimezone(IST).date()
-        symbols = sorted({o.symbol for o in self._working()} | set(self._book.positions) | {*also})
+        # shortcut: India only. The made-up US shares never split; real ones need it here (#266).
+        symbols = sorted({*self._at_stake(""), *(s for s in also if not self._code(s))})
         if self._rules is None or today <= session or not symbols:
             return []
         found = self._provider.share_actions(symbols, session + timedelta(days=1), today)
@@ -1399,7 +1622,9 @@ class PaperAccount:
         """
         if self._fills_from == "trades":
             return self._traded.get(symbol)
-        session = self._book.session
+        session = self._session_of(symbol)
+        if (market := self._market(symbol)) is not None:
+            return market.closes([symbol], session, session).get(session, {}).get(symbol)
         closes = self._provider.raw_closes([symbol], start=session, end=session)
         for price in closes.to_numpy(dtype=float)[:, 0]:
             if _is_price(float(price)):
@@ -1407,14 +1632,19 @@ class PaperAccount:
         return None
 
     def unpriced(self) -> list[str]:
-        """Stocks held that have no price an order could be checked against now."""
+        """Stocks held that have no price an order could be checked against now. Those of a market
+        that is closed to the account are left out, because none can be ordered."""
         self.refresh()
-        fresh = self._is_fresh(self._now())
-        return [s for s in sorted(self._book.positions) if not fresh or self._quote(s) is None]
+        now = self._now()
+        held = [s for s in sorted(self._book.positions) if not self._is_closed(s)]
+        return [s for s in held if not self._is_fresh(now, s) or self._quote(s) is None]
 
-    def _is_fresh(self, now: datetime) -> bool:
-        """Whether the newest session is recent enough by the clock."""
-        day, allowed = self._book.session, self._limits.max_price_age_sessions
+    def _is_fresh(self, now: datetime, symbol: str) -> bool:
+        """Whether the newest session of its market is recent enough by the clock."""
+        day, allowed = self._session_of(symbol), self._limits.max_price_age_sessions
+        if (market := self._market(symbol)) is not None:
+            zone = US_MARKETS[self._code(symbol)].time_zone
+            return is_fresh(market.rules.calendar, day, now, zone, allowed)
         if day > now.astimezone(IST).date():
             return False
         latest = self._calendar.last_completed_session(now)
@@ -1428,22 +1658,27 @@ class PaperAccount:
         """Sector by symbol, for every stock the provider lists in this session."""
         if self._sectors is None or self._sectors[0] != self._book.session:
             found = {i.symbol: i.sector for i in listings(self._provider)}
+            for market in (self._abroad or {}).values():
+                found |= {i.symbol: i.sector for i in market.instruments()}
             self._sectors = (self._book.session, found)
         return self._sectors[1]
 
     def _limits_on_day(self, symbol: str) -> RiskLimits:
         """The account's limits, with what the exchange has set for ``symbol`` on that day."""
-        rule = None if self._rules is None else self._rules.rule(symbol, self._day)
+        if self._is_closed(symbol) or (rules := self._rules_of(self._code(symbol))) is None:
+            return self._limits
+        rule = rules.rule(symbol, self._day_of(symbol)[0])
         return self._limits if rule is None else with_rule(self._limits, symbol, rule)
 
     def _exchange_denial(self, symbol: str) -> Denial | None:
-        if self._rules is None:
+        if (rules := self._rules_of(self._code(symbol))) is None:
             return None
-        if self._shut is not None:
-            return Denial(ReasonCode.NO_SESSION, self._shut)
-        if self._rules.rule(symbol, self._day) is None:
+        day, shut = self._day_of(symbol)
+        if shut is not None:
+            return Denial(ReasonCode.NO_SESSION, shut)
+        if rules.rule(symbol, day) is None:
             return Denial(
-                ReasonCode.NOT_TRADABLE, f"{symbol} isn't on the exchange's list for {self._day}."
+                ReasonCode.NOT_TRADABLE, f"{symbol} isn't on the exchange's list for {day}."
             )
         return None
 
@@ -1484,20 +1719,21 @@ class PaperAccount:
         band, tick = limits.band(order.symbol), limits.tick(order.symbol)
         return band_block(order.side, last, *band_limits(previous, band, tick))
 
-    def _cost(self, order: Order, quantity: int, price: Decimal) -> Decimal:
+    def _cost(
+        self, order: Order, quantity: int, price: Decimal, day: date | None = None
+    ) -> Decimal:
         """The charges on a fill of ``order``, in the currency of its stock: the exchange's rates of
-        the day, when there are."""
-        currency = currency_of(order.symbol)
-        if self._rules is None and currency == RUPEES:
+        the day, when there are. ``day`` is the one of a waiting order abroad."""
+        currency, rules = currency_of(order.symbol), self._rules_of(self._code(order.symbol))
+        if rules is None and currency == RUPEES:
             dp = order.side == "BUY" or not self._sold_on_day(order.symbol)
             value = money(price) * quantity
             return broker_charges(self._day, order.side, value, self._cost_name, dp=dp).total
         price = money(price)
         if price <= 0:  # no price yet, and the checks refuse the order for that
             return ZERO
-        rules = self._rules
         trade = ChargeableTrade(
-            day=self._day,
+            day=day or self._day_of(order.symbol)[0],
             instrument_id=rules.instrument(order.symbol) if rules else InstrumentId(order.symbol),
             side=order.side,
             quantity=Quantity(quantity),
@@ -1525,7 +1761,14 @@ class PaperAccount:
             return
         quantity, now = order.remaining, self._now()
         # Prices, holdings and limits may have moved since the order was accepted.
-        context = self._context(order, last, now, price=price)
+        try:
+            context = self._context(order, last, now, price=price)
+        except NoRates as error:
+            if not self._code(order.symbol):
+                raise
+            # One order that can't be charged must not hold up the whole account.
+            self._cancel(order, ReasonCode.NOT_TRADABLE, f"Not filled when it was due. {error}")
+            return
         denial = decide(context, FILL_CHECKS)
         if denial is not None:
             self._cancel(order, denial.code, f"Not filled when it was due. {denial.reason}")
@@ -1552,7 +1795,7 @@ class PaperAccount:
         entry = Entry(
             sequence=self._ledger.next_sequence,
             at=now,
-            session=self._day,
+            session=self._day_of(order.symbol)[0],
             postings=fill.postings(position.quantity, position.cost),
             kind="FILL",
             fill=fill,
@@ -1563,7 +1806,8 @@ class PaperAccount:
             order.filled_at = now
         self._ledger.post(entry)
         position.quantity += quantity if order.side == "BUY" else -quantity
-        if order.side == "BUY" and entry.session == book.session:
+        settles = not _same_day_selling(order.symbol)
+        if order.side == "BUY" and entry.session == book.session and settles:
             position.bought_this_session += quantity
         position.last_price = last
         book.positions[order.symbol] = position
@@ -1608,16 +1852,25 @@ class PaperAccount:
 
     def _ordered(self, ticket: OrderTicket) -> str:
         symbol = ticket.symbol.strip().upper()
-        market = US_MARKETS.get(symbol.partition(":")[0])
-        if market is None or market.takes_orders or (self._rates is not None and us_market_open()):
+        market = market_abroad(symbol)
+        if market is None or market.takes_orders:
+            return symbol
+        if self._abroad is None:
+            is_open = self._rates is not None and us_market_open()
+        else:
+            is_open = market.code in self._abroad
+        if is_open:
             return symbol
         raise ToolError(f"{market.name} takes no orders here. Nothing was placed.")
 
-    def _rate(self, currency: str) -> Decimal | None:
-        """Rupees for one unit on the account's day. None if that isn't known."""
+    def _rate(self, currency: str) -> KnownRate | None:
+        """Rupees for one unit on the day of the newest session. None if that isn't known."""
         book = self._book
-        rate = None if self._rates is None else self._rates(currency, book.opened or book.session)
-        return rate if rate is not None and rate.is_finite() and rate > 0 else None
+        day = max(book.opened or book.session, *book.abroad.values(), date.min)
+        rate = None if self._rates is None else self._rates(currency, day)
+        if isinstance(rate, Decimal):
+            rate = KnownRate(rate)
+        return rate if rate is not None and rate.value.is_finite() and rate.value > 0 else None
 
     def _mark_rates(self) -> None:
         """Where no newer rate is known the last one stays, so that a stop never needs one."""
@@ -1631,7 +1884,7 @@ class PaperAccount:
             return Decimal(amount)
         if (purse := self._book.purses.get(currency)) is None:
             raise CurrencyMismatch(f"There is no rate to count {currency} in rupees.")
-        return money(amount * purse.rate)
+        return money(amount * purse.rate.value)
 
     def _build(
         self, ticket: OrderTicket, last: Decimal | None, strategy_id: str | None, now: datetime
@@ -1663,6 +1916,7 @@ class PaperAccount:
         value = price * order.remaining
         exposure, sectors, reserved = self._committed(order)
         held, currency = book.positions.get(symbol), currency_of(symbol)
+        market, rate = self._market(symbol), None if currency == RUPEES else self._rate(currency)
         purse = book.purses.get(currency) or _Purse.of(Money(0, currency))
         second = now - timedelta(seconds=1)
         company, today = self._company, book.opened or book.session
@@ -1682,10 +1936,11 @@ class PaperAccount:
             value=value,
             charges=self._cost(order, order.remaining, price),
             last=last,
-            session=book.session,
+            session=self._session_of(symbol),
+            loss_session=book.session,
             listed=symbol in self._sector_of(),
-            simulated_ok=self._provider.synthetic == self._synthetic,
-            fresh=self._is_fresh(now),
+            simulated_ok=(market or self._provider).synthetic == self._synthetic,
+            fresh=self._is_fresh(now, symbol),
             equity=self._equity(),
             day_start_equity=book.day_start_equity,
             peak_equity=book.peak_equity,
@@ -1716,7 +1971,7 @@ class PaperAccount:
             names=frozenset(exposure),
             company=company,
             currency=currency,
-            rate=None if currency == RUPEES else self._rate(currency),
+            rate=None if rate is None else rate.value,
         )
 
     def _committed(
@@ -1733,7 +1988,8 @@ class PaperAccount:
             if other.side == "BUY" and other is not leaving_out:
                 at_most = self._expected_price(other)
                 worth, currency = at_most * other.remaining, currency_of(other.symbol)
-                needed = worth + self._cost(other, other.remaining, at_most)
+                day = other.fills_on if self._code(other.symbol) else None
+                needed = worth + self._cost(other, other.remaining, at_most, day)
                 reserved[currency] = reserved.get(currency, ZERO) + needed
                 exposure[other.symbol] = exposure.get(other.symbol, ZERO) + self._in_rupees(
                     worth, currency
@@ -1751,6 +2007,8 @@ class PaperAccount:
 
     def _unsettled(self, symbol: str, day: date) -> int:
         """Shares that can't be sold on ``day``, because they were bought on it."""
+        if _same_day_selling(symbol):
+            return 0
         if day <= self._book.session:
             return self._book.positions[symbol].bought_this_session
         return self._ledger.bought_in(day).get(symbol, 0)
@@ -1844,7 +2102,7 @@ class PaperAccount:
             compare(f"{name}realised", -balances.get("realised", currency), purse.realised)
             if purse.cash < 0:
                 compare(f"{name}cash", "0 or more", purse.cash)
-        bought = self._ledger.bought_in(book.session)
+        bought = self._bought_in(book.session)
         for symbol in sorted(set(balances.shares) | set(book.positions)):
             currency = currency_of(symbol)
             p = book.positions.get(symbol) or _Position(Money(0, currency))
@@ -1930,7 +2188,7 @@ class PaperAccount:
             return []
         self._halt(why, Actor(ActorKind.PERSON, who))
         book = self._book
-        bought = self._ledger.bought_in(book.session)
+        bought = self._bought_in(book.session)
         for currency in balances.currencies:
             if currency not in book.purses:
                 book.purses |= self._purses({currency: ZERO})
@@ -2023,16 +2281,22 @@ class PaperAccount:
                 "cash": str(purse.cash),
                 "realised": str(purse.realised),
                 "charges": str(purse.charges),
-                "rate": str(purse.rate),
+                **_rate_state(purse.rate),
             }
             for currency, purse in book.purses.items()
             if currency != RUPEES
         }
         if others:
             extra["purses"] = others
+        if book.abroad:
+            extra["abroad"] = {code: day.isoformat() for code, day in book.abroad.items()}
         return {
             **extra,
-            "version": CURRENCIES_VERSION if others else STATE_VERSION,
+            "version": MARKETS_VERSION
+            if book.abroad
+            else CURRENCIES_VERSION
+            if others
+            else STATE_VERSION,
             "account_id": self.account_id,
             "synthetic": self._synthetic,
             "starting_cash": str(self.starting_cash),
@@ -2077,6 +2341,7 @@ class PaperAccount:
         rules: ExchangeRules | None = None,
         finished: FinishedOrders | None = None,
         rates: Rates | None = None,
+        abroad: Mapping[str, MarketAbroad] | None = None,
     ) -> PaperAccount:
         """Rebuild an account saved with :meth:`to_state`, in this or an earlier version.
 
@@ -2084,7 +2349,7 @@ class PaperAccount:
         """
         if state.get("version") == 1:
             state = _from_version_1(state, provider, account_id or "paper")
-        if state.get("version") not in (STATE_VERSION, CURRENCIES_VERSION):
+        if state.get("version") not in (STATE_VERSION, CURRENCIES_VERSION, MARKETS_VERSION):
             raise ValueError(f"can't read paper account state version {state.get('version')!r}")
         if state["synthetic"] != provider.synthetic:
             raise ValueError("the saved account used a different kind of price data")
@@ -2101,6 +2366,7 @@ class PaperAccount:
             rules=rules,
             finished=finished,
             rates=rates,
+            abroad=abroad,
             # So that loading reads no prices, and the kill switch works when they are down.
             session=date.fromisoformat(state["session"]),
         )
@@ -2125,7 +2391,7 @@ class PaperAccount:
                 cash=Money(p["cash"], currency),
                 realised=Money(p["realised"], currency),
                 charges=Money(p["charges"], currency),
-                rate=Decimal(p.get("rate", 1)),
+                rate=_rate_from(p),
             )
             for currency, p in {RUPEES: state, **state.get("purses", {})}.items()
         }
@@ -2140,6 +2406,7 @@ class PaperAccount:
                 for symbol, day, ratio in state.get("went_ex", ())
             ],
             opened=None if state.get("opened") is None else date.fromisoformat(state["opened"]),
+            abroad={c: date.fromisoformat(day) for c, day in state.get("abroad", {}).items()},
         )
         for symbol, p in state["positions"].items():
             book.positions[symbol] = _Position(
@@ -2159,6 +2426,7 @@ class PaperAccount:
         self._book = book
         self._old_client_ids = dict.fromkeys(state.get("old_client_ids", ()))
         self._day, self._shut = book.session, None
+        self._days_abroad = {code: (day, None) for code, day in book.abroad.items()}
         self._by_client_id = {
             o.client_order_id: o.id for o in book.orders.values() if o.client_order_id is not None
         }
@@ -2253,6 +2521,31 @@ def _newest_session(provider: MarketDataProvider) -> date:
         return _NO_SESSION
 
 
+def _same_day_selling(symbol: str) -> bool:
+    market = market_abroad(symbol)
+    return market is not None and market.same_day_selling
+
+
+def _rate_state(rate: KnownRate) -> dict[str, Any]:
+    """Only what is known of it."""
+    known = {
+        "rate_as_of": None if rate.as_of is None else rate.as_of.isoformat(),
+        "rate_source": rate.source,
+        "rate_synthetic": rate.synthetic,
+    }
+    return {"rate": str(rate.value), **{k: v for k, v in known.items() if v is not None}}
+
+
+def _rate_from(saved: Mapping[str, Any]) -> KnownRate:
+    as_of = saved.get("rate_as_of")
+    return KnownRate(
+        value=Decimal(saved.get("rate", 1)),
+        as_of=None if as_of is None else datetime.fromisoformat(as_of),
+        source=saved.get("rate_source"),
+        synthetic=saved.get("rate_synthetic"),
+    )
+
+
 def _ratio(action: ShareAction) -> Fraction:
     return Fraction(action.ratio).limit_denominator(1000)  # 1.3333333 means 4 for 3
 
@@ -2279,6 +2572,7 @@ def _signed(operator: str | None, reason: str | None) -> tuple[str, str]:
 
 __all__ = [
     "CURRENCIES_VERSION",
+    "MARKETS_VERSION",
     "STATE_VERSION",
     "AccountSnapshot",
     "AccountUse",
@@ -2293,6 +2587,8 @@ __all__ = [
     "IllegalTransition",
     "InstrumentRule",
     "KillSwitchView",
+    "KnownRate",
+    "MarketAbroad",
     "OrderChange",
     "OrderIdReused",
     "OrderPreview",

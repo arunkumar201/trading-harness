@@ -1,7 +1,8 @@
 """One name for an instrument across every provider: ``NSE:RELIANCE``, ``BSE:500325``.
 
 US names such as ``NYSE:HARBYLUX`` are refused unless ``US_SAMPLE_MARKET=true`` is set in the
-environment, so with the market closed no list, search or chart can hold one.
+environment, so with the market closed no list, search or chart can hold one. What an account holds
+stays there when its market closes: :meth:`InstrumentId.held` reads and writes those names.
 """
 
 from __future__ import annotations
@@ -50,6 +51,15 @@ class InstrumentId(str):
         """``symbol`` may carry its exchange already, as :attr:`key` writes a BSE listing."""
         return cls(symbol if ":" in symbol else f"{exchange}:{symbol}")
 
+    @classmethod
+    def held(cls, symbol: str) -> InstrumentId:
+        """As :meth:`of`, for a share that an account has or had, whether or not its market is open
+        now. Never for a name that somebody asks for."""
+        value = symbol if ":" in symbol else f"NSE:{symbol}"
+        if _PATTERN.fullmatch(value) is None:
+            raise ValueError(f"An instrument id looks like NSE:RELIANCE, not {symbol!r}.")
+        return super().__new__(cls, value)
+
     @property
     def exchange(self) -> str:
         return self.partition(":")[0]
@@ -92,8 +102,12 @@ class InstrumentId(str):
 
 
 def company_of(symbol: str) -> str:
-    """The same for both listings of a company: ``RELIANCE`` for ``BSE:RELIANCE`` too."""
-    return symbol.rpartition(":")[2]
+    """The same for both listings of a company: ``RELIANCE`` for ``BSE:RELIANCE`` too.
+
+    A US share keeps its exchange, or it would count as an Indian company with the same letters.
+    """
+    exchange, _, name = symbol.rpartition(":")
+    return symbol if exchange in US_EXCHANGES else name
 
 
 __all__ = ["EXCHANGES", "US_EXCHANGES", "InstrumentId", "company_of", "us_market_open"]

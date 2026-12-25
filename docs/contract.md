@@ -332,15 +332,19 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   that filled before it was kept. `currency` is that of its prices and charges.
 // AccountSnapshot {"cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid",
 //   "balances":[{"currency":"INR","cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid"}],
-//   "positions":[{"symbol","currency":"INR","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
+//   "total":null|{"currency":"INR","equity","cash","holdings","rates":[{"currency":"USD","rate","as_of","source","synthetic"}]},
+//   "positions":[{"symbol","currency":"INR","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity",
+//     "priced_on":"date"|null}],
 //   "orders":[OrderView],"limits":RiskLimits,"trading_state":"ACTIVE|REDUCING|HALTED","trading_state_reason":null,
 //   "kill_switch":{"engaged":false,"reason":null},"synthetic":true,"as_of":"date"}
 // kill_switch.engaged is true exactly when trading_state is HALTED.
 // `balances` has one entry for each currency the account has, rupees first, with every amount in that currency. The six
-//   amounts beside it are those of the rupees again. No field adds two currencies up, and a client must not either. Every
-//   account here has rupees only for now. An order in another currency is paid from the cash in that currency alone: with too little
-//   of it the order is refused with `INSUFFICIENT_CASH`, and without an exchange rate with `NO_EXCHANGE_RATE`, because the limits
-//   are in rupees and count the whole account.
+//   amounts beside it are those of the rupees again. Only `total` adds currencies up, and a client must not. It is null for an
+//   account with rupees only. `cash` and `holdings` add up to its `equity`, which the risk limits go by, and `rates` says by which
+//   rate, from when and from whom. `priced_on` is the session of `last_price` of a share outside India, and null for an Indian one.
+//   Every account here has rupees only for now. An order in another currency is paid from the cash in that currency alone: with too
+//   little of it the order is refused with `INSUFFICIENT_CASH`, and without an exchange rate with `NO_EXCHANGE_RATE`, because the
+//   limits are in rupees and count the whole account.
 // RiskLimits {"version","max_order_value","max_quantity","max_position_pct","max_sector_pct","max_gross_exposure_pct",
 //   "max_open_positions","max_daily_loss","max_drawdown_pct","price_collar_pct","circuit_band_pct","tick_size",
 //   "max_orders_per_second","max_auto_fills_per_strategy","max_price_age_sessions","instrument_rules"}

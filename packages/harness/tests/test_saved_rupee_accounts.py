@@ -14,7 +14,7 @@ from harness.testing import SessionClock
 from rupee_story import SAVED, play, prices, written
 
 STORY: dict[str, Any] = json.loads(SAVED.read_text(encoding="utf-8"))
-_NEW = {"balances", "currency"}
+_NEW = {"balances", "currency", "total", "priced_on"}
 
 
 def without_new(value: Any) -> Any:
@@ -52,6 +52,7 @@ def test_the_figures_after_the_upgrade_are_those_from_before() -> None:
     assert rupees.currency == "INR"
     for name in ("cash", "equity", "starting_cash", "realised_pnl", "unrealised_pnl"):
         assert str(getattr(shown, name)) == str(getattr(rupees, name)) == before[name]
+    assert shown.total is None and {p.priced_on for p in shown.positions} == {None}
     assert {p.currency for p in shown.positions} | {o.currency for o in shown.orders} == {"INR"}
 
 

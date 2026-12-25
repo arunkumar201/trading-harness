@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from harness.calendar import close_of
+from harness.calendar import close_for
 from harness.domain import RUPEES
 from harness.events import DomainEvent
 from harness.markets import currency_of
@@ -404,7 +404,7 @@ class Order:
         self.average_price = average
         self.charges += charges
         self.last_fill = sequence
-        self.filled_at = None if session is None else close_of(session)
+        self.filled_at = None if session is None else close_for(self.symbol, session)
 
     def is_for(self, ticket: OrderTicket) -> bool:
         """Whether ``ticket`` asks for this same order, whatever its id."""

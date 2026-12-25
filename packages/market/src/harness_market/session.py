@@ -113,6 +113,11 @@ class MarketCalendar:
             )
         return day in self._special or self.base.is_session(day)
 
+    def holiday(self, day: date) -> str | None:
+        """The name of the holiday on ``day``, if its list has one."""
+        year = ALL_CALENDARS.get((self.exchange, day.year))
+        return None if year is None else year.holidays.get(day)
+
     def is_settlement_day(self, day: date) -> bool:
         """True when trades can settle on ``day``. Weekends never settle, even with a session."""
         year = ALL_CALENDARS.get((self.exchange, day.year))

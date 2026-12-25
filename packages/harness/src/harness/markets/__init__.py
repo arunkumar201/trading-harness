@@ -2,7 +2,8 @@
 
 Trading days and holidays stay in :mod:`harness.calendar`, and those of the US exchanges in
 ``harness_market.session``. The US market has made-up shares only. It is closed unless the setting
-``US_SAMPLE_MARKET`` is ``true``, and it takes no orders either way.
+``US_SAMPLE_MARKET`` is ``true``. Then a practice account that is given the market takes orders
+there.
 """
 
 from __future__ import annotations
@@ -37,7 +38,11 @@ class Market:
     price_step: Decimal | None = None
     """The smallest change in price. None when each share has its own."""
     takes_orders: bool = True
-    """False: not even paper orders."""
+    """False: only an account that is given the market takes orders there, for practice."""
+    same_day_selling: bool = False
+    """Whether shares can be sold on the day they were bought."""
+    daily_band: bool = True
+    """Whether a share may move only so far from its last close in a day."""
 
 
 def _indian(code: str, name: str) -> Market:
@@ -69,6 +74,8 @@ def _american(code: str, name: str) -> Market:
         # Shares at one dollar or more.
         price_step=Decimal("0.01"),
         takes_orders=False,
+        same_day_selling=True,
+        daily_band=False,
     )
 
 
@@ -112,12 +119,18 @@ def market_of(instrument_id: str) -> Market:
     return get_market(InstrumentId(instrument_id).exchange)
 
 
-def currency_of(symbol: str) -> str:
-    """What a share is paid in, by the symbol that prices and accounts go by.
+def market_abroad(symbol: str) -> Market | None:
+    """The market of a share outside India, by the symbol that prices and accounts go by. None for
+    an Indian one.
 
-    The same while its market is closed, so that an account can always tell what it holds.
+    The same while that market is closed, so that an account can always tell what it holds.
     """
-    market = US_MARKETS.get(symbol.partition(":")[0])
+    return US_MARKETS.get(symbol.partition(":")[0])
+
+
+def currency_of(symbol: str) -> str:
+    """What a share is paid in, also while its market is closed."""
+    market = market_abroad(symbol)
     return RUPEES if market is None else market.currency
 
 
@@ -132,6 +145,7 @@ __all__ = [
     "Market",
     "currency_of",
     "get_market",
+    "market_abroad",
     "market_of",
     "open_markets",
 ]
