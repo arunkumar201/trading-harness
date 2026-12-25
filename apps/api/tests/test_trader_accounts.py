@@ -446,6 +446,40 @@ async def test_nor_a_stop_of_the_server(
         assert [(o["id"], o["reason_code"]) for o in his] == [(order["id"], "TRADING_HALTED")]
 
 
+async def test_a_start_that_the_halt_file_refuses_starts_nothing(
+    connect: Connect, logins: dict[str, str], tmp_path: Path
+) -> None:
+    core = partial(FleetProcess, logins["harness_core"], tmp_path / "run")
+    async with desk(connect, core) as company:
+        assert company.core is not None
+        await company.give_own_accounts()
+        stop = {"state": "HALTED", "reason": "Something is wrong"}
+        assert (await company["mira"].post(STATE, json=stop)).status_code == 200
+        file = company.core.folder / "HALT"
+        file.touch()
+        go = {"state": "ACTIVE", "reason": "Go on"}
+        assert (await company["asha"].post(STATE, json=go)).status_code == 409
+        file.unlink()
+        late = await company.add("nina", Role.TRADER)  # follows the company and nothing else
+        assert (await buy(late))["reason_code"] == "TRADING_HALTED"
+        assert (await company["asha"].post(STATE, json=go)).status_code == 200
+
+
+async def test_a_start_says_when_only_ones_own_account_is_away(
+    connect: Connect, logins: dict[str, str], tmp_path: Path
+) -> None:
+    """All the others trade again, so the answer can't be that nothing was changed."""
+    core = partial(FleetProcess, logins["harness_core"], tmp_path / "run")
+    async with desk(connect, core) as company:
+        await company.give_own_accounts()
+        await company["mira"].post(STATE, json={"state": "HALTED", "reason": "Stop"})
+        await _away(company, "asha")
+        reply = await company["asha"].post(STATE, json={"state": "ACTIVE", "reason": "Go on"})
+        assert (await account(company["mira"]))["trading_state"] == "ACTIVE"
+        assert (reply.status_code, reply.json()["error"]["code"]) == (503, "not_writer")
+        assert "done for your company" in reply.json()["error"]["message"]
+
+
 async def test_a_hundred_accounts_come_back_with_matching_books(
     connect: Connect, logins: dict[str, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

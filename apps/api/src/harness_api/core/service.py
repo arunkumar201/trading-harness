@@ -293,6 +293,15 @@ class Core:
             log.warning("execution_behind", error=type(error).__name__)
         return result
 
+    def may_start(self) -> None:
+        """Raise while the server holds trading stopped, for every account."""
+        if self.halt.engaged():
+            raise ApiError(
+                409,
+                "conflict",
+                "The halt file still stops trading. See docs/runbooks/kill-switch.md.",
+            )
+
     async def _watch_halt_file(self) -> None:
         while True:
             await asyncio.sleep(_HALT_CHECK_SECONDS)
@@ -387,12 +396,8 @@ class Core:
                 raise ApiError(409, "conflict", f"{explain(report)} Nothing was reset.")
             return await self.paper.reset(command.starting_cash, command.reason)
         if isinstance(command, SetTradingState):
-            if command.state != "HALTED" and self.halt.engaged():
-                raise ApiError(
-                    409,
-                    "conflict",
-                    "The halt file still stops trading. See docs/runbooks/kill-switch.md.",
-                )
+            if command.state != "HALTED":
+                self.may_start()
             if command.state != "HALTED" and not (report := await self.recovery.check()).ok:
                 raise refuse(report)
             return await self.paper.set_trading_state(command.state, command.reason)

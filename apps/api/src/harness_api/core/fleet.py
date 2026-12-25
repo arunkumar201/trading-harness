@@ -25,6 +25,7 @@ from harness_api.context import acting_as
 from harness_api.core.commands import Request, SetLimits, SetTradingState, not_writer
 from harness_api.core.company import Company, everywhere
 from harness_api.core.service import Core
+from harness_api.http import ApiError
 from harness_api.trader_accounts import AccountKey, TraderAccounts
 
 log = structlog.get_logger("harness_api.core")
@@ -40,6 +41,9 @@ _TRY_AGAIN_SECONDS = 15.0
 _AT_ONCE = 10
 _PLACE_SECONDS = 5.0
 _NEXT_SECONDS = 0.1
+_ONLY_MINE_AWAY = (
+    "This was done for your company, but your own account isn't open now. Look at it in a minute."
+)
 
 
 @dataclass(slots=True)
@@ -81,6 +85,8 @@ class Fleet:
     async def submit(self, request: Request) -> Any:
         """Run a command on the account of whoever sent it. The rows say which that is."""
         command = request.command
+        if isinstance(command, SetTradingState) and command.state != "HALTED":
+            self.first.may_start()  # before the company changes
         with acting_as(request.sender.caller()):
             told = (
                 await self._company.set_state(command.state, command.reason)
@@ -90,7 +96,14 @@ class Fleet:
             )
             mine = await self._known.mine()
             others = [key for key in await self._known.ours() if key != mine] if told else []
-        return await everywhere(self._on(mine, request), [self._on(key, request) for key in others])
+        try:
+            return await everywhere(
+                self._on(mine, request), [self._on(key, request) for key in others]
+            )
+        except ApiError as error:
+            if told and error.code == "not_writer":
+                raise ApiError(503, error.code, _ONLY_MINE_AWAY) from None
+            raise
 
     async def _on(self, key: AccountKey, request: Request) -> Any:
         core = self.find(key)
