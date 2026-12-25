@@ -29,7 +29,7 @@ from harness_prediction import (
     ForecastSpec,
     MarketData,
     TrainSettings,
-    train,
+    recorded_train,
 )
 from harness_prediction.registry import RegistryError
 from harness_prediction.universe import most_traded
@@ -67,6 +67,7 @@ class Asked:
     years: int
     memory_mb: int
     real_moves: tuple[str, ...]
+    commit: str = ""
 
 
 def _as_who_asked(run: Run) -> AbstractContextManager[None]:
@@ -105,11 +106,18 @@ def training_data(provider: MarketDataProvider, asked: Asked) -> MarketData:
 
 
 def _fit(folder: Path, asked: Asked) -> str:
-    """Runs in a process of its own, which can be stopped while it trains."""
+    """Runs in a process of its own, which can be stopped while it trains. The run is written
+    down under ``folder``: see ``harness-prediction report``."""
     limit_memory(asked.memory_mb)
-    data = training_data(loaded(), asked)
-    files = FileModelRegistry(folder / "models")
-    return train(data, asked.spec, asked.settings, files, threads=_THREADS).model_id
+    card = recorded_train(
+        folder,
+        asked.spec,
+        asked.settings,
+        lambda: training_data(loaded(), asked),
+        commit=asked.commit,
+        threads=_THREADS,
+    )
+    return card.model_id
 
 
 class ModelJobs:
@@ -126,6 +134,7 @@ class ModelJobs:
         is_on: Callable[[str], bool] = lambda integration: False,
         real: TrainSettings | None = None,
         made_up: TrainSettings = SAMPLE,
+        commit: str = "",
     ) -> None:
         """``sample`` says what kind of prices the app has. ``real`` and ``made_up`` are how a
         model is trained and tested on each."""
@@ -139,6 +148,7 @@ class ModelJobs:
         self._is_on = is_on
         self._real = real or TrainSettings()
         self._made_up = made_up
+        self._commit = commit
 
     def functions(self) -> Mapping[str, JobFunction]:
         return {TRAIN: self._train, STAGE: self._stage}
@@ -163,6 +173,7 @@ class ModelJobs:
             years=chosen.years,
             memory_mb=chosen.memory_mb,
             real_moves=tuple(chosen.real_moves),
+            commit=self._commit,
         )
 
     async def _train(self, run: Run) -> None:

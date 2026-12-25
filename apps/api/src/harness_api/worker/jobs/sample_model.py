@@ -21,7 +21,7 @@ from harness_prediction import (
     ForecastSpec,
     MarketData,
     TrainSettings,
-    train,
+    recorded_train,
 )
 from harness_prediction.adapters import market_data_from_panel
 
@@ -59,9 +59,8 @@ def sample_data(provider: MarketDataProvider) -> MarketData:
 
 def _train(folder: Path, spec: ForecastSpec, settings: TrainSettings) -> str:
     """Runs in a process of its own, which can be stopped while it trains."""
-    data = sample_data(loaded())
-    files = FileModelRegistry(folder / "models")
-    return train(data, spec, settings, files, threads=_THREADS).model_id
+    card = recorded_train(folder, spec, settings, lambda: sample_data(loaded()), threads=_THREADS)
+    return card.model_id
 
 
 class SampleModels:

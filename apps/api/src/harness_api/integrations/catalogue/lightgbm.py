@@ -59,6 +59,7 @@ def _jobs(services: Services) -> Mapping[str, IntegrationJob]:
         lambda: nightly.last_session(utc_now()),
         sample=services.provider.synthetic,
         is_on=services.integrations.is_on,
+        commit=env.code_version,
     )
     plans = {"forecast_day": nightly.plan, "sample_model": samples.plan, TRAIN: made.plan}
     functions = {**nightly.functions(), **samples.functions(), **made.functions()}
