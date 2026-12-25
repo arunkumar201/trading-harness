@@ -12,6 +12,7 @@ from harness_market.session import CalendarGap
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from harness_api import account_checks
 from harness_api.data_status import late_at, trading_days
 from harness_api.db import ForecastRow, JobRow, WorldEventRow, is_up
 from harness_api.schemas import DataFreshness, StatusPart, StatusView
@@ -39,11 +40,12 @@ _BOOKS = {
 async def status_view(app: Services, trading: dict[str, Any]) -> StatusView:
     """``trading`` is what ``/services`` says about it."""
     now = datetime.now(UTC)
-    database, cache, connectors, work, data = await asyncio.gather(
+    database, cache, connectors, work, check, data = await asyncio.gather(
         is_up(app.engine),
         app.cache.state(),
         app.registry.statuses(),
         _work(app, now),
+        _account_check(app, now),
         _data(app, now),
     )
     parts = [
@@ -71,6 +73,7 @@ async def status_view(app: Services, trading: dict[str, Any]) -> StatusView:
             else "No AI model is connected. It answers common questions by fixed rules.",
         ),
         work,
+        *check,
     ]
     if cache != "not_configured":
         parts.append(
@@ -140,6 +143,14 @@ async def _work(app: Services, now: datetime) -> StatusPart:
     return part("ok", "No backtest or evening job is waiting too long.")
 
 
+async def _account_check(app: Services, now: datetime) -> list[StatusPart]:
+    try:
+        async with asyncio.timeout(2):
+            return [await account_checks.status_part(app.sessions, now)]
+    except (SQLAlchemyError, OSError, TimeoutError):
+        return []  # the database has a line of its own
+
+
 async def _data(app: Services, now: datetime) -> list[DataFreshness]:
     return [_daily(app, now), _live(app, now), *await _saved(app, now)]
 
@@ -193,7 +204,7 @@ def _live(app: Services, now: datetime) -> DataFreshness:
             state="none",
             detail="Not connected. Screens show the last daily price instead.",
         )
-    newest, simulated = app.live.newest()
+    newest, simulated, stale = app.live.newest()
     if newest is None:
         return DataFreshness(
             key="live", title=title, state="none", detail="No price has come in yet."
@@ -205,6 +216,14 @@ def _live(app: Services, now: datetime) -> DataFreshness:
             state="sample",
             at=newest,
             detail="Made-up prices that move, also when the market is closed.",
+        )
+    if stale:
+        return DataFreshness(
+            key="live",
+            title=title,
+            state="late",
+            at=newest,
+            detail="The feed is not sending. The last prices it gave are marked as old.",
         )
     old = now - newest > _LIVE_IS_OLD
     return DataFreshness(

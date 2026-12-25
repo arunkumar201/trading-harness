@@ -16,14 +16,13 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from . import rules
 from .challengers import challenger_check, compare
 from .costs import round_trip_cost
-from .data import MarketData
+from .data import MarketData, NotEnoughHistory
 from .evaluate import (
-    MIN_BLOCKS,
     MODEL,
     TrainSettings,
-    block_length,
     build_report,
     head_factories,
     out_of_sample,
@@ -44,6 +43,7 @@ from .models import ForecastModel, fit_model
 from .registry import ModelExistsError, ModelNotFoundError, ModelRegistry
 from .tracking import NullTracker, RunTracker
 from .types import (
+    DEFAULT_SPECS,
     DataKind,
     Forecast,
     ForecastSpec,
@@ -60,7 +60,6 @@ IST = ZoneInfo("Asia/Kolkata")
 MARKET_OPEN = time(9, 15)
 MARKET_CLOSE = time(15, 30)
 _LIBRARIES = ("lightgbm", "numpy", "pandas", "scikit-learn")
-MIN_TEST_SESSIONS = 250
 
 
 class ReproductionError(RuntimeError):
@@ -71,7 +70,7 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _versions() -> dict[str, str]:
+def library_versions() -> dict[str, str]:
     return {"python": platform.python_version()} | {n: metadata.version(n) for n in _LIBRARIES}
 
 
@@ -112,7 +111,7 @@ def release_checks(
     add("no_survivorship_bias", bias is None, bias or "universe includes stocks that left")
     add("no_lookahead", lookahead is None, lookahead or "features rebuilt from cut data match")
     sessions = number("test_sessions")
-    needed = max(MIN_TEST_SESSIONS, MIN_BLOCKS * block_length(horizon))
+    needed = rules.sessions_needed(horizon)
     add(
         "enough_test_data",
         sessions >= needed,
@@ -128,6 +127,32 @@ def release_checks(
     return tuple(checks)
 
 
+def real_run_checks(spec: ForecastSpec, settings: TrainSettings) -> tuple[ReleaseCheck, ...]:
+    """What a run on real prices must also pass: docs/models/pass-rules.md."""
+    # Either set of features is allowed. Both runs are listed in the report.
+    written = TrainSettings(most_stocks=rules.MOST_STOCKS, features=settings.features)
+    differs = [
+        name
+        for name in TrainSettings.model_fields
+        if getattr(settings, name) != getattr(written, name)
+    ]
+    if spec not in DEFAULT_SPECS:
+        differs.append("target or loss")
+    return (
+        ReleaseCheck(
+            name="settings_follow_the_rules",
+            passed=not differs,
+            detail=f"settings unlike the written ones: {', '.join(sorted(differs)) or 'none'}",
+        ),
+        ReleaseCheck(
+            name="renamed_stocks_joined",
+            passed=rules.RENAMES_JOINED,
+            detail="renamed stocks are "
+            + ("joined" if rules.RENAMES_JOINED else "not joined to their old prices yet"),
+        ),
+    )
+
+
 def _build(
     data: MarketData,
     spec: ForecastSpec,
@@ -139,7 +164,7 @@ def _build(
     build = builder_of(settings.features)
     frame = build(data)
     if frame.empty:
-        raise ValueError("no stock has enough history to build features")
+        raise NotEnoughHistory("no stock has enough history to build features")
     names = feature_names(frame)
     try:
         assert_no_lookahead(data, frame, build=build)
@@ -152,6 +177,8 @@ def _build(
     tested = out_of_sample(frame, labels, names, calendar, embargo, settings, threads)
     report = build_report(tested, spec, settings)
     checks = release_checks(data, report, lookahead, horizon=spec.horizon)
+    if data.kind is DataKind.REAL:
+        checks = (*checks, *real_run_checks(spec, settings))
     if settings.features != CORE:
         core = tuple(name for name in names if name in FEATURES)
         usual = out_of_sample(frame, labels, core, calendar, embargo, settings, threads)
@@ -180,7 +207,7 @@ def _build(
         "code": code,
         "spec": spec.model_dump(mode="json"),
         "settings": settings.model_dump(mode="json"),
-        "libraries": _versions(),
+        "libraries": library_versions(),
         "files": {n: hashlib.sha256(b).hexdigest() for n, b in sorted(artifacts.items())},
         "report": _stable(report),
         "checks": [c.model_dump(mode="json") for c in checks],
@@ -202,7 +229,7 @@ def _build(
         feature_names=names,
         feature_fingerprint=features,
         settings=settings.model_dump(mode="json"),
-        library_versions=_versions(),
+        library_versions=library_versions(),
         code_version=code,
         checks=checks,
         report=report,
@@ -248,16 +275,31 @@ def reproduce(
     card = registry.card(model_id)
     if data.fingerprint() != card.data_fingerprint:
         raise ReproductionError("this is not the data the model was trained on")
-    if _versions() != card.library_versions:
+    if library_versions() != card.library_versions:
         raise ReproductionError(f"library versions differ; the model used {card.library_versions}")
     if source_fingerprint() != card.code_version:
         raise ReproductionError("the package code has changed since the model was trained")
     settings = TrainSettings.model_validate(card.settings)
     again, _ = _build(data, card.spec, settings, threads, _now)
     if again.model_id != model_id:
-        differs = "report" if _stable(again.report) != _stable(card.report) else "model"
+        figures = _differences(_stable(card.report), _stable(again.report))
+        differs = f"report ({', '.join(figures[:10])})" if figures else "model"
         raise ReproductionError(f"training again gave a different {differs}, {again.model_id}")
     return card
+
+
+def _differences(before: Any, after: Any, path: str = "report") -> list[str]:
+    """Where two reports differ. Names only, no values."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        return [
+            found
+            for key in sorted(before.keys() | after.keys())
+            for found in _differences(before.get(key), after.get(key), f"{path}.{key}")
+        ]
+    if isinstance(before, list) and isinstance(after, list) and len(before) == len(after):
+        pairs = zip(before, after, strict=True)
+        return [f for i, (a, b) in enumerate(pairs) for f in _differences(a, b, f"{path}.{i}")]
+    return [] if before == after else [path]
 
 
 def next_weekday(session: date) -> date:
@@ -431,7 +473,9 @@ __all__ = [
     "ReproductionError",
     "answer",
     "forecast",
+    "library_versions",
     "next_weekday",
+    "real_run_checks",
     "release_checks",
     "reproduce",
     "summary",

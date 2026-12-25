@@ -65,9 +65,9 @@ cd vendor/vibe-trading && uv run --locked --all-packages pytest
 
 ## Before using numbers from the India engine
 
-Money is float, charges are fixed defaults, and every stock gets one 20% circuit band. Use it for
-research, through `harness_backtest.india_engine`. The paper account, dated charges and dated bands
-are in our own packages.
+Nothing of ours calls it; only the tests here run it. Money is float, charges are fixed defaults,
+and every stock gets one 20% circuit band. The paper account, dated charges and dated bands are in
+our own packages.
 
 ## Files
 - `.gitignore`

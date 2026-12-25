@@ -31,7 +31,15 @@ export const WatchlistRow = memo(function WatchlistRow({
 }: Props) {
   return (
     <li
-      className={cn("relative flex items-center border-b hover:bg-accent", selected && "bg-accent")}
+      className={cn(
+        "relative flex items-center border-b hover:bg-accent",
+        // The flashes of rows out of sight would cost as much as those on screen. Where rows are close
+        // together their height is known without drawing them.
+        "compact:[contain-intrinsic-height:auto_var(--row)] compact:[content-visibility:auto]",
+        // It also clips what draws outside the row, such as the focus ring of its buttons.
+        "compact:focus-within:[content-visibility:visible]",
+        selected && "bg-accent",
+      )}
     >
       {selected && (
         <span aria-hidden className="absolute inset-y-0 left-0 border-l-[3px] border-primary" />
@@ -53,7 +61,7 @@ export const WatchlistRow = memo(function WatchlistRow({
         <span className="flex min-w-0 items-center gap-1.5 compact:col-span-3 compact:row-start-2">
           <span className="truncate text-xs text-muted-foreground compact:sr-only">{name}</span>
           <PriceMarks symbol={symbol} className="ml-auto" />
-          <CloseNote symbol={symbol} className="ml-auto shrink-0" />
+          <CloseNote symbol={symbol} brief className="ml-auto shrink-0" />
         </span>
         <LiveChangePct symbol={symbol} className="text-right text-xs" />
       </button>

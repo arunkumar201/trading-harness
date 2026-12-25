@@ -40,7 +40,7 @@ from .ops.health import (
     HealthRegistry,
 )
 from .ops.metrics import Metrics
-from .types import AccountDay, MarketEvent, PriceHistory, Quote
+from .types import AccountDay, ForecastUpdate, MarketEvent, PriceHistory, Quote
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +192,10 @@ class MonitoringService:
     def on_account(self, account: AccountDay) -> tuple[Firing, ...]:
         """The account's result so far today. Errors are raised: send it again."""
         return self.engine.on_account(account)
+
+    def on_forecast(self, update: ForecastUpdate) -> tuple[Firing, ...]:
+        """A new forecast, for ``forecast_change`` alerts. Errors are raised: send it again."""
+        return self.engine.on_forecast(update)
 
     def tick(self) -> tuple[Firing, ...]:
         """Housekeeping, about once a second. ``run`` calls it."""

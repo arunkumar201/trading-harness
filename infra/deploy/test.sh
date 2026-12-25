@@ -39,7 +39,14 @@ STUB
 chmod +x "$work/bin/docker"
 digest="sha256:$(printf '0%.0s' {1..64})"
 printf 'API_IMAGE=localhost:1/a@%s\nWEB_IMAGE=localhost:1/w@%s\n' "$digest" "$digest" >"$work/open.env"
+made=false
+[ -f .env ] || made=true
 scripts/setup.sh --env-only
+# A release is tested on sample prices. A .env that was already here stays as it is.
+if $made; then
+  echo "MARKET_PROVIDER=synthetic" >>.env
+  echo "DAILY_PRICES=sample" >>.env
+fi
 if out="$(PATH="$work/bin:$PATH" STUB_LOG="$work/stub.log" infra/deploy/deploy.sh "$work/open.env" 2>&1)"; then
   fail "deployed while the market was open"
 fi

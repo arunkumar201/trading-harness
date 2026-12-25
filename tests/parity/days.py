@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 
 import pandas as pd
+from harness.calendar import IST
 from harness.construction import Sizing, equal_weight
 from harness.market import MarketDataProvider, ShareAction, SyntheticProvider
 from harness.research import BacktestSpec
@@ -103,6 +104,11 @@ def _as_written(signals: Sequence[Signal], bars: BarView) -> dict[str, float]:
 def _hard_prices() -> MarketDataProvider:
     frame = pd.DataFrame(CLOSES, index=pd.DatetimeIndex(D))
     return FrameProvider(frame, actions=[ShareAction(symbol="BONUS", ex_date=D[3], ratio=2)])
+
+
+def close_of(day: date) -> datetime:
+    """When the strategy decides, after the close."""
+    return datetime.combine(day, time(16, 30), IST)
 
 
 PLAYS = {

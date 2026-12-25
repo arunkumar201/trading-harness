@@ -1,15 +1,12 @@
 import { SearchIcon } from "lucide-react";
-import { useId, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
+import { useId, useState, type KeyboardEvent, type RefObject } from "react";
 
-import { useInstruments } from "@/api/queries";
-import type { Instrument } from "@/api/types";
+import type { Listing } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-import { searchInstruments } from "./search";
-
-const NO_INSTRUMENTS: Instrument[] = [];
+import { ListingNotes, NotSynced, useListingSearch } from "./listing-search";
 
 interface Props {
   watchlist: readonly string[];
@@ -20,13 +17,12 @@ interface Props {
 /** A search box with a list of matches. Focus stays in the box, so several can be added in a row. */
 export function AddSymbol({ watchlist, inputRef, onPick }: Props) {
   const listId = useId();
-  const { data, isError, refetch } = useInstruments();
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(0);
 
-  const instruments = data?.instruments ?? NO_INSTRUMENTS;
-  const matches = useMemo(() => searchInstruments(instruments, text), [instruments, text]);
+  const found = useListingSearch(text);
+  const matches = found.results;
   const showing = open && text.trim() !== "";
   const current = showing ? matches[cursor] : undefined;
 
@@ -86,35 +82,38 @@ export function AddSymbol({ watchlist, inputRef, onPick }: Props) {
       {showing && (
         <div className="absolute inset-x-0 top-8 z-20 border-b bg-popover text-popover-foreground shadow-md">
           <div id={listId} role="listbox" aria-label="Matching symbols">
-            {matches.map((instrument, index) => (
+            {matches.map((listing, index) => (
               <Option
-                key={instrument.symbol}
+                key={listing.symbol}
                 id={`${listId}-${index}`}
-                instrument={instrument}
+                listing={listing}
+                synthetic={found.synthetic}
                 active={index === cursor}
-                added={watchlist.includes(instrument.symbol)}
+                added={watchlist.includes(listing.symbol)}
                 onPick={pick}
               />
             ))}
           </div>
           {!matches.length && (
             <div role="status" className="flex items-center gap-2 px-3 py-2 text-muted-foreground">
-              {data ? (
-                "No symbol or company matches."
-              ) : isError ? (
+              {found.failed ? (
                 <>
                   The symbol list didn't load.
                   <Button
                     size="xs"
                     variant="outline"
                     onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => void refetch()}
+                    onClick={found.retry}
                   >
                     Try again
                   </Button>
                 </>
+              ) : found.waiting ? (
+                "Searching"
+              ) : found.notSynced ? (
+                <NotSynced />
               ) : (
-                "Loading symbols"
+                "No symbol or company matches."
               )}
             </div>
           )}
@@ -126,13 +125,15 @@ export function AddSymbol({ watchlist, inputRef, onPick }: Props) {
 
 function Option({
   id,
-  instrument,
+  listing,
+  synthetic,
   active,
   added,
   onPick,
 }: {
   id: string;
-  instrument: Instrument;
+  listing: Listing;
+  synthetic: boolean;
   active: boolean;
   added: boolean;
   onPick: (symbol: string) => void;
@@ -146,17 +147,16 @@ function Option({
       // Keeps focus in the search box, which would otherwise close this list before the click lands.
       onMouseDown={(event) => {
         event.preventDefault();
-        if (event.button === 0) onPick(instrument.symbol);
+        if (event.button === 0) onPick(listing.symbol);
       }}
       className={cn(
         "flex cursor-pointer items-baseline gap-2 border-l-2 border-transparent px-2.5 py-1 hover:bg-accent",
         active && "border-primary bg-accent",
       )}
     >
-      <SymbolName symbol={instrument.symbol} className="shrink-0 font-semibold" />
-      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-        {instrument.name}
-      </span>
+      <SymbolName symbol={listing.symbol} className="shrink-0 font-semibold" />
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{listing.name}</span>
+      <ListingNotes listing={listing} synthetic={synthetic} />
       {added && <span className="shrink-0 text-2xs text-muted-foreground">In list</span>}
     </div>
   );

@@ -52,6 +52,7 @@ web() {
   scripts/lib/setup_test.sh
   scripts/lib/dev_test.sh
   scripts/lib/codespaces_test.sh
+  python3 scripts/tests/test_check_keys.py
   pnpm --dir apps/web test
   bundle
 }
