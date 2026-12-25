@@ -125,12 +125,16 @@ class Fleet:
             self._not_before[organisation] = now + _TRY_AGAIN_SECONDS
 
     async def _stop_others(self, by: str, reason: str) -> None:
-        """The stop for everybody. An error here reaches the caller, who leaves the halt file."""
+        """The stop for everybody. An error here reaches the caller, who leaves the halt file. That
+        stops the accounts that aren't open now, or can't save it, before they can trade."""
+        reached = {self.first.organisation_id, *self._others}
         stops = [running.core.stop_trading(by, reason) for running in self._others.values()]
         done = await asyncio.gather(*stops, return_exceptions=True)
         for error in done:
             if isinstance(error, BaseException):
                 raise error
+        if missed := set(await self._organisations()) - reached:
+            raise RuntimeError(f"{len(missed)} accounts aren't open, so they weren't stopped.")
 
 
 __all__ = ["Fleet"]

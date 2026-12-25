@@ -124,7 +124,7 @@ export interface paths {
         post?: never;
         /**
          * End Other Sessions
-         * @description All but the one that asks.
+         * @description All but the one that asks, and the keys of this person's assistants.
          */
         delete: operations["end_other_sessions_api_v1_account_sessions_delete"];
         options?: never;
@@ -289,7 +289,8 @@ export interface paths {
         post?: never;
         /**
          * Reset Two Step
-         * @description For someone who lost the phone and the recovery codes. Signs them out too.
+         * @description For someone who lost the phone and the recovery codes. Signs them out and
+         *     disconnects their brokers.
          */
         delete: operations["reset_two_step_api_v1_users__name__two_step_delete"];
         options?: never;

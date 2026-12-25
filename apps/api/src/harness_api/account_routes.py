@@ -231,7 +231,7 @@ async def own_sessions(app: App, request: Request) -> Response:
     dependencies=[PERSON],
 )
 async def end_other_sessions(app: App, request: Request) -> Response:
-    """All but the one that asks."""
+    """All but the one that asks, and the keys of this person's assistants."""
     return json_response({"ended": await app.account.end_others(caller_of(request))})
 
 
@@ -393,7 +393,8 @@ async def sign_out_user(app: App, name: Id) -> Response:
     dependencies=[ADMIN, FRESH],
 )
 async def reset_two_step(app: App, name: Id) -> Response:
-    """For someone who lost the phone and the recovery codes. Signs them out too."""
+    """For someone who lost the phone and the recovery codes. Signs them out and
+    disconnects their brokers."""
     return await _user_now(app, await app.logins.users.reset_two_step(name))
 
 

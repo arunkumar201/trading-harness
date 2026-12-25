@@ -639,10 +639,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `GET /api/v1/account` | | `AccountView`: your own login |
 | `POST /api/v1/account/password` | `{"current","new"}` | 204 and a new `harness_session`. Every other session of yours ends; 401 `wrong_password` |
 | `GET /api/v1/account/sessions` | | `{"sessions":[OwnSession]}`: where you are signed in |
-| `DELETE /api/v1/account/sessions` | | `{"ended":int}`: all but the one that asks |
+| `DELETE /api/v1/account/sessions` | | `{"ended":int}` sessions: all but the one that asks. The keys of your assistants are removed too |
 | `DELETE /api/v1/account/sessions/{session_id}` | | 204; 404 when it isn't yours or has ended |
 | `POST /api/v1/account/two-step` | | `{"secret","uri"}` for the authenticator app. It counts after the next call |
-| `POST /api/v1/account/two-step/confirm` | `{"code"}` | `{"recovery_codes":[str]}`, ten, shown this once. Your other sessions end |
+| `POST /api/v1/account/two-step/confirm` | `{"code"}` | `{"recovery_codes":[str]}`, ten, shown this once. Your other sessions end, and the keys of your assistants are removed |
 | `DELETE /api/v1/account/two-step` | | 204, off |
 | `POST /api/v1/account/recovery-codes` | | `{"recovery_codes":[str]}` in place of the old ones |
 | `POST /api/v1/account/export` | `{}` | a ZIP file with the caller's own data. Needs a recent login |
@@ -650,14 +650,14 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `GET /api/v1/permissions` | | `{"permissions":[{"key","area","label","roles":[Role],"recent_login":bool}]}`: what each role may do |
 | `GET /api/v1/users` | | `{"users":[User]}` |
 | `POST /api/v1/users` | `{"name","role":Role,"password","temporary"?:true,"email"?}` | 201 `User`; 409 when the name is taken |
-| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?,"temporary"?:true,"disabled"?,"email"?:str\|null}` | `User`. A new password or `disabled: true` signs them out |
+| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?,"temporary"?:true,"disabled"?,"email"?:str\|null}` | `User`. A new password or `disabled: true` signs them out. A new password for somebody else also disconnects their brokers |
 | `DELETE /api/v1/users/{name}` | | 204, and they are signed out |
 | `DELETE /api/v1/users/{name}/sessions` | | 204: signed out everywhere |
-| `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, and signed out |
+| `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, signed out, and their brokers disconnected |
 | `GET /api/v1/invitations` | | `{"invitations":[{"id","role":Role\|null,"user":str\|null,"email":str\|null,"created_at","expires_at"}]}`: the links that still work. `user` is set on one for a new password |
 | `POST /api/v1/invitations` | `{"role":Role,"email"?}` | 201 `{"id","secret":str\|null,"expires_at","sent_to":str\|null,"mail_failed":bool}`: a link for one new person. The secret is shown this once, and is null when the link went to `sent_to` by e-mail |
 | `DELETE /api/v1/invitations/{id}` | | 204: the link stops working |
-| `POST /api/v1/users/{name}/link` | | 201 as above: a link with which they choose a new password. An earlier one stops working |
+| `POST /api/v1/users/{name}/link` | | 201 as above: a link with which they choose a new password, which also disconnects their brokers. An earlier one stops working |
 | `POST /api/v1/join/look` | `{"secret"}` | `Offer = {"organisation":{"slug","name"},"role":Role\|null,"user":str\|null}`; 404 when the link doesn't work any more. No sign-in needed |
 | `POST /api/v1/join` | `{"secret","name"?,"password"}` | `Offer`. Makes the account, or sets the new password of `user`. Then sign in. 409 when the name is taken, and the link still works |
 | `GET /api/v1/company-sign-in` | | admin: `{"available":bool,"redirect_uri":str\|null,"settings":CompanyLogin\|null}` |
@@ -895,6 +895,7 @@ screen says "Price not set". No call takes a card.
 A person connects their own broker to see what they hold. It reads only: no address here places, changes or cancels
 an order. The only brokers are practice ones inside the app (`practice` for India, `practice-global`,
 `practice-currency`), so no real account is reached. A connection is its owner's alone, also inside an organisation.
+So it ends when somebody else sets its owner's password or resets their two-step sign-in, and when a password is chosen by a link.
 
 | Method and path | Body | Answer |
 |---|---|---|
@@ -904,7 +905,7 @@ an order. The only brokers are practice ones inside the app (`practice` for Indi
 | `DELETE /api/v1/brokers/{broker}` | | `Brokers`; 404 when it isn't connected |
 | `GET /api/v1/brokers/{broker}/portfolio` | | `{"holdings":[{"symbol","market","asset_type":"equity\|etf\|currency_future","currency","quantity","multiplier","average_price","last_price","value","profit"}],"cash":[{"currency","amount"}],"as_of"}`. Amounts are text and stay in their own currency. 409 when a login is needed: each day's ends at 06:00 India time |
 | `GET /api/v1/mcp-keys` | | `Keys = {"path":"/api/v1/mcp","keys":[{"id","name","created_at","expires_at","last_used_at"}]}` |
-| `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days. A password change, a forced sign-out or turning the account off removes them |
+| `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days. A password change, signing out everywhere else, turning two-step sign-in on, a forced sign-out or turning the account off removes them |
 | `DELETE /api/v1/mcp-keys/{id}` | | `Keys` |
 | `POST /api/v1/mcp` | MCP (JSON-RPC, streamable HTTP, stateless) | Opens with `Authorization: Bearer <key>` and nothing else. Offers the tools that only read, `get_broker_holdings` among them, as its maker. At most 60 tool calls a minute |
 
@@ -1072,7 +1073,8 @@ A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/o
 
 Each account has its own queue, limits and recovery. An order goes to the account of the sender's organisation, which the API
 takes from the session. A new organisation's account opens within a few seconds, and until then, or while the organisation is
-suspended, its commands get 503 `not_writer`. A stop in the app stops one account; `scripts/halt.sh` and the halt file stop all.
+suspended, its commands get 503 `not_writer`. A stop in the app stops one account; `scripts/halt.sh` and the halt file stop all,
+also an account that opens later: see the [runbook](runbooks/kill-switch.md).
 `/readyz` is 200 or 503 for the first account, so that no customer's account gets the process restarted. `accounts_not_ready`, and the
 metric `core_accounts_not_ready`, count the others that take no orders or whose books differ.
 

@@ -91,7 +91,8 @@ export function AssistantsPage() {
               </CardTitle>
               <CardDescription className="max-w-prose">
                 Make one for each assistant, so that you can remove one and keep the rest. Whoever
-                has a key can read as you. Changing your password removes your keys.
+                has a key can read as you. Changing your password, signing out everywhere else or
+                turning on two-step sign-in removes your keys.
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">

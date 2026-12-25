@@ -179,7 +179,8 @@ class Users:
     ) -> UserRow:
         """A new role counts from the next request.
 
-        A new password ends the user's sessions, and so does turning the account off.
+        A new password ends the user's sessions, and so does turning the account off. One that
+        someone else set, or that came by a link, also ends their broker connections.
         """
         try:
             return await self._change(name, role, password, temporary, disabled, email, by_link)
@@ -224,6 +225,8 @@ class Users:
                         LoginAttemptRow.name_hash == self._name_hash(before.name)
                     )
                 )
+                if caller().user_id != before.id:
+                    await self._drop_brokers(session, before.id)
             if new_hash is not None or disabled:
                 await self.end_sessions(session, before.id)
             await self._audit.add(
@@ -251,6 +254,12 @@ class Users:
             .values(withdrawn_at=datetime.now(UTC))
         )
 
+    async def _drop_brokers(self, session: AsyncSession, user_id: str) -> None:
+        """A connection is its owner's alone. Whoever gave them a way in could use it."""
+        await session.execute(
+            delete(BrokerConnectionRow).where(BrokerConnectionRow.owner_id == user_id)
+        )
+
     async def by_email(self, email: str) -> UserRow | None:
         async with self._sessions() as session:
             found: UserRow | None = await session.scalar(
@@ -273,6 +282,8 @@ class Users:
             await self._audit.add(session, "user.two_step_reset", target=user.name)
             await two_step.turn_off(session, user.id)
             await self.end_sessions(session, user.id)
+            if caller().user_id != user.id:
+                await self._drop_brokers(session, user.id)
         return await self._changed(name)
 
     async def remove(
@@ -305,9 +316,7 @@ class Users:
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(delete(GoalRow).where(GoalRow.owner_id == user.id))
             # Their brokers end with the login. The keys of their assistants went with the sessions.
-            await session.execute(
-                delete(BrokerConnectionRow).where(BrokerConnectionRow.owner_id == user.id)
-            )
+            await self._drop_brokers(session, user.id)
             await session.execute(
                 delete(CompanyIdentityRow).where(CompanyIdentityRow.user_id == user.id)
             )
