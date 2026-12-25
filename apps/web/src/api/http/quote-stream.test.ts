@@ -90,6 +90,40 @@ describe("the live stream", () => {
     feed.stop();
   });
 
+  it("asks for a long list in streams of at most 500 symbols, which count as one", async () => {
+    const names = Array.from({ length: 501 }, (_, n) => `X${n}`);
+    const streams = Array.from({ length: 4 }, eventStream);
+    const { fetch, calls, paths } = fakeBackend(
+      () => streams[calls.length - 1]?.response ?? "hang",
+    );
+    const feed = listen(createHttpApi({ fetch }), names);
+    await settle();
+    const asked = () => paths().map((path) => path.split("=")[1]?.split(","));
+    expect(asked()).toEqual([names.slice(0, 500), ["X500"]]);
+    streams[0]?.send("quotes", batch(1));
+    await settle();
+    expect([feed.names(), feed.batches]).toEqual([["connecting"], []]);
+    streams[1]?.send("quotes", batch(2));
+    await settle();
+    expect(feed.names()).toEqual(["connecting", "live"]);
+    expect(feed.batches.map(({ quotes }) => quotes[0]?.last)).toEqual([1, 2]);
+    // One lost part starts both again, so no price goes on next to others that stand still.
+    streams[1]?.fail();
+    await settle();
+    expect(feed.names().at(-1)).toBe("offline");
+    expect(streams[0]?.state.cancelled).toBe(true);
+    await settle(1000);
+    expect(asked().slice(2)).toEqual([names.slice(0, 500), ["X500"]]);
+    streams[2]?.send("quotes", batch(3));
+    streams[3]?.send("quotes", batch(4));
+    await settle();
+    expect(feed.names().at(-1)).toBe("live");
+    feed.stop();
+    await settle();
+    expect(streams.slice(2).map(({ state }) => state.cancelled)).toEqual([true, true]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("treats a bad price or a mistaken unit as a fault, not as a price", async () => {
     for (const bad of [{ quotes: [{ symbol: "TCS" }], meta: META }, batch(1, 1_798_000_000)]) {
       const stream = eventStream();
