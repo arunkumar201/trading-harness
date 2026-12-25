@@ -64,7 +64,7 @@ export const USER_STEPS: Record<StepName, Step> = {
     menu: "Reset two-step sign-in",
     title: (name) => `Reset two-step sign-in for ${name}?`,
     about: () =>
-      "For someone who lost their phone and their recovery codes. Until they set it up again, their password alone signs them in. Make sure that it is really them who asks.",
+      "For someone who lost their phone and their recovery codes. Until they set it up again, their password alone signs them in. Their brokers are disconnected. Make sure that it is really them who asks.",
     press: "Reset",
     busy: "Resetting",
     done: (name) => `Two-step sign-in is off for ${name}, and they were signed out.`,

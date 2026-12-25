@@ -118,6 +118,9 @@ function Scan({ setup, onCodes }: { setup: TwoStepSetup; onCodes: (codes: string
       </li>
       <li className="grid gap-3">
         <p className="font-medium">2. Enter the code that the app shows</p>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Turning it on signs you out everywhere else and removes your assistants’ keys.
+        </p>
         <form
           ref={form}
           noValidate

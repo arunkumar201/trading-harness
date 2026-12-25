@@ -6,11 +6,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import ColumnElement, delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
 from harness_api.auth import Device, Logins, two_step
 from harness_api.context import Caller
-from harness_api.db import LoginSessionRow, Sessions, UserRow
+from harness_api.db import LoginSessionRow, McpKeyRow, Sessions, UserRow
 from harness_api.http import ApiError
 
 _ID = 16  # as many characters of a session's hash as its owner sees
@@ -116,10 +117,17 @@ class OwnAccount:
             raise _no_session()
 
     async def end_others(self, who: Caller) -> int:
-        """Every session of this person but the one that asks."""
-        return await self._end(who, ~LoginSessionRow.id_hash.startswith(who.session))
+        """Every session of this person but the one that asks, and the keys of their assistants."""
+        return await self._end(who, ~LoginSessionRow.id_hash.startswith(who.session), keys=True)
 
-    async def _end(self, who: Caller, which: ColumnElement[bool]) -> int:
+    async def _end_keys(self, session: AsyncSession, who: Caller) -> int:
+        """Whoever had one of the sessions could have made one."""
+        ended = await session.scalars(
+            delete(McpKeyRow).where(McpKeyRow.owner_id == who.owner).returning(McpKeyRow.id)
+        )
+        return len(ended.all())
+
+    async def _end(self, who: Caller, which: ColumnElement[bool], *, keys: bool = False) -> int:
         async with self._sessions.begin() as session:
             ended = (
                 await session.scalars(
@@ -128,8 +136,11 @@ class OwnAccount:
                     .returning(LoginSessionRow.id_hash)
                 )
             ).all()
-            if ended:
-                after = {"sessions": sorted(id_hash[:8] for id_hash in ended)}
+            ended_keys = await self._end_keys(session, who) if keys else 0
+            if ended or ended_keys:
+                after: dict[str, object] = {"sessions": sorted(id_hash[:8] for id_hash in ended)}
+                if ended_keys:
+                    after["assistant_keys"] = ended_keys
                 await self._audit.add(session, "account.sign_out", after=after)
         self._logins.forget()
         return len(ended)
@@ -151,7 +162,8 @@ class OwnAccount:
         return Setup(secret, two_step.otpauth_uri(user.name, secret))
 
     async def confirm_two_step(self, who: Caller, code: str, client: str) -> list[str]:
-        """Turn it on, end the sessions that were opened without it, and return recovery codes."""
+        """Turn it on, end the sessions and assistant keys made without it, and return recovery
+        codes."""
         user = await self._must_be_user(who)
         if two_step.enabled_now(user) or user.totp_secret is None:
             raise ApiError(409, "conflict", "Start the setup of two-step sign-in again.")
@@ -171,6 +183,7 @@ class OwnAccount:
                         self._mine(who), ~LoginSessionRow.id_hash.startswith(who.session)
                     )
                 )
+                await self._end_keys(session, who)
                 codes = await two_step.new_recovery_codes(session, user.id)
         if codes is None:
             await self._logins.note_refusal("account.refused", client, user, last)
