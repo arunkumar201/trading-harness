@@ -294,7 +294,9 @@ async def _has_traded(session: AsyncSession) -> bool:
         PaperOrderRow.status.in_(("PARTIAL", "COMPLETE")),
         PaperOrderRow.detail["filled_quantity"].as_integer() > 0,  # cancelled halfway
     )
-    return bool(await session.scalar(select(exists().where(filled))))
+    # Not ``exists().where(filled)``: an OR alone doesn't name the table to ``tenancy``, which then
+    # leaves out whose orders to look at.
+    return bool(await session.scalar(select(exists(select(PaperOrderRow.id).where(filled)))))
 
 
 def _check_open(wanted: CompanySettings) -> None:
