@@ -24,7 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from harness_api.context import acting_as
 from harness_api.core.commands import Request, SetLimits, SetTradingState, not_writer
 from harness_api.core.company import Company, everywhere
-from harness_api.core.service import Core
+from harness_api.core.service import Core, halt_file_there
 from harness_api.http import ApiError
 from harness_api.trader_accounts import AccountKey, TraderAccounts
 
@@ -85,8 +85,9 @@ class Fleet:
     async def submit(self, request: Request) -> Any:
         """Run a command on the account of whoever sent it. The rows say which that is."""
         command = request.command
-        if isinstance(command, SetTradingState) and command.state != "HALTED":
-            self.first.may_start()  # before the company changes
+        starts = isinstance(command, SetTradingState) and command.state != "HALTED"
+        if starts and self.first.halt.file_exists():  # before the company changes
+            raise halt_file_there()
         with acting_as(request.sender.caller()):
             told = (
                 await self._company.set_state(command.state, command.reason)
