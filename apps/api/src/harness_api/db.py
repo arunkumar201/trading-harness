@@ -155,7 +155,8 @@ class BacktestRow(Tenant, Base):
 
 
 class PaperAccountRow(Tenant, Base):
-    """The whole account as one JSON document.
+    """The account as one JSON document. Its finished orders are only in ``PaperOrderRow``, and
+    ``harness_api.core.document`` puts them back in.
 
     ``version`` goes up by one on every write, and a write only lands on the version it was
     computed from, so two processes can't overwrite each other's orders.
@@ -181,7 +182,8 @@ class AccountLeaseRow(Base):
 
 
 class PaperOrderRow(Tenant, Base):
-    """A queryable copy of each order, written in the same transaction as the account."""
+    """Each order, written in the same transaction as the account. A finished order is nowhere else,
+    and an account that misses one of those it names isn't opened: never delete these rows."""
 
     __tablename__ = "paper_orders"
     __table_args__ = (Index("ix_paper_orders_account_placed", "account_id", "placed_at"),)

@@ -55,6 +55,9 @@ infra/deploy/deploy.sh older-release.env                   # any release with th
 `rollback.sh` leaves the database as it is. `deploy.sh` with a file from before the last migration
 fails at the migration and changes nothing: use `rollback.sh`.
 
+Run either from the commit of the newer release. The scripts of an older one may not know how to give it the accounts,
+and then it doesn't get ready.
+
 Keep your `release.env` files. GitHub drops the download after 90 days.
 
 ## Rules for what you release
