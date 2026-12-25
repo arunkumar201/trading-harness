@@ -20,8 +20,8 @@ describe("sample forecasts", () => {
     expect(stockForecasts(stock, "")).toEqual(stock);
     expect(forecastHistory(history, "")).toEqual(history);
     expect(forecastRankings(rankings, "")).toEqual(rankings);
-    expect(stock.forecasts.map(({ horizon }) => horizon)).toEqual([5, 20]);
-    expect(stock.forecasts[0]).toMatchObject({
+    expect(stock.forecasts.map(({ horizon }) => horizon)).toEqual([1, 5, 10, 20]);
+    expect(stock.forecasts[1]).toMatchObject({
       as_of: "2026-12-21",
       target_day: "2026-12-28",
       result: "waiting",

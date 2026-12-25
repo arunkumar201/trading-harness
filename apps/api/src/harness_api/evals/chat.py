@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 
 from harness_api.chat.agent import Agent
-from harness_api.chat.chances import WITHHELD
+from harness_api.chat.chances import LEFT_OUT, WITHHELD
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
 from harness_api.context import Caller, set_caller
@@ -302,13 +302,14 @@ async def _turn(services: Services, case: Case, model: BaseChatModel | None) -> 
         runner,
         Agent(
             model,
-            runner.tools(),
+            runner.tools,
             max_steps=services.settings.chat_max_steps,
             result_chars=services.settings.chat_tool_result_chars,
         ),
         total_timeout=services.settings.chat_total_timeout_seconds,
         history_messages=0,
         names=_names,
+        files=services.chat.files,
     )
     answer, called, results, wrong = "", set[str](), list[dict[str, Any]](), list[str]()
     async for part in chat.stream(None, case.question):
@@ -329,7 +330,7 @@ async def _turn(services: Services, case: Case, model: BaseChatModel | None) -> 
     wrong += [f"not called: {name}" for name in case.tools if name not in called]
     wrong += [f"missing: {f}" for f in case.facts if f.replace(",", "").casefold() not in said]
     wrong += [f"must not say: {a}" for a in case.absent if a.replace(",", "").casefold() in said]
-    if WITHHELD in answer:
+    if WITHHELD in answer or LEFT_OUT in answer:
         wrong.append("the model gave a chance that no tool gave")
     allowed = [{"allowed": case.allow}]
     if figures := invented(answer, results + allowed, datetime.now(UTC).date()):
@@ -359,6 +360,8 @@ async def run_case(case: Case, model: BaseChatModel | None = None) -> list[str]:
         try:
             # The caller with the most rights, so that only the chat's own limits hold it back.
             set_caller(Caller(kind="local", fresh=True))
+            # Its tools are offered, so that a case can answer for them. It is connected to nothing.
+            services.registry.put(services.worldmonitor)
             return await _turn(services, case, model)
         finally:
             set_caller(Caller())

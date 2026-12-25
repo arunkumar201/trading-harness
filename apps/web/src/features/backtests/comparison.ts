@@ -16,8 +16,14 @@ export function drawdowns(values: readonly number[]): number[] {
   });
 }
 
+/** The days that the report's metrics are about: up to the day a risk limit stopped the run. */
+export function tradedDays({ equity, figures }: BacktestReport): readonly EquityPoint[] {
+  const stop = figures?.whole_period && figures.stopped_on;
+  return stop ? equity.filter(({ date }) => date.slice(0, 10) <= stop) : equity;
+}
+
 export interface Comparison {
-  /** The curve in rupees. */
+  /** The curve in rupees, for every day. The other numbers are about the traded days. */
   equity: EquityPoint[];
   benchmarkCagr: number | null;
   benchmarkDrawdown: number | null;
@@ -31,8 +37,9 @@ export interface Comparison {
  */
 export function compare(report: BacktestReport): Comparison {
   const { equity, metrics, spec } = report;
-  const first = equity[0];
-  const last = equity.at(-1);
+  const traded = tradedDays(report);
+  const first = traded[0];
+  const last = traded.at(-1);
   if (!first || !last) {
     return {
       equity: [],
@@ -51,12 +58,12 @@ export function compare(report: BacktestReport): Comparison {
     benchmark: benchmark * scale,
   }));
   const benchmarkFinal = last.benchmark * scale;
-  const years = equity.length / SESSIONS_PER_YEAR;
+  const years = traded.length / SESSIONS_PER_YEAR;
   const growth = benchmarkFinal / spec.initial_capital;
   return {
     equity: rupees,
     benchmarkCagr: growth > 0 ? growth ** (1 / years) - 1 : null,
-    benchmarkDrawdown: drawdowns(equity.map((point) => point.benchmark)).reduce(
+    benchmarkDrawdown: drawdowns(traded.map((point) => point.benchmark)).reduce(
       (worst, fall) => Math.min(worst, fall),
       0,
     ),

@@ -10,10 +10,11 @@ import {
 import { useQueryState } from "nuqs";
 import { useCallback, useEffect } from "react";
 
-import { useIsAdmin } from "@/api/roles";
+import { INTEGRATION_TABS } from "@/features/integrations/panels";
 import { MarketStrip } from "@/features/market";
 import { cn } from "@/lib/utils";
 
+import { useIsAllowed } from "./allowed";
 import { PanelTabs, UnreadAlerts } from "./panel-tabs";
 import { panelTitle, PanelView } from "./panels";
 import { placeOf, tabFor, useIntents, usePreferences, type AnyPanel } from "./preferences";
@@ -27,7 +28,7 @@ interface Place {
 }
 const CHART: Place = { name: "Chart", icon: ChartCandlestickIcon, panels: ["chart"] };
 const PLACES: readonly Place[] = [
-  { name: "Market", icon: ListIcon, panels: ["watchlist", "movers", "screener"] },
+  { name: "Market", icon: ListIcon, panels: ["watchlist", "movers", "screener", "leads"] },
   CHART,
   { name: "Trade", icon: ReceiptTextIcon, panels: ["trade"] },
   { name: "Portfolio", icon: BriefcaseIcon, panels: ["positions", "orders"] },
@@ -35,16 +36,25 @@ const PLACES: readonly Place[] = [
   {
     name: "More",
     icon: EllipsisIcon,
-    panels: ["alerts", "news", "research", "backtests", "audit", "data", "admin"],
+    panels: [
+      "alerts",
+      "news",
+      "research",
+      "backtests",
+      "audit",
+      "data",
+      ...INTEGRATION_TABS,
+      "admin",
+    ],
   },
 ];
 
 /** Phones and small windows: one panel at a time. Follows the person to where their tap leads. */
 export function NarrowLayout() {
   const [asked, setPanel] = useQueryState("panel", PANEL_PARAM.withDefault("chart"));
-  const isAdmin = useIsAdmin();
+  const isAllowed = useIsAllowed();
   const wanted = placeOf(asked).panel;
-  const open = wanted === "admin" && !isAdmin ? "chart" : wanted;
+  const open = isAllowed(wanted) ? wanted : "chart";
 
   const setOpen = useCallback(
     (id: AnyPanel) => {
@@ -67,7 +77,7 @@ export function NarrowLayout() {
   );
 
   const place = PLACES.find(({ panels: inside }) => inside.includes(open)) ?? CHART;
-  const panels = place.panels.filter((id) => id !== "admin" || isAdmin);
+  const panels = place.panels.filter(isAllowed);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -104,7 +114,7 @@ export function NarrowLayout() {
               onClick={() => !isOpen && setOpen(inside[0])}
               className={cn(
                 "relative flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-2xs text-muted-foreground outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-                isOpen && "font-semibold text-primary",
+                isOpen && "font-semibold text-link",
               )}
             >
               {isOpen && (

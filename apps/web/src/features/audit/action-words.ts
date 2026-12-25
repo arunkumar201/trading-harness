@@ -12,8 +12,10 @@ export type Group = keyof typeof GROUPS;
 
 const ACTIONS: Record<string, string> = {
   "order.place": "Sent a paper order",
+  "order.modify": "Changed a waiting paper order",
   "order.cancel": "Cancelled a paper order",
   "order.report": "Recorded what became of a paper order",
+  "order.fill": "Filled a paper order at a sample price",
   "order.settle": "Settled a paper order whose result was not known",
   "draft.create": "Drafted a paper order in the chat",
   "draft.confirm": "Confirmed a drafted paper order",
@@ -21,6 +23,7 @@ const ACTIONS: Record<string, string> = {
   "trading.halted": "Stopped trading",
   "trading.reducing": "Allowed only sells",
   "trading.active": "Allowed trading again",
+  "trading.reset": "Reset the practice account",
   "limits.change": "Changed the risk limits",
   "limits.load": "Loaded the risk limits",
   "user.add": "Added a user",
@@ -51,6 +54,13 @@ const ACTIONS: Record<string, string> = {
   "account.export": "Downloaded their own data",
   "account.close": "Closed their own account",
   "data.export": "Downloaded the data of the workspace",
+  "prices.load": "Asked for the prices of past days",
+  "prices.load_cancel": "Stopped loading past days",
+  "integration.on": "Turned an integration on",
+  "integration.off": "Turned an integration off",
+  "integration.settings": "Changed the settings of an integration",
+  "job.retry": "Ran a job again",
+  "job.cancel": "Cancelled a job",
   "account.refresh": "Updated the paper account at new prices",
   "account.recover": "Checked the books after a start",
   "plan.change": "Changed the subscription plan",
@@ -59,6 +69,12 @@ const ACTIONS: Record<string, string> = {
   "alert_target.confirm": "Confirmed the e-mail address for alerts",
   "alert_target.switch": "Turned a place where alerts go on or off",
   "alert_target.remove": "Removed a place where alerts go",
+  "lead_messages.change": "Changed their evening stock leads e-mail",
+  "goal.create": "Gave the assistant a goal",
+  "goal.change": "Paused a goal or took it up again",
+  "goal.delete": "Deleted a goal and its reports",
+  "goal.run_now": "Asked for a goal to run now",
+  "goal.run": "Ran a goal and saved its report",
   "organisation.add": "Added an organisation",
   "organisation.change": "Changed an organisation",
   "organisation.plan": "Set the plan or its limits of an organisation",
@@ -100,6 +116,7 @@ export function actorWords(actor: string): string {
   const [kind, ...rest] = (inChat ? actor.slice(0, -"/chat".length) : actor).split(":");
   const name = whoIs(kind ?? "", rest);
   if (name === null) return actor;
+  if (kind === "goal") return `The assistant, for a goal of ${name}`;
   return inChat ? `${name}, through the chat` : name;
 }
 
@@ -107,6 +124,8 @@ function whoIs(kind: string, [first, session]: string[]): string | null {
   switch (kind) {
     case "session":
       return first && session ? first : "Owner";
+    case "goal":
+      return first ?? "the owner";
     case "local":
       return "This computer, without a sign-in";
     case "token":

@@ -1,12 +1,14 @@
-import { LoaderCircle } from "lucide-react";
+import { Building2Icon, CircleAlertIcon, LoaderCircle } from "lucide-react";
 import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 
-import { errorMessage } from "@/api/client";
+import { ApiError, errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import type { Offer } from "@/api/types";
 import { LoadingState } from "@/components/panel-states";
 import { PasswordField } from "@/components/password-field";
 import { PlaceLink } from "@/components/place-link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,7 +16,14 @@ import { navigate, signInPath } from "@/lib/route";
 
 import { AuthFrame } from "./auth-frame";
 import { USER_NAME, USER_NAME_HELP } from "./gates";
-import { isLongEnough, MIN_PASSWORD } from "./password-form";
+import {
+  checkPasswordPair,
+  EMPTY_PASSWORD_CHECK,
+  isLongEnough,
+  MIN_PASSWORD,
+  type PasswordCheck,
+  PasswordGuidance,
+} from "./password-form";
 
 /** Opened with a link that an admin made: to make an account, or to choose a new password. */
 export function Join({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
@@ -66,9 +75,16 @@ function Accept({
   const nameField = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLInputElement>(null);
-  const [problem, setProblem] = useState<{ in: "name" | "password" | "again"; text: string }>();
+  const [check, setCheck] = useState<PasswordCheck>(EMPTY_PASSWORD_CHECK);
+  const [problem, setProblem] = useState<{
+    in: "name" | "password" | "again" | "form";
+    text: string;
+  }>();
   const [busy, setBusy] = useState(false);
   useEffect(() => (nameField.current ?? password.current)?.focus(), []);
+
+  const look = () =>
+    setCheck(checkPasswordPair(password.current?.value ?? "", again.current?.value ?? ""));
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -88,7 +104,10 @@ function Accept({
       await api.acceptLink({ secret, password: chosen, ...(!offer.user && { name }) });
     } catch (error) {
       setBusy(false);
-      return fail(offer.user ? "password" : "name", errorMessage(error));
+      const refused = error instanceof ApiError ? error.code : null;
+      if (refused === "conflict" && !offer.user) return fail("name", errorMessage(error));
+      if (refused === "invalid_request") return fail("password", errorMessage(error));
+      return setProblem({ in: "form", text: errorMessage(error) });
     }
     const { slug } = offer.organisation;
     try {
@@ -100,7 +119,7 @@ function Accept({
     navigate(slug === "default" ? "/sign-in" : `/o/${slug}`, { replace: true });
   };
 
-  const errorIn = (where: "name" | "password" | "again") =>
+  const errorIn = (where: "name" | "password" | "again" | "form") =>
     problem?.in === where ? problem.text : null;
   const { name: organisation } = offer.organisation;
   return (
@@ -113,6 +132,15 @@ function Accept({
       }
       footer="This link works once. If someone you don’t know sent it, close this page."
     >
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+          <Building2Icon aria-hidden className="size-3.5 text-primary" />
+          {organisation}
+        </span>
+        <Badge variant="outline">
+          {offer.user ? `Reset for ${offer.user}` : `Role: ${offer.role}`}
+        </Badge>
+      </div>
       <form
         noValidate
         aria-label={offer.user ? "Choose a new password" : `Join ${organisation}`}
@@ -132,11 +160,16 @@ function Accept({
               maxLength={32}
               readOnly={busy}
               aria-invalid={errorIn("name") !== null}
-              aria-describedby={errorIn("name") ? `${id}-name-error` : undefined}
+              aria-describedby={errorIn("name") ? `${id}-name-error` : `${id}-name-hint`}
             />
             {errorIn("name") && (
               <p id={`${id}-name-error`} role="alert" className="text-destructive">
                 {errorIn("name")}
+              </p>
+            )}
+            {!errorIn("name") && (
+              <p id={`${id}-name-hint`} className="text-xs text-muted-foreground">
+                You sign in with it. No spaces, such as asha.rao.
               </p>
             )}
           </div>
@@ -147,7 +180,7 @@ function Accept({
           autoComplete="new-password"
           readOnly={busy}
           error={errorIn("password")}
-          hint={`${MIN_PASSWORD} characters or more. Four random words work well.`}
+          onInput={look}
         />
         <PasswordField
           label="Password again"
@@ -155,7 +188,15 @@ function Accept({
           autoComplete="new-password"
           readOnly={busy}
           error={errorIn("again")}
+          onInput={look}
         />
+        <PasswordGuidance check={check} />
+        {errorIn("form") && (
+          <Alert variant="destructive" role="alert">
+            <CircleAlertIcon aria-hidden />
+            <AlertDescription>{errorIn("form")}</AlertDescription>
+          </Alert>
+        )}
         <Button type="submit" disabled={busy}>
           {busy && <LoaderCircle className="animate-spin" aria-hidden />}
           {busy ? "One moment" : offer.user ? "Save and sign in" : "Join"}

@@ -118,7 +118,8 @@ def test_report_is_json_and_says_what_it_cannot_know(source: SyntheticProvider) 
     assert report["orders_filled"] > 0
     assert report["charges_inr"] > 0
     assert report["metrics"]["trade_count"] >= 0
-    assert len(report["equity"]) == report["sessions"]
+    # A loss limit stops this run. The curve goes on after it.
+    assert len(report["equity"]) == report["whole_period"]["sessions"] > report["sessions"]
     text = " ".join(report["warnings"])
     assert "made up" in text
     assert "delisted" in text

@@ -6,6 +6,7 @@ these tests put them in with the clock's trigger out of the way.
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import json
 import re
@@ -22,16 +23,17 @@ from api_support import (
     ScriptedModel,
     Step,
 )
-from harness.calendar import IST, SessionCalendar
+from harness.calendar import IST, sample_calendar
 from harness.market import DataMeta
 from harness.tools.testing import assert_tool_contract
 from harness_api.chat.chances import missing_words
 from harness_api.db import ForecastRow, ModelRow
 from harness_api.track_record import NEEDED, Saved, results, summarise
 from harness_prediction import DataKind, Forecast, ForecastSpec, ModelStatus, NoForecast
+from harness_prediction.types import FeatureWeight
 from sqlalchemy import insert, text, update
 
-CALENDAR = SessionCalendar(assume_weekdays=True)
+CALENDAR = sample_calendar()  # these tests use sample prices
 SPEC = ForecastSpec(horizon=5, target=0.03, loss=0.03)
 CLOSES = PROVIDER.panel([i.symbol for i in PROVIDER.instruments()])
 SYMBOLS = [i.symbol for i in PROVIDER.instruments()]
@@ -189,6 +191,51 @@ async def test_a_forecast_comes_with_its_track_record(client: Client) -> None:
     (group,) = record["calibration"]
     assert (group["low"], group["high"], group["forecasts"]) == (0.6, 0.7, 120)
     assert group["gain_low"] < group["gain_share"] < group["gain_high"]
+
+
+async def test_a_model_shows_its_test_apart_from_its_record(client: Client) -> None:
+    picks = {"mean": -0.002, "low": -0.006, "high": 0.001}
+    scores = {
+        "test_sessions": 312,
+        "comparison": {"lightgbm": {"net_per_period": picks}, "momentum": {}},
+        "failed_checks": ["real_data", "ranks_stocks"],
+    }
+    await model(client, scores=scores)
+    await save(client, say(STOCK, LAST_SESSION, 0.6))
+    (its_model,) = (await get(client, f"/stocks/{STOCK}"))["models"]
+    assert its_model["test"] == {
+        "sessions": 312,
+        "net_per_period": -0.002,
+        "low": -0.006,
+        "high": 0.001,
+        "failed_checks": 2,
+    }
+    assert its_model["track_record"]["finished"] == 0
+    async with client.services.sessions.begin() as session:
+        await session.execute(update(ModelRow).values(scores={}))
+    assert (await get(client, f"/stocks/{STOCK}"))["models"][0]["test"] is None
+
+
+async def test_a_forecast_says_what_weighed_in_it(client: Client) -> None:
+    await model(client)
+    weighed = (
+        FeatureWeight(name="rank_ret_20", weight=0.31),
+        FeatureWeight(name="market_vol_20", weight=-0.12),
+    )
+    await save(
+        client,
+        say(STOCK, LAST_SESSION, 0.6, top_features=weighed),
+        say(SYMBOLS[1], LAST_SESSION, 0.6),
+    )
+    (forecast,) = (await get(client, f"/stocks/{STOCK}"))["forecasts"]
+    assert forecast["reasons"] == [
+        {
+            "measure": "The price change over 20 sessions, against other stocks",
+            "effect": "raised",
+        },
+        {"measure": "How much the whole market swings from day to day", "effect": "lowered"},
+    ]
+    assert (await get(client, f"/stocks/{SYMBOLS[1]}"))["forecasts"][0]["reasons"] == []
 
 
 async def test_the_track_record_is_too_short_below_100(client: Client) -> None:
@@ -413,6 +460,43 @@ async def test_the_tool_keeps_the_contract(client: Client) -> None:
     assert not FORBIDDEN.search(result.model_dump_json())
 
 
+async def test_with_real_prices_the_chat_gives_no_figure_of_a_model_on_trial(
+    connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with connect() as client:
+        monkeypatch.setattr(type(client.services.provider), "synthetic", False)
+        real = {"is_sample": False}
+        await model(client, "m1", stage="shadow", **real)
+        await save(client, say(STOCK, LAST_SESSION, 0.573, data_kind="real"))
+        tool = client.services.registry.get("get_stock_forecast")
+        held = await tool.handler(tool.input_model(symbol=STOCK))
+        assert held.data["forecasts"] == []
+        assert held.data["held_back"] == [{"horizon": 5, "model_stage": "shadow"}]
+        assert "57" not in held.model_dump_json() and "figures are left out" in held.summary
+        said = "".join(d["text"] for k, d in await client.ask(f"/forecast {STOCK}") if k == "token")
+        assert "not approved for use" in said and "57" not in said
+
+        await model(client, "m2", **real)
+        await save(client, say(STOCK, LAST_SESSION, 0.573, "m2", data_kind="real"))
+        assert "57.3%" in (await tool.handler(tool.input_model(symbol=STOCK))).summary
+
+
+async def test_research_cites_the_saved_forecast_and_a_backtest(client: Client) -> None:
+    await model(client, stage="shadow")
+    await save(client, say(STOCK, LAST_SESSION, 0.573))
+    research = client.services.research.service
+    run, _ = await research.start(STOCK)
+    async with asyncio.timeout(60):
+        while (done := await research.store.get(run.id)) and not done.status.finished:  # noqa: ASYNC110 (the store has no event)
+            await asyncio.sleep(0.1)
+    assert done and done.report
+    cited = {source for claim in done.report.claims for source in claim.sources}
+    assert {"strategy-1", "forecast-unproven-5"} <= cited
+    assert any("m1 is not proven" in warning for warning in done.report.warnings)
+    said = [claim.text for claim in done.report.claims if claim.agent == "forecast"]
+    assert len(said) == 2 and not any("57.3" in text for text in said)  # a report gives no odds
+
+
 async def test_the_command_works_without_a_key(client: Client) -> None:
     async def answer(message: str) -> str:
         return "".join(d["text"] for kind, d in await client.ask(message) if kind == "token")
@@ -424,8 +508,49 @@ async def test_the_command_works_without_a_key(client: Client) -> None:
     assert "57.3% chance of a gain" in said
     assert "has no track record" in said
     assert "synthetic demo data" in said
-    assert "Which stock?" in await answer("/forecast")
+    assert "Bullish: " + STOCK in await answer("/forecast")
     assert "There is no stock called NOSUCH" in await answer("/forecast NOSUCH")
+
+
+async def test_the_chat_ranks_only_what_passed(client: Client) -> None:
+    async def answer(message: str) -> str:
+        return "".join(d["text"] for kind, d in await client.ask(message) if kind == "token")
+
+    question = "Which stocks does the model expect to rise?"
+    assert "No forecast is saved for the next 5 sessions." in await answer(question)
+    await model(client, stage="shadow")
+    up, down, unclear = SYMBOLS[:3]
+    await save(client, say(unclear, LAST_SESSION, 0.5), reason="direction_unclear")
+    said = await answer(question)
+    assert "No stock passed" in said and unclear not in said
+    await save(client, say(up, LAST_SESSION, 0.62), say(down, LAST_SESSION, 0.31))
+    said = await answer(question)
+    assert f"Expected to rise: **{up}** (62% chance of a gain)" in said
+    assert f"Expected to fall: **{down}** (31% chance of a gain)" in said
+    assert unclear not in said
+    assert "not proven" in said and "has no track record" in said
+    await assert_tool_contract(
+        client.services.registry.get("get_forecast_rankings"), {"horizon": 5}
+    )
+
+
+async def test_each_horizon_keeps_the_record_of_its_own_model(client: Client) -> None:
+    await model(client)
+    await past(client, 11)
+    month = ForecastSpec(horizon=20, target=0.08, loss=0.06)
+    await model(client, "m20", spec=month.key, horizon=20)
+    far = Forecast.make_id("m20", f"NSE:{STOCK}", LAST_SESSION, month)
+    await save(
+        client,
+        say(STOCK, LAST_SESSION, 0.6),
+        say(STOCK, LAST_SESSION, 0.55, "m20", spec=month, forecast_id=far),
+    )
+    events = await client.ask(f"Is there a forecast for {STOCK}?")
+    said = "".join(d["text"] for kind, d in events if kind == "token")
+    (week,) = re.findall(r"- \*\*Next 5 sessions\*\*.*", said)
+    (later,) = re.findall(r"- \*\*Next 20 sessions\*\*.*", said)
+    assert "of its 110 finished forecasts were right" in week
+    assert "no track record" in later and "110" not in later
 
 
 async def test_the_service_says_how_far_the_models_are(client: Client) -> None:
@@ -462,6 +587,19 @@ async def test_the_answer_ends_with_a_track_record_the_model_left_out(connect: C
 async def test_an_invented_chance_is_never_sent(connect: Connect) -> None:
     said = await ask(connect, "I think the chance is 82%, so it will likely rise.")
     assert "82" not in said and "it gave a chance that no tool result holds" in said
+
+
+async def test_a_ranking_without_its_record_gets_it_added(connect: Connect) -> None:
+    call = Step("", ("get_forecast_rankings", {"horizon": 5}))
+    answer = Step(f"{STOCK} has a 57.3% chance of a gain, in this demo.")
+    async with connect(model=ScriptedModel(steps=[call, answer])) as client:
+        await model(client)
+        await past(client, 1)
+        await save(client, say(STOCK, LAST_SESSION, 0.573))
+        events = await client.ask("Which stocks may rise?")
+    said = "".join(d["text"] for kind, d in events if kind == "token")
+    assert "The track record is too short to judge it" in said
+    assert "Correction" not in said
 
 
 def _held(**changed: Any) -> Any:

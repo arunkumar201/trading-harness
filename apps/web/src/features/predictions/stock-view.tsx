@@ -2,11 +2,13 @@ import { useAnalysisEvents, useLiveAnalysis } from "@/api/analysis-queries";
 import { useAnnouncements, useForecasts, useImpacts } from "@/api/queries";
 import { useResearchReport, useResearchRuns } from "@/api/research-queries";
 import { SampleBadge } from "@/components/sample-badge";
+import { IntegrationGate, useIntegration } from "@/features/integrations";
 import { labelOf, tickerOf, toKey } from "@/lib/instrument";
 
 import { ActionBar } from "./action-bar";
 import { ChangesSection } from "./changes-section";
 import { ForecastSection, shownForecasts } from "./forecast-section";
+import { Section } from "./parts";
 import { ReadingSection } from "./reading-section";
 import { ResearchSection } from "./research-section";
 import { useExperimental, useHorizon } from "./url-params";
@@ -15,15 +17,18 @@ import { formatChance } from "@/lib/forecast-words";
 
 /**
  * Everything about one stock, each source in its own block. They are never joined into one verdict,
- * and what stands beside the forecast is never called its reason: the backend sends none.
+ * and what stands beside the forecast is never called its reason: only the model's own inputs are.
  */
 export function StockView({ symbol }: { symbol: string }) {
   const [horizon] = useHorizon();
   const [allowExperimental] = useExperimental();
   const ticker = tickerOf(symbol);
   const forecasts = useForecasts(symbol, horizon);
-  const analysis = useLiveAnalysis(symbol);
-  const events = useAnalysisEvents(symbol);
+  const { summary, isOn } = useIntegration("live_analysis");
+  // An older backend has no switch for it, and the reading is always there.
+  const readingOff = summary !== null && !isOn;
+  const analysis = useLiveAnalysis(symbol, !readingOff);
+  const events = useAnalysisEvents(symbol, !readingOff);
   const runs = useResearchRuns();
   // Newest first, as the backend lists them.
   const own = runs.data?.data.runs.filter((run) => toKey(run.symbol) === symbol) ?? [];
@@ -31,7 +36,7 @@ export function StockView({ symbol }: { symbol: string }) {
   const impacts = useImpacts(ticker);
   const announcements = useAnnouncements(ticker);
 
-  const reading = analysis.data?.data.analysis;
+  const reading = readingOff ? undefined : analysis.data?.data.analysis;
   const samples = [
     forecasts.data?.forecasts.length ? forecasts.data.synthetic : undefined,
     reading?.synthetic,
@@ -84,7 +89,18 @@ export function StockView({ symbol }: { symbol: string }) {
                 trend of past prices reads “{TREND_WORDS[trend].toLowerCase()}”.
               </p>
             )}
-            <ReadingSection query={analysis} events={events} sample={mark(reading?.synthetic)} />
+            {readingOff ? (
+              <Section title="Technical reading">
+                <IntegrationGate
+                  id="live_analysis"
+                  about="It scores the trend, momentum and volume of this stock."
+                >
+                  {null}
+                </IntegrationGate>
+              </Section>
+            ) : (
+              <ReadingSection query={analysis} events={events} sample={mark(reading?.synthetic)} />
+            )}
           </div>
           <div className="min-w-0">
             <ResearchSection

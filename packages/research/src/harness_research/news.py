@@ -93,6 +93,18 @@ class SampleNews:
         )
 
 
+class NoNews:
+    """In place of ``SampleNews`` beside real prices, where a made-up headline could be believed."""
+
+    async def latest(self) -> NewsFeed:
+        return NewsFeed(
+            items=[],
+            as_of=None,
+            provider="No news service",
+            note="World news is not loaded. Made-up headlines are never shown beside real prices.",
+        )
+
+
 class ToolNews:
     """Headlines from the ``get_world_events`` tool, whichever service provides it."""
 
@@ -135,6 +147,16 @@ class ToolNews:
             synthetic=result.synthetic,
             note=" ".join(notes) or None,
         )
+
+
+class SwitchedNews:
+    """The real news while it is on, and the sample while it is off. Asked at every reading."""
+
+    def __init__(self, is_live: Callable[[], bool], live: NewsSource, sample: NewsSource) -> None:
+        self._is_live, self._live, self._sample = is_live, live, sample
+
+    async def latest(self) -> NewsFeed:
+        return await (self._live if self._is_live() else self._sample).latest()
 
 
 class Match(BaseModel):

@@ -25,7 +25,7 @@ MAIL = NotifySettings.from_env(
         "HARNESS_NOTIFY_EMAIL_ENABLED": "true",
         "HARNESS_NOTIFY_EMAIL_HOST": "mail.test",
         "HARNESS_NOTIFY_EMAIL_USERNAME": "us",
-        "HARNESS_NOTIFY_EMAIL_PASSWORD": "not-a-real-one",  # pragma: allowlist secret
+        "HARNESS_NOTIFY_EMAIL_PASSWORD": "x" * 14,  # made up
         "HARNESS_NOTIFY_EMAIL_FROM_ADDRESS": "us@mail.test",
     }
 )

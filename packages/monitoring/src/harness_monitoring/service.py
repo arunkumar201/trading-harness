@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .alerts.engine import AlertEngine, QuoteResult
+from .alerts.seen import SeenEvents
 from .alerts.store import AlertStore, Firing
 from .calendar import CalendarError, TradingCalendar
 from .clock import Clock, SystemClock
@@ -59,7 +60,10 @@ class MonitoringService:
         thesis_channels: Sequence[str] = (IN_APP,),
         model_channels: Sequence[str] = (IN_APP,),
         score_every: timedelta = timedelta(minutes=10),
+        live_prices: bool = True,
     ) -> None:
+        """``live_prices`` is False in an app that never calls ``on_quote``, so that their absence
+        is no fault."""
         self.clock = clock or SystemClock()
         self.calendar = calendar
         self.metrics = Metrics()
@@ -132,6 +136,8 @@ class MonitoringService:
         # API and chat.
         self.audit = AuditLog(self._api_db, self.clock)
         self.alerts = AlertStore(self._api_db, self.clock, self.audit)
+        self.seen = SeenEvents(self._api_db, self.clock)
+        """For whoever calls ``on_event``: which events are new."""
         self.forecasts = ForecastLedger(
             self._api_db, calendar, self.clock, self.audit, self.metrics
         )
@@ -154,7 +160,8 @@ class MonitoringService:
         self.health = HealthRegistry(self.clock)
         self.health.add(DatabaseCheck(self._health_db))
         self.health.add(AlertEngineCheck(self))
-        self.health.add(PriceFeedCheck(self), critical=False)
+        if live_prices:
+            self.health.add(PriceFeedCheck(self), critical=False)
         self.health.add(DeliveryBacklogCheck(self._health_db, self.clock), critical=False)
         self.health.add(
             AuditChainCheck(AuditLog(self._health_db, self.clock), self.clock), critical=False
@@ -278,12 +285,14 @@ class MonitoringService:
         """Runs inside the change's transaction, so both are saved or neither."""
         symbol = change.instrument_id.partition(":")[2]
         broken = change.status == "broken"
+        forecast = self._live_ledger.require(change.forecast_id).forecast
+        ahead = f"{forecast.horizon_sessions} session" + "s" * (forecast.horizon_sessions != 1)
         self._outbox.enqueue(
             dedupe_key=f"thesis:{change.dedupe_key}",
             kind="thesis",
             title=f"{symbol}: the reason behind a forecast "
             + ("no longer holds" if broken else "got weaker"),
-            body=change.reason,
+            body=f"A {forecast.direction.value} forecast over {ahead}. {change.reason}",
             severity="warning" if broken else "info",
             channels=self._thesis_channels,
             instrument_id=change.instrument_id,

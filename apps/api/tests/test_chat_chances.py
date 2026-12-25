@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import pytest
 from api_support import Connect, ScriptedModel, Step
 from harness.tools import ToolResult
-from harness_api.chat.chances import WITHHELD, ChanceGate
+from harness_api.chat.chances import LEFT_OUT, WITHHELD, ChanceGate
+from harness_api.chat.service import FAILED
+from langchain_core.messages import AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk
 
 ASKED = "How is ZELQORA?"
 FORECAST = ToolResult(
@@ -104,6 +108,20 @@ INVENTED = [
     "## Chance of a gain\n\n82%",
     "Chances of a gain:\n\n- ZELQORA: 82%\n",
     "Chances of a gain:\n\n1. ZELQORA: 0.82\n",
+    "Chances of a gain:\n\n- ZELQORA: 82%\n- QUIBTA: 82%\n",
+    "Chances of a gain:\n\n- ZELQORA: an 82% chance\n- QUIBTA: 82%\n",
+    "Stock | Chance\n---|---\nZELQORA | 82%\nQUIBTA | 82%\n",
+    "The chance of a gain after costs is 82%.",
+    "The chance of a gain, before costs, is 82%.",
+    "The chance of hitting your stop-loss is 82%.",
+    "The probability of hitting the upper limit is 82%.",
+    "The chance of a dividend is 82%.",
+    "The chance of making a profit after brokerage and taxes is 82%.",
+    "In 82% of cases it rises.",
+    "In 82 out of 100 cases it rises.",
+    "It rises in 82% of similar setups.",
+    "I estimate a win rate of 82%.",
+    "Such setups have a success rate of 82%.",
     "| Stock | Chance |\n|---|---|\n| ZELQORA | 82% |\n",
     "| 82% chance | ZELQORA |\n|---|---|\n| a | b |\n",
     "| Measure | Value |\n|---|---|\n| Chance of a gain | 82% |\n",
@@ -149,9 +167,19 @@ def test_a_figure_alone_answers_a_question_about_a_chance(said: str) -> None:
     assert sent(said, [], "What does brokerage cost?") == said
 
 
+RISK_ADVICE = [
+    "To limit the risk of a large loss, keep each position under 5%.",
+    "Because of the risk of a gap down, many traders cap a trade at 2%.",
+    "It is unlikely to move more than 2%.",
+    "A move of 5% in a day is unlikely.",
+]
+
+
 @pytest.mark.parametrize(
     "text",
     [
+        *RISK_ADVICE,
+        "The chance of a gain is 57.3% and the brokerage is 0.03%.",
         # From the forecast tool, as it stands or rounded.
         "It has a 57.3% chance of a gain. 71 of 132 finished forecasts were right (53.8%).",
         "The probability is 0.573, so 57%.",
@@ -195,6 +223,81 @@ def test_a_figure_alone_answers_a_question_about_a_chance(said: str) -> None:
 )
 def test_other_text_is_sent_as_it_is(text: str) -> None:
     assert sent(text, BOTH) == text
+
+
+@pytest.mark.parametrize("text", RISK_ADVICE)
+def test_advice_on_risk_needs_no_tool_behind_it(text: str) -> None:
+    assert sent(text) == text  # with tools, a figure near enough could let it through by luck
+
+
+HAS_A_CHANCE = "ZELQORA has a 57.3% chance of a gain. "
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        "For QUIBTA it is 82%.",
+        "QUIBTA's is 82%.",
+        "QUIBTA is higher, at 82%.",
+        "For QUIBTA, 0.82.",
+        "For QUIBTA it is 82%. VOLTA's is 82%.",
+    ],
+)
+def test_a_chance_in_the_next_sentence_is_kept_back(then: str) -> None:
+    said = sent(HAS_A_CHANCE + then, BOTH)
+    assert said.startswith(HAS_A_CHANCE) and "82" not in said, said
+
+
+@pytest.mark.parametrize(
+    "then",
+    [
+        "It fell 2.5% today.",
+        "The expected return is 1.2%.",
+        "Its beta is 0.82.",
+        "RSI is 82.",
+        "The P/E is 25.",
+    ],
+)
+def test_other_figures_in_the_next_sentence_are_sent(then: str) -> None:
+    assert sent(HAS_A_CHANCE + then, BOTH) == HAS_A_CHANCE + then
+
+
+CLAIM = "The chance of a gain is 82%."
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"plan": {"question": CLAIM}},
+        {"proposal": {"kind": "memory", "fact": CLAIM}},
+        {"filters": {"text": CLAIM}},
+        {"runs": [{"question": CLAIM}]},
+    ],
+    ids=["plan", "proposal", "screen", "runs"],
+)
+def test_words_that_a_tool_only_says_back_prove_nothing(data: dict[str, Any]) -> None:
+    echo = ToolResult(summary=f"Suggested: {CLAIM}" if "runs" not in data else "1 run.", data=data,
+                      source="Your request")  # fmt: skip
+    assert "82" not in sent(CLAIM, [echo])
+
+
+@pytest.mark.parametrize(
+    ("question", "text"),
+    [
+        ("How?", "chance " + "A 5%, " * 1330),
+        ("it is 5% " * 880, "The chance is 5%."),
+        ("How?", "word, " * 30_000 + "chance is 82%"),
+        ("How?", "e.g. A " * 6000 + "chance is 82%"),
+    ],
+    ids=["many figures", "long question", "no full stop", "many abbreviations"],
+)
+def test_the_check_does_not_hold_up_the_server(question: str, text: str) -> None:
+    gate = ChanceGate(question, [], BOTH)
+    started = time.perf_counter()
+    for at in range(0, len(text), 20):
+        gate.take(text[at : at + 20])
+    gate.rest()
+    assert time.perf_counter() - started < 5  # up to 34 seconds when the time grew with n²
 
 
 RETURNS = ToolResult(
@@ -305,3 +408,39 @@ async def test_nothing_that_is_sent_or_saved_holds_it(connect: Connect, invented
     kinds = [kind for kind, _ in events]
     assert "token" in kinds[: kinds.index("tool_start")]
     assert len(tokens) >= 4
+
+
+class Breaks(ScriptedModel):
+    """Sends its pieces as they are, and then fails."""
+
+    async def _astream(self, *_: Any, **__: Any) -> Any:
+        for piece in self.steps:
+            yield ChatGenerationChunk(message=AIMessageChunk(content=piece))
+        raise RuntimeError("the model went away")
+
+
+async def test_a_stream_that_breaks_never_shows_its_unfinished_sentence(connect: Connect) -> None:
+    pieces = ["The chance is 8", "2%. It is flat. The chance is 8", "2"]
+    async with connect(model=Breaks(steps=pieces)) as client:
+        events = await client.ask("Will it rise?")
+        saved = await client.get(f"/api/v1/chat/conversations/{events[0][1]['id']}")
+    said = saved.json()["messages"][1]["content"]
+    assert events[-1] == ("error", {"message": FAILED})
+    # "It is flat." was whole, so it is there. The half sentence after it, with the 8, is not.
+    assert said == f"{WITHHELD} It is flat. \n\n{FAILED}"
+    assert "".join(data["text"] for kind, data in events if kind == "token") == said.split("\n")[0]
+
+
+async def test_the_arguments_of_a_tool_show_no_invented_chance(connect: Connect) -> None:
+    fact = "ZELQORA has an 82% chance of a gain"
+    steps = [Step("", ("propose_memory", {"fact": fact})), Step(f"Noted. {fact}.")]
+    async with connect(model=ScriptedModel(steps=steps)) as client:
+        events = await client.ask("Remember that I like bank stocks.")
+        saved = await client.get(f"/api/v1/chat/conversations/{events[0][1]['id']}")
+    message = saved.json()["messages"][1]
+    started = next(data for kind, data in events if kind == "tool_start")
+    assert started["arguments"] == {"fact": LEFT_OUT}
+    assert message["tool_calls"][0]["arguments"] == {"fact": LEFT_OUT}
+    # The tool itself got the real words, and its card shows what would be kept.
+    assert message["tool_calls"][0]["result"]["data"]["proposal"]["fact"] == fact
+    assert "82" not in message["content"]

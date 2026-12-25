@@ -86,7 +86,8 @@ describe("setting an alert", () => {
 
   it("takes a day change", async () => {
     const { user } = setup();
-    await user.selectOptions(screen.getByRole("combobox"), "Day change goes below");
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Day change goes below" }));
     const level = screen.getByRole("textbox", { name: "Change, %" });
     expect(level).toHaveValue("0.00");
     await user.clear(level);

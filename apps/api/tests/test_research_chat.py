@@ -78,3 +78,9 @@ async def test_impacts_command_works_with_no_keys(client: Client) -> None:
     assert not any(event["title"] in said for event in events_found)
     (refused,) = ended(await client.ask("/impacts NOSUCH"))
     assert refused["ok"] is False
+
+
+async def test_a_plan_can_be_asked_for_with_no_keys(client: Client) -> None:
+    (end,) = ended(await client.ask("Plan research on ZELQORA"))
+    plan = end["result"]["data"]["plan"]  # type: ignore[index]
+    assert end["ok"] is True and plan["symbol"] == "ZELQORA" and plan["steps"]

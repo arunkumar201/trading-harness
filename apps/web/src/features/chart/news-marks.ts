@@ -12,9 +12,10 @@ export interface NewsItem {
 export type NewsByBar = ReadonlyMap<number, readonly string[]>;
 
 /** A story without a time of its own stands where this app first had it. */
-export const newsItems = ({ events }: EventsData): NewsItem[] =>
+export const newsItems = ({ events, meta }: EventsData): NewsItem[] =>
   events.map(({ title, occurred_at, available_at }) => ({
-    title,
+    // The chart has no other place to say that a headline is made up.
+    title: meta.synthetic && !title.startsWith("Sample: ") ? `Sample: ${title}` : title,
     at: occurred_at ?? available_at,
   }));
 

@@ -92,6 +92,7 @@ class Stack:
             "HARNESS_API_TOKEN": self.token,
             "CORE_SECRET": self._core_secret,
             "SAMPLE_MODELS": "false",  # training would keep the worker busy for minutes
+            "PRACTICE_FILLS": "false",  # the drills count on orders that wait
             **(env or {}),
         }
         self._stand_ins = stand_ins

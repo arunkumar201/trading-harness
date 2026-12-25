@@ -12,7 +12,7 @@ import {
 
 /**
  * The `data` of tool results from packages/analysis. The types are here too, because only the AI
- * view reads them.
+ * view and the scan read them.
  */
 
 export const TRENDS = [
@@ -110,4 +110,85 @@ export const liveAnalysis: Decode<{ analysis: LiveAnalysis }> = object({
 
 export const analysisEvents: Decode<{ events: AnalysisEvent[] }> = object({
   events: list(object<AnalysisEvent>({ seq: number, time: text, kind: text, message: text })),
+});
+
+export const SCAN_SORTS = ["score", "change_pct", "rsi", "volume_ratio", "symbol"] as const;
+export type ScanSort = (typeof SCAN_SORTS)[number];
+export const PATTERN_WAYS = ["bullish", "bearish", "neutral"] as const;
+export type PatternWay = (typeof PATTERN_WAYS)[number];
+
+export interface ScanQuery {
+  trend: Trend | null;
+  pattern: PatternWay | null;
+  sector: string | null;
+  text: string;
+  sort: ScanSort;
+  descending: boolean;
+  offset: number;
+  limit: number;
+}
+
+export interface ScanRow {
+  instrument: string;
+  name: string;
+  sector: string;
+  price: number;
+  change_pct: number | null;
+  score: number;
+  signal: Signal;
+  trend: Trend;
+  rsi: number;
+  volume_ratio: number | null;
+  pattern: string | null;
+  pattern_direction: string | null;
+}
+
+/** One page of the readings of every stock, as `harness_analysis/scan.py` sends it. */
+export interface Scan {
+  rows: ScanRow[];
+  /** How many fit the filters. */
+  total: number;
+  /** How many of `stocks` have a reading. */
+  read: number;
+  stocks: number;
+  loading: boolean;
+  sectors: string[];
+  session: string | null;
+  price_time: string | null;
+  live: boolean;
+  synthetic: boolean;
+  source: string;
+  score_version: string;
+  score_tested: boolean;
+}
+
+export const scan: Decode<Scan> = object<Scan>({
+  rows: list(
+    object<ScanRow>({
+      instrument: text,
+      name: text,
+      sector: text,
+      price: number,
+      change_pct: nullable(number),
+      score: number,
+      signal: oneOf(SIGNALS),
+      trend: oneOf(TRENDS),
+      rsi: number,
+      volume_ratio: nullable(number),
+      pattern: nullable(text),
+      pattern_direction: nullable(text),
+    }),
+  ),
+  total: number,
+  read: number,
+  stocks: number,
+  loading: flag,
+  sectors: list(text),
+  session: nullable(text),
+  price_time: nullable(text),
+  live: flag,
+  synthetic: flag,
+  source: text,
+  score_version: text,
+  score_tested: flag,
 });

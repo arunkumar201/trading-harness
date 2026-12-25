@@ -8,14 +8,27 @@ import {
 import { type ReactNode, useId } from "react";
 
 import { PlaceLink } from "@/components/place-link";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { usePreferences } from "@/workspace/preferences";
 import { useDark } from "@/workspace/theme";
 
 const FACTS = [
-  [ChartCandlestickIcon, "NSE and BSE in one workspace", "Charts, screeners, news and forecasts."],
-  [ShieldCheckIcon, "Paper money only", "No order can reach a broker, and limits check each one."],
-  [HistoryIcon, "Every change on record", "Orders, sign-ins and settings go to an audit log."],
+  [
+    ChartCandlestickIcon,
+    "NSE and BSE in one workspace",
+    "Charts, screeners, corporate filings, and forecasts with IST exchange calendars.",
+  ],
+  [
+    ShieldCheckIcon,
+    "Deterministic risk limits",
+    "No order can reach a real broker, and code-enforced limits check every ticket.",
+  ],
+  [
+    HistoryIcon,
+    "Verifiable audit trail",
+    "Orders, research runs, sign-ins, and limit changes are recorded in sequence.",
+  ],
 ] as const;
 
 /** Around every screen on the way in: who we are on the left, one question on the right. */
@@ -37,22 +50,32 @@ export function AuthFrame({
     <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(22rem,5fr)_7fr]">
       <aside
         aria-label="About Trading harness"
-        className="relative hidden flex-col justify-between overflow-hidden border-r bg-card p-10 lg:flex"
+        className="relative hidden flex-col justify-between overflow-hidden border-r border-border bg-card p-10 lg:flex"
       >
-        <Wordmark />
+        <div className="flex items-center justify-between gap-3">
+          <Wordmark />
+          <Badge variant="outline">Paper trading</Badge>
+        </div>
         <div className="relative z-10 grid gap-8">
-          <p className="max-w-sm text-2xl leading-tight font-semibold text-balance">
-            Research, test and paper trade Indian stocks.
-          </p>
+          <div className="grid gap-2">
+            <p className="max-w-sm text-2xl leading-tight font-semibold tracking-tight text-balance">
+              Research, test, and paper trade Indian equities.
+            </p>
+            <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
+              India first on NSE and BSE, architected for multi-market expansion.
+            </p>
+          </div>
           <ul className="grid gap-5">
             {FACTS.map(([Icon, what, more]) => (
               <li key={what} className="flex gap-3">
-                <span className="grid size-8 shrink-0 place-items-center rounded-md border bg-background text-primary">
-                  <Icon aria-hidden className="size-4" />
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-background text-primary">
+                  <Icon aria-hidden className="size-4" strokeWidth={1.75} />
                 </span>
                 <span>
-                  <span className="block font-medium">{what}</span>
-                  <span className="block text-muted-foreground">{more}</span>
+                  <span className="block text-sm font-medium">{what}</span>
+                  <span className="block text-xs leading-relaxed text-muted-foreground">
+                    {more}
+                  </span>
                 </span>
               </li>
             ))}
@@ -66,6 +89,7 @@ export function AuthFrame({
             <Wordmark />
           </span>
           <Button
+            type="button"
             variant="ghost"
             size="icon-sm"
             onClick={() => setTheme(dark ? "light" : "dark")}
@@ -76,17 +100,24 @@ export function AuthFrame({
         </header>
         <main
           aria-labelledby={`${id}-title`}
-          className="flex flex-1 flex-col items-center justify-center px-4 pt-4 pb-16 sm:px-6"
+          className="flex flex-1 flex-col items-center justify-center px-4 pt-4 pb-12 sm:px-6"
         >
-          <div className="grid w-full max-w-sm gap-6">
+          <div className="grid w-full max-w-md gap-6 rounded-xl border border-border bg-card p-6 shadow-xs sm:p-7">
             <div className="grid gap-1.5">
-              <h1 id={`${id}-title`} className="text-xl font-semibold text-balance">
+              <h1
+                id={`${id}-title`}
+                className="text-xl font-semibold tracking-tight text-balance text-card-foreground"
+              >
                 {title}
               </h1>
-              {lead && <div className="text-muted-foreground">{lead}</div>}
+              {lead && <div className="text-sm text-muted-foreground">{lead}</div>}
             </div>
             {children}
-            {footer && <div className="border-t pt-4 text-muted-foreground">{footer}</div>}
+            {footer && (
+              <div className="border-t border-border pt-4 text-sm text-muted-foreground">
+                {footer}
+              </div>
+            )}
           </div>
         </main>
         <nav
@@ -110,9 +141,9 @@ export function AuthFrame({
 
 export function Wordmark() {
   return (
-    <span className="flex items-center gap-2 font-semibold">
+    <span className="flex items-center gap-2 font-semibold tracking-tight">
       <span className="grid size-6 place-items-center rounded-md bg-primary text-primary-foreground">
-        <ChartCandlestickIcon aria-hidden className="size-4" />
+        <ChartCandlestickIcon aria-hidden className="size-4" strokeWidth={1.75} />
       </span>
       Trading harness
     </span>

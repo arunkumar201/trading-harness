@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from harness.calendar import IST
+from harness_analysis.score import SIGNAL_WORDS, Signal
 
 _INSTANT = re.compile(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)")
 _DAY = re.compile(r"\b\d{4}-\d\d-\d\d\b")
@@ -20,7 +21,7 @@ _AVERAGE = re.compile(r"\bMA(\d+)\b")
 
 # What a check says when it failed. The service only names the check that passes.
 _FAILED = {
-    "Trend is up": "The trend is not up.",
+    "Trend is up": "The trend is not clearly up.",
     "Not stretched above MA5": "The price is stretched far above the 5-session average.",
     "MACD is not turning down": "MACD is turning down.",
     "RSI is not overbought": "RSI is overbought.",
@@ -28,16 +29,18 @@ _FAILED = {
     "Price is above VWAP": "The price is below VWAP, the average price of the day.",
 }
 
-_SCORE = re.compile(r"Score (\d+)/100: (strong buy|buy|wait|sell|strong sell)\b")
+_SCORE = re.compile(r"Score (\d+)/100: ((?:strong )?(?:up|down) reading|no clear reading)\b")
 
 # The service calls these buy and sell. They read past prices, so they must not sound like advice.
-READING = {
+READING: dict[Signal, str] = {
     "strong_buy": "a strong up reading",
     "buy": "an up reading",
     "wait": "no clear reading",
     "sell": "a down reading",
     "strong_sell": "a strong down reading",
 }
+
+_WITH_ARTICLE = {SIGNAL_WORDS[signal]: words for signal, words in READING.items()}
 
 
 def day(value: str | date) -> str:
@@ -92,9 +95,7 @@ def tidy(text: str) -> str:
     text = _INSTANT.sub(lambda found: _or_same(moment, found[0]), text)
     text = _DAY.sub(lambda found: _or_same(day, found[0]), text)
     text = _RUPEES.sub(lambda f: f"{f[1]}{rupees(f[2].replace(',', ''))}", text)
-    text = _SCORE.sub(
-        lambda f: f"Technical score {f[1]} of 100, {READING[f[2].replace(' ', '_')]}", text
-    )
+    text = _SCORE.sub(lambda f: f"Technical score {f[1]} of 100, {_WITH_ARTICLE[f[2]]}", text)
     return _ID.sub("", text).strip()
 
 

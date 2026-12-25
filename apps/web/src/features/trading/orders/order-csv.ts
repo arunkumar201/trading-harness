@@ -1,7 +1,7 @@
 import type { OrderView } from "@/api/types";
 import { csvTime, type Column } from "@/lib/csv";
 import { exchangeOf, tickerOf } from "@/lib/instrument";
-import { SIDE_WORD, statusWord } from "@/lib/order-words";
+import { sessionText, SIDE_WORD, statusWord } from "@/lib/order-words";
 
 /** The last column says on every row that no real money moved, wherever the file goes. */
 export const ORDER_COLUMNS: readonly Column<OrderView>[] = [
@@ -19,6 +19,7 @@ export const ORDER_COLUMNS: readonly Column<OrderView>[] = [
   { title: "Status", value: statusWord },
   { title: "Reason", value: ({ reason }) => reason },
   { title: "Filled (IST)", value: ({ filled_at }) => csvTime(filled_at) },
+  { title: "Session", value: (order) => sessionText(order) },
   { title: "Order id", value: ({ id }) => id },
   { title: "Money", value: () => "Paper" },
 ];

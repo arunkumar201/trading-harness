@@ -9,8 +9,10 @@ test.beforeEach(async ({ page }) => {
 test("sign-in: refuses a wrong password and opens with the right one", async ({ page }) => {
   await page.goto("/");
   await checkAccessibility(page);
+  await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
+  await checkAccessibility(page);
   await page.getByLabel("Password").fill("not the password");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("wasn't accepted");
   await signIn(page);
   await expect(page.getByRole("region", { name: "Account figures" })).toContainText("Sample");
@@ -210,7 +212,7 @@ test("chat: answers a command and keeps the conversation", async ({ page }) => {
   await expect(chat.getByRole("log")).toContainText("synthetic demo data");
   await checkAccessibility(page);
   await page.reload();
-  await chat.getByRole("button", { name: "History" }).click();
+  await chat.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("menuitem", { name: /price ZELQORA/ }).click();
   await expect(chat.getByRole("log")).toContainText("synthetic demo data");
 });

@@ -1,5 +1,6 @@
 import type { ScreenerRow } from "@/api/types";
 import { compareKeys, exchangeOf, tickerOf, type Exchange } from "@/lib/instrument";
+import type { SortBy } from "@/lib/sort-param";
 
 /** A row with the two distances traders read, worked out once per snapshot. */
 export interface ScreenerItem extends ScreenerRow {
@@ -14,18 +15,31 @@ export const SORT_KEYS = [
   "last",
   "change_pct",
   "volume",
+  "volume_ratio",
+  "delivery_pct",
   "rsi_14",
   "vs_sma_50",
   "below_high",
+  "sma_50",
+  "high_52w",
+  "low_52w",
+  "sector",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
-export interface Sort {
-  key: SortKey;
-  descending: boolean;
-}
+export type Sort = SortBy<SortKey>;
 
-export type PresetId = "gainers" | "losers" | "oversold" | "overbought" | "above_sma" | "near_high";
+export const PRESET_IDS = [
+  "gainers",
+  "losers",
+  "oversold",
+  "overbought",
+  "above_sma",
+  "near_high",
+  "high_volume",
+  "high_delivery",
+] as const;
+export type PresetId = (typeof PRESET_IDS)[number];
 
 interface Preset {
   id: PresetId;
@@ -37,6 +51,10 @@ interface Preset {
   matches: (item: ScreenerItem) => boolean;
 }
 
+/**
+ * The chat finds stocks with the same filters, in `harness/screener.py`. Change both, and the cases
+ * that both are tested with.
+ */
 export const PRESETS: readonly Preset[] = [
   {
     id: "gainers",
@@ -77,6 +95,18 @@ export const PRESETS: readonly Preset[] = [
     label: "Near 52w high",
     sort: { key: "below_high", descending: false },
     matches: (item) => item.below_high !== null && item.below_high <= 5,
+  },
+  {
+    id: "high_volume",
+    label: "Volume over 1.5x usual",
+    sort: { key: "volume_ratio", descending: true },
+    matches: (item) => item.volume_ratio !== null && item.volume_ratio > 1.5,
+  },
+  {
+    id: "high_delivery",
+    label: "Delivery over 60%",
+    sort: { key: "delivery_pct", descending: true },
+    matches: (item) => item.delivery_pct !== null && item.delivery_pct > 60,
   },
 ];
 
@@ -129,7 +159,10 @@ export function sortItems(items: readonly ScreenerItem[], { key, descending }: S
     const left = a[key];
     const right = b[key];
     if (typeof left === "string" || typeof right === "string") {
-      return direction * compareKeys(a.symbol, b.symbol);
+      const order = key === "symbol" ? 0 : String(left).localeCompare(String(right));
+      return (
+        direction * order || (key === "symbol" ? direction : 1) * compareKeys(a.symbol, b.symbol)
+      );
     }
     if (left === null || right === null) {
       if (left !== right) return left === null ? 1 : -1;

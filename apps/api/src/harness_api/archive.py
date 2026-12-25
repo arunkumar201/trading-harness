@@ -32,6 +32,9 @@ class Archive:
     async def text(self, name: str, text: str) -> None:
         await asyncio.to_thread(self._zip.writestr, name, text)
 
+    async def file(self, name: str, data: bytes) -> None:
+        await asyncio.to_thread(self._zip.writestr, name, data)
+
     async def one(self, name: str, value: Mapping[str, Any]) -> None:
         await self.text(name, _dumps(value, orjson.OPT_INDENT_2).decode())
 

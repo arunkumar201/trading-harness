@@ -18,6 +18,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from harness.charges import SCHEDULES
 from harness.domain import IndexMembers
 from harness.exchange import ExchangeRules
 from harness.market import FIELDS, MarketDataProvider
@@ -25,7 +26,6 @@ from harness.paper import PaperAccount, RiskLimits
 
 from harness_backtest.account import DatedPaperAccount
 from harness_backtest.bands import PriceBands
-from harness_backtest.charges import SCHEDULES
 
 
 @dataclass(frozen=True, slots=True)

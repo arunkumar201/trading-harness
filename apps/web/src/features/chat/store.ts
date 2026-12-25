@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { ChatMessage, ChatToolCall } from "@/api/types";
+import type { ChatAttachment, ChatMessage, ChatToolCall } from "@/api/types";
 import { personalKey } from "@/lib/belongings";
 
 export interface ToolCallView extends Omit<ChatToolCall, "ok"> {
@@ -14,6 +14,7 @@ export interface MessageView {
   tools: ToolCallView[];
   state: "streaming" | "done" | "stopped" | "failed";
   error: string | null;
+  attachments?: ChatAttachment[] | undefined;
   /** Set on a failed answer when an order may have gone through before it failed. */
   mayHaveTraded: boolean;
 }
@@ -23,6 +24,8 @@ interface ChatState {
   /** A finished message keeps its identity, so only the one that streams is drawn again. */
   messages: MessageView[];
   running: boolean;
+  /** Written while an answer was coming, to be sent after it. */
+  queued: { id: string; text: string; files?: ChatAttachment[] }[];
   /** Kept here so that closing the panel doesn't lose half a question. */
   draft: string;
   /** The last request from another panel that was put in the draft. */
@@ -35,6 +38,7 @@ export const EMPTY_CHAT = {
   conversationId: null,
   messages: [],
   running: false,
+  queued: [],
   announcement: "",
 } satisfies Partial<ChatState>;
 
@@ -85,6 +89,7 @@ export function fromSaved(message: ChatMessage): MessageView {
     })),
     state: "done",
     error: null,
+    attachments: message.attachments,
     mayHaveTraded: false,
   };
 }

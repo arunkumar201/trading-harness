@@ -23,7 +23,7 @@ from harness_api.chat.chance_figures import (
 )
 
 WITHHELD = "(I left out a sentence here, because it gave a chance that no tool result holds.)"
-_LEFT_OUT = "left out, as no tool gave it"
+LEFT_OUT = "left out, as no tool gave it"
 
 _SHARE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*(?:%|per ?cent\b)", re.IGNORECASE)
 _SENTENCE_END = re.compile(r"[.!?\u0964][\"'\u201d\u2019)\]*_]*\s+(?=[^\sa-z])|\n")
@@ -65,25 +65,34 @@ class ChanceGate:
         self, question: str, history: Sequence[tuple[str, str]], results: Sequence[ToolResult]
     ) -> None:
         self._results = results
-        self._asked = [question, *(text for role, text in history if role == "user")]
-        # Answers from before this check existed may hold a figure that was only corrected.
+        # The chat so far is read once, not again for every sentence.
+        asked = [question, *(text for role, text in history if role == "user")]
+        self._asked_shares = [float(f[1]) for text in asked for f in _SHARE.finditer(text)]
+        self._asked = [f.percent for text in asked for f in _in_text(text, every=True)]
         self._answered = [
-            text
+            figure.percent
             for role, text in history
+            # Answers from before this check existed may hold a figure that was only corrected.
             if role != "user" and "Correction: no tool here gave" not in text
+            for figure in _in_text(text)
         ]
         self._held = ""
         self._lead = ""  # a sentence about a chance that hasn't given its figure yet
         self._header: list[str] = []  # of the table being written
         self._about_chance = asks_for_a_chance(question)
+        self._follows = False  # the sentence before gave a chance
         self._withheld_last = False
 
     def take(self, text: str) -> str:
         """What may be sent now that ``text`` has come."""
+        # Only the last mark already held can end a sentence with the new words. Looking no further
+        # back keeps a very long sentence from holding up the server.
+        seen = max(len(self._held.rstrip(" \t\"'\u201d\u2019)]*_")) - 1, 0)
         self._held += text
         out, start = "", 0
-        for end in _SENTENCE_END.finditer(self._held):
-            if end[0] != "\n" and _GOES_ON.search(self._held[start : end.end()]):
+        for end in _SENTENCE_END.finditer(self._held, seen):
+            tail = max(start, end.end() - 40)  # an abbreviation or a list number is short
+            if end[0] != "\n" and _GOES_ON.search(self._held[tail : end.end()]):
                 continue
             out += self._checked(self._held[start : end.end()])
             start = end.end()
@@ -95,6 +104,13 @@ class ChanceGate:
         held, self._held = self._held, ""
         return self._checked(held)
 
+    def invents(self, text: str) -> bool:
+        """Whether ``text``, which is no part of the answer, holds a chance that nothing gave.
+
+        The person's own figure may stand here: an argument of a tool repeats what they asked.
+        """
+        return self._invents(text, "", theirs=True)
+
     def _checked(self, sentence: str) -> str:
         if not re.search(r"\w", sentence):
             if not _TABLE_LINE.fullmatch(sentence.strip() or "x"):
@@ -103,19 +119,28 @@ class ChanceGate:
         if sentence.lstrip().startswith("|"):
             return self._row(sentence)
         self._header = []
-        if self._invents(sentence, self._lead):
-            self._lead = ""
+        # A list, or a table without outer bars, goes on under the sentence that leads it.
+        listed = _ITEM.match(sentence) is not None or "|" in sentence
+        follows, self._follows = self._follows, False
+        if self._invents(sentence, self._lead, follows=follows):
+            self._follows = True
+            if not listed:
+                self._lead = ""
             gap = sentence[len(sentence.rstrip()) :]
             said, self._withheld_last = "" if self._withheld_last else WITHHELD, True
             item = _ITEM.match(sentence)
             return f"{item[0] if item and said else ''}{said}{gap}"
         self._withheld_last = False
+        self._follows = any(f.kind is Kind.CHANCE for f in figures(sentence, follows=follows))
         if TALKS_OF_CHANCE.search(sentence):
             self._about_chance = True
-            self._lead = "" if any(figures(sentence)) else sentence
+            if not any(figures(sentence)):
+                self._lead = sentence
+            elif not listed:
+                self._lead = ""
         elif sentence.rstrip().endswith("?") and asks_for_a_chance(sentence):
             self._about_chance = True
-        elif not _ITEM.match(sentence):
+        elif not listed:
             self._lead = ""
         return sentence
 
@@ -129,21 +154,21 @@ class ChanceGate:
             head = self._header[at] if at < len(self._header) else ""
             leads = [text for text in (head, beside if at > 1 else "") if text.strip()]
             if any(self._invents(f"{lead.strip()}: {cell}", "") for lead in leads or [""]):
-                cells[at] = f" {_LEFT_OUT} "
+                cells[at] = f" {LEFT_OUT} "
         if not any(self._header):
             self._header = cells
         return "|".join(cells)
 
-    def _invents(self, sentence: str, lead: str) -> bool:
-        found = list(figures(sentence, lead, about_chance=self._about_chance))
+    def _invents(
+        self, sentence: str, lead: str, *, follows: bool = False, theirs: bool = False
+    ) -> bool:
+        found = list(figures(sentence, lead, about_chance=self._about_chance, follows=follows))
         if not found:
             return False
-        chances = [*_chances([r.model_dump(mode="json") for r in self._results])]
-        chances += [f.percent for text in self._answered for f in _in_text(text)]
-        numbers = list(_numbers([r.model_dump(mode="json") for r in self._results]))
-        numbers += [float(f[1]) for text in self._asked for f in _SHARE.finditer(text)]
-        asked = [f.percent for text in self._asked for f in _in_text(text, every=True)]
-        whole = plain(sentence)
+        proof = _proof(self._results)
+        chances = [*_chances(proof), *self._answered]
+        numbers = [*_numbers(proof), *self._asked_shares]
+        theirs = theirs or _THEIRS.search(plain(sentence)) is not None
         return any(
             not (
                 any(figure.same(held) for held in chances)
@@ -151,8 +176,8 @@ class ChanceGate:
                 or (figure.parts is not None and set(figure.parts) <= _counts(self._results))
                 or _no_claim(figure)
                 or (
-                    any(figure.same(a) for a in asked)
-                    and (_DENIES.search(figure.before) or _THEIRS.search(whole))
+                    any(figure.same(a) for a in self._asked)
+                    and (theirs or _DENIES.search(figure.before))
                 )
             )
             for figure in found
@@ -165,7 +190,7 @@ def missing_words(text: str, earlier: Sequence[str], results: Sequence[ToolResul
     The gate keeps such a chance out of an answer, so this only names one in a text that passed no
     gate. ``earlier`` is the question and the chat before it, whose figures the answer may repeat.
     """
-    held = list(_numbers([r.model_dump(mode="json") for r in results]))
+    held = list(_numbers(_proof(results)))
     held += [float(f[1]) for part in earlier for f in _SHARE.finditer(part)] + [0, 50, 100]
     held += [figure.percent for part in earlier for figure in _in_text(part, every=True)]
     said_chances = list(_in_text(text))
@@ -196,6 +221,21 @@ def missing_words(text: str, earlier: Sequence[str], results: Sequence[ToolResul
             if forecast["model_retired"] and "retired" not in text.lower():
                 words.append(f"Model {forecast['model']} is retired.")
     return list(dict.fromkeys(words))
+
+
+def _proof(results: Sequence[ToolResult]) -> list[dict[str, Any]]:
+    """The results that can back a figure.
+
+    A plan, a suggestion and the screener's search say back the words the model put in the call.
+    """
+    return [
+        result.model_dump(mode="json")
+        for result in results
+        if not (
+            result.data.keys() & {"plan", "proposal"}
+            or (result.data.get("filters") or {}).get("text")
+        )
+    ]
 
 
 def _half(figure: str) -> float:
@@ -232,7 +272,8 @@ def _chances(value: Any, field: str = "") -> Iterator[float]:
     """Every chance in a tool result, in percent: by its field's name, or by the words around it."""
     if isinstance(value, dict):
         for name, item in value.items():
-            yield from _chances(item, str(name))
+            if name != "question":  # written into a research run, maybe by the model
+                yield from _chances(item, str(name))
     elif isinstance(value, list):
         for item in value:
             yield from _chances(item, field)
@@ -247,8 +288,10 @@ def _chances(value: Any, field: str = "") -> Iterator[float]:
 
 def _numbers(value: Any) -> Iterator[float]:
     """Every share in a tool result, in percent. One may be kept as 0.57 or as 57."""
-    if isinstance(value, dict | list):
-        for item in value.values() if isinstance(value, dict) else value:
+    if isinstance(value, dict):
+        yield from _numbers([item for name, item in value.items() if name != "question"])
+    elif isinstance(value, list):
+        for item in value:
             yield from _numbers(item)
     elif isinstance(value, str):
         yield from (float(found[1]) for found in _SHARE.finditer(value))

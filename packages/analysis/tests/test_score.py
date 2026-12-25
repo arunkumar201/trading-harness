@@ -30,7 +30,7 @@ def test_a_jump_far_above_the_average_warns_not_to_chase() -> None:
     closes = [100.0] * 79 + [112.0]
     reading = score.read(values(closes), "heavy_up")
     assert reading.bias_pct > score.BIAS_LIMIT_PCT
-    assert any("Don't chase" in risk for risk in reading.risks)
+    assert any("stretched" in risk for risk in reading.risks)
 
 
 def test_unknown_volume_scales_the_other_points_to_100() -> None:

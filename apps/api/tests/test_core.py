@@ -1,7 +1,4 @@
-"""The core process: one writer per account. The tests marked integration need PostgreSQL:
-
-TEST_DATABASE_URL=postgresql+asyncpg://... uv run --all-packages pytest apps/api -k core
-"""
+"""The core process: one writer per account. The tests marked integration need PostgreSQL."""
 
 from __future__ import annotations
 
@@ -11,7 +8,7 @@ import signal
 import socket
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +30,7 @@ from harness_api.core.commands import (
     SetTradingState,
 )
 from harness_api.core.lease import Lease, LeaseLost
-from harness_api.db import create_engine, create_sessions, migrate
+from harness_api.db import create_sessions
 from harness_api.http import ApiError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -41,10 +38,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 SECRET = "test-only-" + "x" * 32
 TICKET = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1)
 PERSON = Caller("session", role=Role.ADMIN, session="abc", fresh=True)
-needs_postgres = pytest.mark.skipif(
-    not os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql"),
-    reason="set TEST_DATABASE_URL to a PostgreSQL database",
-)
 
 
 def request(order_id: str) -> Request:
@@ -112,21 +105,12 @@ async def test_core_takes_a_stop_when_too_many_commands_wait() -> None:
     await worker
 
 
-@pytest.fixture
-async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
-    engine = create_engine(database_url)
-    await migrate(engine)
-    yield engine
-    await engine.dispose()
-
-
 async def scalar(engine: AsyncEngine, query: str) -> Any:
     async with engine.connect() as connection:
         return await connection.scalar(text(query))
 
 
 @pytest.mark.integration
-@needs_postgres
 async def test_core_lease_is_exclusive_and_its_token_only_rises(engine: AsyncEngine) -> None:
     now = [0.0]
     sessions = create_sessions(engine)
@@ -186,11 +170,11 @@ class Process:
 
 
 @pytest.fixture
-def start(database_url: str, tmp_path: Path, engine: AsyncEngine) -> Iterator[Any]:
+def start(postgres_server: str, tmp_path: Path, engine: AsyncEngine) -> Iterator[Any]:
     started: list[Process] = []
 
     def one(name: str) -> Process:
-        started.append(Process(database_url, tmp_path, name))
+        started.append(Process(postgres_server, tmp_path, name))
         return started[-1]
 
     yield one
@@ -200,7 +184,6 @@ def start(database_url: str, tmp_path: Path, engine: AsyncEngine) -> Iterator[An
 
 
 @pytest.mark.integration
-@needs_postgres
 async def test_core_has_one_writer_and_refuses_the_one_that_was_paused(
     start: Any, engine: AsyncEngine
 ) -> None:
@@ -262,7 +245,6 @@ async def test_core_has_one_writer_and_refuses_the_one_that_was_paused(
 
 
 @pytest.mark.integration
-@needs_postgres
 async def test_core_limits_and_trading_state_take_a_person(start: Any, engine: AsyncEngine) -> None:
     core = start("only")
     await core.up()

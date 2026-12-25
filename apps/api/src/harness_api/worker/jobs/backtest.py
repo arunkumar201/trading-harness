@@ -118,7 +118,7 @@ def _work(
 ) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl-C is for the worker, which stops us
     os.nice(10)
-    _limit_memory(memory_mb)
+    limit_memory(memory_mb)
     sent_at = 0.0
 
     def tell(done: int, total: int) -> None:
@@ -145,7 +145,7 @@ def _work(
         outgoing.send(answer)
 
 
-def _limit_memory(megabytes: int) -> None:
+def limit_memory(megabytes: int) -> None:
     size = megabytes * 1024 * 1024
     # Not every system enforces it. Linux does.
     with suppress(OSError, ValueError):

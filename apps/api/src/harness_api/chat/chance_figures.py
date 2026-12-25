@@ -33,7 +33,11 @@ class Figure:
 
 # --- the words around a figure ----------------------------------------------------------------
 
-_NOUN = r"(?:chances?|probabilit(?:y|ies)|probable|likelihoods?|odds|risk(?= (?:of|that) [a-z]))"
+_SURE_NOUN = (
+    r"chances?|probabilit(?:y|ies)|probable|likelihoods?|odds|(?:win|success|hit|strike)[\s-]rates?"
+)
+# A risk is as often advice ("keep it under 5%"), so talk of one alone ties no figure to a chance.
+_NOUN = rf"(?:{_SURE_NOUN}|risk(?= (?:of|that) [a-z]))"
 _LIKELY = r"(?:un)?likely|probably"
 _SURE = (
     r"(?:un)?sure|(?:un)?certain(?:ty)?|convinced|conviction|positive|bet|shot|bullish|bearish"
@@ -62,6 +66,7 @@ _MOVES = (
     r"|moves?"
     r"|upside|downside|targets?|range|corrections?"
 )
+_OFTEN = r"(?:of (?:the time|(?:[\w-]+ ){0,2}(?:cases|setups|instances|occasions))|cases)\b"
 _COUNTED = r"sessions?|days?|weeks?|months?|years?|stocks?|shares?|trades?|forecasts?|finished|past"
 _ORDINARY_BEFORE = re.compile(
     rf"\b(?:{_MOVED}){_FEW}{_SIGN}"
@@ -70,12 +75,13 @@ _ORDINARY_BEFORE = re.compile(
     rf"|\b(?:sentiment|pay|{_NOT_A_CHANCE})"
     rf"(?: (?:is|are|was|were|at|comes?|for|on|the|adds?|delivery|intraday))*"
     rf":?{_FEW}{_SIGN}"
-    rf"|\bpay{_FEW} ₹\s?[\d,.]*\d\s*\($",
+    rf"|\bpay{_FEW} ₹\s?[\d,.]*\d\s*\($"
+    rf"|\b(?:{_MOVES}|move) (?:of|(?:by )?(?:more|less) than){_SIGN}",  # its size
     re.IGNORECASE,
 )
 _ORDINARY_AFTER = re.compile(
     rf"\s*(?:up|down|higher|lower|above|below|off|(?:\w+ )?(?:{_NOT_A_CHANCE}))\b"
-    rf"|\s*of (?!the time\b|(?:an? )?(?:{_MOVES})\b)",
+    rf"|\s*(?!{_OFTEN})of (?!(?:an? )?(?:{_MOVES})\b)",
     re.IGNORECASE,
 )
 _MAYBE_BEFORE = re.compile(rf"\b(?:{_MOVES}){_FEW}{_SIGN}", re.IGNORECASE)
@@ -83,15 +89,30 @@ _MAYBE_AFTER = re.compile(rf"\s*(?:\w+ )?(?:{_MOVES})\b", re.IGNORECASE)
 _COUNTED_AFTER = re.compile(rf"\s*(?:\w+ )?(?:{_COUNTED})\b", re.IGNORECASE)
 _THEN_CHANCE = re.compile(
     rf"(?:[\s-]+(?!and\b|but\b|so\b|or\b|which\b|will\b|is\b|are\b)\w+){{0,2}}"
-    rf"[\s-]+(?:{_NOUN}|{_LIKELY})\b|\s*of the time\b",
+    rf"[\s-]+(?:{_NOUN}|{_LIKELY})\b|\s*{_OFTEN}",
     re.IGNORECASE,
 )
 
 # "the chance of a gain is 82%": the gain says what the chance is of, not what the figure is.
 _OF_WHAT = re.compile(
-    rf"\b({_NOUN})(?: (?:of|for|on) (?:an? )?(?:{_MOVES})\b)(?<!ing)(?! \d)", re.IGNORECASE
+    rf"\b({_NOUN})(?: (?:of|for|on) (?:an? )?(?:{_MOVES})\b)(?<!ing)(?!(?: of)? \d)", re.IGNORECASE
 )
-_ASIDE = re.compile(r",\s*(?:i think|i guess|i believe|i'd say|in my view),", re.IGNORECASE)
+# "The chance of a dividend is": the words after "of" say of what, so a charge or a limit named
+# among them doesn't make the figure one.
+_SAID_OF = re.compile(
+    rf"\b(?:{_NOUN}) (?:of|for|that) "
+    rf"(?:(?!\b(?:is|are|was|were|but|while|when|if|where)\b)[^,;!?%\n\u2014]){{0,80}}"
+    rf"(?:\b(?:is|are|was|were)|:){_FEW}{_SIGN}",
+    re.IGNORECASE,
+)
+# "For the other one it is 82%", right after a sentence that gave a chance.
+_POINTS_AT = re.compile(rf"(?:\b(?:is|at|has|gets)|[,:]){_FEW}{_SIGN}", re.IGNORECASE)
+_OF_A_MOVE = re.compile(rf"\b(?:{_MOVES}|returns?)\b", re.IGNORECASE)
+# ", I think," and ", before costs," part no chance from its figure.
+_ASIDE = re.compile(
+    r",\s*(?:i think|i guess|i believe|i'd say|in my view|(?:before|after|net of)\b[^,.]{0,30}),",
+    re.IGNORECASE,
+)
 _NO_BREAK = r"(?:(?!\b(?:but|and|while)\b)[^,;!?\n\u2014])"
 _CHANCE_BEFORE = re.compile(
     rf"\b(?:{_NOUN})\b{_NO_BREAK}{{0,80}}$|\b(?:{_SURE})\b{_NO_BREAK}{{0,15}}$", re.IGNORECASE
@@ -100,7 +121,7 @@ _CHANCE_AFTER = re.compile(
     rf"{_NO_BREAK}{{0,25}}\b{_NOUN}\b|[\s-]*(?:\w+ )?(?:un)?likely\b"
     r"|\s*,?\s*probably\s*(?:[.;!)]|$)"
     rf"|[\s-]*(?:\w+ )?(?:{_SURE})\b"
-    r"|\s*of the time\b|\s*(?:that )?(?:it|the (?:stock|share|price)) (?:will|rises|falls|goes)\b"
+    rf"|\s*{_OFTEN}|\s*(?:that )?(?:it|the (?:stock|share|price)) (?:will|rises|falls|goes)\b"
     rf"|\s*for an? (?:{_MOVES})\b",
     re.IGNORECASE,
 )
@@ -207,34 +228,48 @@ def _fraction(found: re.Match[str]) -> str:
     return f"{top}/{bottom}" if top < bottom and (bottom != 4 or top == 3) else found[0]
 
 
-def figures(sentence: str, lead: str = "", *, about_chance: bool = False) -> Iterator[Figure]:
+def figures(
+    sentence: str, lead: str = "", *, about_chance: bool = False, follows: bool = False
+) -> Iterator[Figure]:
     """The figures of one sentence that state a chance, or stand in talk of one.
 
     ``lead`` is a sentence before it that spoke of a chance and gave no figure. ``about_chance``
     says that chances are the subject, so a figure that stands alone, as in "I'd say 82%.", is one.
+    ``follows`` says that the sentence before gave a chance, as in "For the other one it is 82%.".
     """
     head = f"{_shortened(lead).strip()} " if lead else ""
     text = head + _shortened(sentence)
-    named = re.search(rf"\b{_NOUN}\b", text, re.IGNORECASE) is not None
+    named = re.search(rf"\b(?:{_SURE_NOUN})\b", text, re.IGNORECASE) is not None
     talks = TALKS_OF_CHANCE.search(text) is not None
     for found in _FIGURE.finditer(text, len(head)):
-        before, after = text[: found.start()], text[found.end() :]
+        # Only the words near a figure, so that a long sentence with many takes no longer for each.
+        before = text[max(found.start() - 200, 0) : found.start()]
+        after = text[found.end() : found.end() + 100]
         read = _read(found, before, after)
         if read is None:
             continue
         percent, decimals, parts, bare_number = read
-        rest = text[len(head) : found.start()] + after
-        alone = about_chance and not _FILLER.sub("", _FIGURE.sub("", rest))
+        rest, alone = "", False  # in a long sentence no figure stands alone
+        if about_chance and len(text) - len(head) < 200:
+            rest = text[len(head) : found.start()] + text[found.end() :]
+            alone = not _FILLER.sub("", _FIGURE.sub("", rest))
         often = "times" in found[0].lower() and _COUNTED_AFTER.match(after) is None
         may_be_a_move = _PERIOD_OR_MOVE.search(rest) is not None and not bare_number
         unsure = alone and not often and may_be_a_move
-        kind = _kind(before, after, alone=(alone and not unsure) or often, named=named, talks=talks)
+        kind = _kind(
+            before,
+            after,
+            alone=(alone and not unsure) or often,
+            named=named,
+            talks=talks,
+            follows=follows and not found["whole"],  # "The P/E is 25." is no chance
+        )
         if unsure and kind is None:
             kind = Kind.FIGURE
         if bare_number and kind is not Kind.CHANCE:
             continue  # a plain number is a chance only when the words tie it to one
         if kind is not None:
-            yield Figure(percent, decimals, kind, before[len(head) :], after, parts)
+            yield Figure(percent, decimals, kind, before, after, parts)
 
 
 def _read(
@@ -263,19 +298,25 @@ def _decimals(number: str) -> int:
     return len(number.partition(".")[2])
 
 
-def _kind(before: str, after: str, *, alone: bool, named: bool, talks: bool) -> Kind | None:
+def _kind(
+    before: str, after: str, *, alone: bool, named: bool, talks: bool, follows: bool
+) -> Kind | None:
     if _SIGNED.search(before) and not named:
         return None
     if alone or _P_IS.search(before):
         return Kind.CHANCE
     chance_next = _THEN_CHANCE.match(after) is not None
     if not chance_next:
+        if _SAID_OF.search(before):
+            return Kind.CHANCE
         if _ORDINARY_BEFORE.search(before) or _ORDINARY_AFTER.match(after):
             return None
         if _EXPECTED_MOVE.search(before):
             return Kind.FIGURE
-        if _EXPECTS.search(before) and _ALONE.match(after) and not _COSTS.search(before):
-            return Kind.CHANCE
+        if _ALONE.match(after) and not _COSTS.search(before):
+            pointed = follows and _POINTS_AT.search(before) and not _OF_A_MOVE.search(before)
+            if pointed or _EXPECTS.search(before):
+                return Kind.CHANCE
         if _MAYBE_BEFORE.search(before) or _MAYBE_AFTER.match(after):
             return Kind.FIGURE if talks else None
         if _COUNTED_AFTER.match(after):

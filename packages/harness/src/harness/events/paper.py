@@ -19,6 +19,7 @@ EventType = Literal[
     "OrderSubmitted",
     "OrderAccepted",
     "OrderRejected",
+    "OrderModified",
     "OrderTriggered",
     "OrderFilled",
     "OrderCancelRequested",
@@ -34,6 +35,7 @@ EventType = Literal[
     "LedgerCorrected",
     "BooksRebuilt",
     "SharesSplit",
+    "AccountReset",
 ]
 
 

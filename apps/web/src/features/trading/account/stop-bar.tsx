@@ -34,7 +34,9 @@ export function StopBar() {
       aria-label="Trading state"
       className={cn(
         "flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1 text-xs",
-        halted ? "bg-destructive text-background" : "border-destructive bg-card",
+        halted
+          ? "bg-destructive text-destructive-foreground"
+          : "border-destructive bg-destructive-fill/60",
       )}
     >
       <OctagonXIcon aria-hidden className={cn("size-3.5", !halted && "text-destructive")} />

@@ -14,6 +14,7 @@ from typing import Any, cast
 
 import numpy as np
 import pandas as pd
+from harness.charges import Charges, Side, broker_charges
 from harness.market import MarketDataProvider
 from harness.research import (
     MIN_SESSIONS,
@@ -27,13 +28,13 @@ from harness.research import (
 from harness.strategy.registry import StrategyEntry, StrategyRegistry
 from harness.tools import ToolError
 
-from harness_backtest.charges import Charges, Side, broker_charges
 from harness_backtest.engine import OnSession, RunResult, run_backtest
 from harness_backtest.metrics import before_costs
 from harness_backtest.replay import sessions
 from harness_backtest.report import build_report
 from harness_backtest.run_card import run_card
 from harness_backtest.strategy import RankedStrategy
+from harness_backtest.version_check import check_version
 from harness_backtest.versions import code_version, data_version, digest
 
 STRATEGIES = StrategyRegistry(
@@ -109,7 +110,8 @@ def run_spec(
 
 def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> BacktestReport:
     spec = plan.spec
-    figures = build_report(result)
+    # After the run: the check briefly swaps the prices of ``source``.
+    figures = build_report(result, lookahead=check_version(source, plan.strategy))
     warnings: list[str] = figures.pop("warnings")
     del figures["equity"]  # in the report itself, beside the other two curves
     if spec.start is not None and (plan.start - spec.start).days > 7:
@@ -131,6 +133,7 @@ def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> Backte
     net = metrics["annual_return"]
     index = cast("pd.DatetimeIndex", result.equity.index)
     benchmark = result.starting_cash * (1 + result.benchmark).cumprod()
+    traded = figures["sessions"]  # after a stop there is nothing left to test
     return BacktestReport(
         spec=spec,
         metrics=BacktestMetrics(
@@ -151,9 +154,9 @@ def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> Backte
             )
         ],
         folds=fold_reports(
-            index,
-            result.equity.to_numpy(dtype=float),
-            cast("np.ndarray", benchmark.to_numpy(dtype=float)),
+            index[:traded],
+            result.equity.to_numpy(dtype=float)[:traded],
+            cast("np.ndarray", benchmark.to_numpy(dtype=float))[:traded],
         ),
         warnings=warnings,
         meta=source.meta(),
