@@ -19,7 +19,7 @@ from typing import Any
 
 from harness.domain import InstrumentId
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.context import Caller, set_caller
@@ -159,10 +159,6 @@ async def examine(session: AsyncSession, account_id: str) -> Report:
     """Compare what is stored. Reads one snapshot, and leaves any change to be rolled back."""
     if session.get_bind().dialect.name == "postgresql":
         await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-    else:
-        # SQLite's driver opens no transaction to read, so a fill between two reads would look like
-        # a difference and stop trading. The rows below may be written, so take that lock at once.
-        await session.execute(text("BEGIN IMMEDIATE"))
     # Where the API saved beside core, the rows are first brought level, as core itself does.
     state = await Repository(account_id).level(session)
     now = datetime.now(UTC)
