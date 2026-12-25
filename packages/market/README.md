@@ -118,6 +118,16 @@ IndexHistory.from_csv("members.csv", "spans.csv")
 - No index history comes with this package. The terms of niftyindices.com (read on 23 December
   2026) don't allow copying its lists without written permission.
 
+## The list of shares
+
+`listings.py` reads the real list of NSE and BSE shares. `download_list("NSE")` gets Upstox's public instrument file,
+and `read_list` takes a file saved by hand: the same Upstox files, NSE's `EQUITY_L.csv` and `SME_EQUITY_L.csv`
+(`merge` joins the two), or BSE's `BSE_EQ_SCRIP_*.csv`. Only shares are kept, SME shares too. `app_symbols` names
+them as the app does: `INFY` on NSE, `BSE:INFY` on BSE, and `BSE:<scrip code>` where the ticker is missing, repeated
+or not allowed. `write_names` puts `names.csv` beside the prices, which `StoredHistory` reads through `ListNames` to
+fill a blank name or ISIN. It never writes `instruments.csv`, which paper orders may read. No real file has been
+read yet, so try `--dry-run` of the sync first. Check the terms of use of the source before you download.
+
 ## Joining the API
 
 With `MARKET_PROVIDER=bhavcopy` the API, the worker and `core` read `StoredHistory` over the store that

@@ -226,6 +226,31 @@ export type InstrumentList = From<
   { instruments: Instrument[]; meta: DataMeta }
 >;
 
+/** One share on one exchange, from the list of every listed share, with a stored price or without. */
+export type Listing = From<
+  "ListingView",
+  | "symbol"
+  | "name"
+  | "exchange"
+  | "isin"
+  | "scrip_code"
+  | "status"
+  | "has_prices"
+  | "last_price_date"
+>;
+export type ListingDirectory = From<"ListingDirectory", "source" | "as_of" | "count" | "synthetic">;
+export type ListingSearch = From<
+  "ListingSearch",
+  never,
+  { results: Listing[]; directory: ListingDirectory }
+>;
+/** `invented`: made-up demo companies among those asked for, while the prices are real. */
+export type ListingLookup = From<
+  "ListingLookup",
+  "invented",
+  { listings: Listing[]; directory: ListingDirectory }
+>;
+
 export const TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d", "1w"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
 
@@ -243,6 +268,8 @@ export interface BarSeries {
   timeframe: Timeframe;
   bars: Bar[];
   meta: DataMeta;
+  /** Said on the chart. Set when the bars are not the stored ones, such as Yahoo's. */
+  label?: string;
 }
 
 export interface Quote {
@@ -258,6 +285,8 @@ export interface Quote {
   time: number;
   /** True when `last` is a day's close and not a current price. `time` then says which day. */
   is_close?: boolean;
+  /** Where a stored real close is from. A made-up price has none. */
+  source?: string;
   /** How far the source trusts this price. Without it, nothing is known to be wrong. */
   quality?: PriceQuality;
 }

@@ -11,7 +11,7 @@ import pytest
 from api_support import Client, Connect, client_for, until
 from harness_api.audit import verify
 from harness_api.context import Caller, Role, acting_as
-from harness_api.core.reconcile import examine
+from harness_api.core.reconcile import Report, examine
 from harness_api.db import AuditRow, DomainEventRow, OrderRow, OutboxRow, PaperOrderRow
 from harness_api.http import ApiError
 from sqlalchemy import select
@@ -221,13 +221,19 @@ async def test_the_order_tables_agree_after_a_change_and_a_reset(
         await client.post(ORDERS, json={**ORDER, "client_order_id": "third"})
         await client.next_session()
 
-        async def both_are_booked() -> bool:
+        async def compared() -> Report:
             async with client.services.sessions() as session:
-                report = await examine(session, core.core.paper.account_id)
-            assert report.ok, report.differences
-            return report.fills == 2
+                return await examine(session, core.core.paper.account_id)
+
+        async def both_are_booked() -> bool:
+            return (await compared()).fills == 2
 
         await until(both_are_booked)  # core books what new prices fill a moment later
+        # SQLite gives the comparison no snapshot, so nothing may write while it reads.
+        await core.stop()
+        report = await compared()
+        assert report.ok, report.differences
+        assert report.fills == 2
 
 
 async def test_a_reset_of_an_account_that_never_traded(start: Start) -> None:
