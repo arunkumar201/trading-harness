@@ -269,9 +269,12 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   They are in the order they ended; those still held come last, with no exit. Each sale is one trade, also one of
 //   part of a holding. "entry_day" is the first buy and "entry_price" the average of the buys, to the paisa, in the
 //   shares of the exit when a split or bonus came between. "charges" (of the sale and the buys of its shares) are
-//   taken off in "net_profit", and slippage is in the prices. The cash paid for part of a share at a split or bonus is
-//   in no trade. "closed_profit" adds up "net_profit" of every closed trade. At most the newest 1,000 trades are
-//   listed; "trades_left_out" counts the others, which are still in "closed_profit".
+//   taken off in "net_profit", and slippage is in the prices. At most the newest 1,000 trades are listed;
+//   "trades_left_out" counts the others.
+// "closed_profit" is what the account made on the shares it gave up, after their charges: "net_profit" of every closed
+//   trade, listed or not, plus the gain or loss on parts of a share paid in cash at a split or bonus, which are in no
+//   trade. When a split left no whole share, the buy charges are taken off there too. So it need not equal the sum of
+//   the listed "net_profit".
 // BacktestJob = {"id","created_at","state":"queued|running|done|failed|canceled","strategy","progress":{"done","total"},
 //   "cancel_requested":false,"error":null}
 // BacktestRun = BacktestJob and "report":BacktestReport|null;  summary = {"id","created_at","strategy","metrics","synthetic"}

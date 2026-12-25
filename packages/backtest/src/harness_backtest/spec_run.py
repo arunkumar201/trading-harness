@@ -186,10 +186,11 @@ class _Holding:
 
 
 def trade_list(result: RunResult) -> tuple[list[BacktestTrade], Decimal]:
-    """Every trade, in the order it ended and those still held last, and what the closed ones made.
+    """Every trade, in the order it ended with those still held last, and the profit on what sold.
 
     Read from the ledger, so the money is what the account booked: a sale gives up its share of the
-    cost as the account does. Each sale is one trade. It covers the whole run, also after a stop.
+    cost as the account does. Each sale is one trade. The profit also has the cash for part shares
+    at a split, which is in no trade. It covers the whole run, also after a stop.
     """
     held: dict[str, _Holding] = {}
     trades: list[BacktestTrade] = []
@@ -201,8 +202,11 @@ def trade_list(result: RunResult) -> tuple[list[BacktestTrade], Decimal]:
             continue
         cost = entry.postings.get(POSITION + symbol, ZERO)  # what the holding's cost changed by
         holding = held.setdefault(symbol, _Holding(since=entry.session))
-        if fill is None:  # a split or bonus
+        if fill is None:  # a split or bonus, which can pay cash for a part of a share
             holding.shares += entry.shares
+            profit -= entry.postings.get("realised", ZERO)  # a profit is a credit
+            if not holding.shares:  # no sale will come to take the buy charges off
+                profit -= holding.charges
         elif fill.side == "BUY":
             holding.shares += fill.quantity
             holding.charges += fill.charges

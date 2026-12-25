@@ -460,8 +460,9 @@ it("lists the trades newest first and opens one on the chart", async () => {
   const [, first, second] = table.getAllByRole("row");
   expect(first).toHaveTextContent(/INFY BSE.*Still held/);
   expect(second).toHaveTextContent(/TCS.*100\.00.*110\.00.*95/);
-  expect(screen.getByText(/Closed trades made -₹4,321\.50 after costs/)).toHaveTextContent(
-    "1,234 older trades are not in this list, but are in that sum.",
+  // The sum has cash for part shares too, so it is not called that of the listed trades.
+  expect(screen.getByText(/Shares sold made -₹4,321\.50 after costs/)).toHaveTextContent(
+    "with any cash for part shares at a split. 1,234 older trades are not in this list, but are in that sum.",
   );
 
   usePreferences.setState({ symbol: "RELIANCE", timeframe: "5m" });

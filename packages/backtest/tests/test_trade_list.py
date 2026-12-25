@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from harness.market import ShareAction
 from harness.research import BacktestTrade
 from harness.risk import RiskLimits
@@ -119,15 +120,36 @@ def test_a_split_during_a_trade_is_told_in_the_shares_of_the_exit() -> None:
     assert profit == Decimal("980.00") == result.account.realised_pnl
 
 
-def test_the_cash_for_part_of_a_share_is_no_trade() -> None:
-    # 98 shares become 122 and a half. The half is paid out at ₹80, which is what it cost.
-    close = frame({"A": [100.0, 100.0, 100.0, 80.0, 88.0]})
-    split = ShareAction(symbol="A", ex_date=close.index[3].date(), ratio=1.25)
-    result = run(FrameProvider(close, actions=[split]), {"A": 0.1}, None, None, {}, costs="zero")
+def split_after_a_rise(ratio: float, after: float, **options: Any) -> RunResult:
+    # 98 shares bought at 100. They close at 200 the day before the split, and at ``after`` from it.
+    close = frame({"A": [100.0, 100.0, 200.0, after, after]})
+    split = ShareAction(symbol="A", ex_date=close.index[3].date(), ratio=ratio)
+    return run(FrameProvider(close, actions=[split]), {"A": 0.1}, None, None, {}, **options)
 
-    (trade,), profit = trade_list(result)
 
-    assert (trade.quantity, trade.entry_price, profit) == (122, 80, Decimal("976.00"))
+def test_the_cash_for_part_of_a_share_is_in_the_profit_and_in_no_trade() -> None:
+    # 98 shares become 122 and a half. The half cost ₹40 and is paid out at ₹80.
+    (trade,), profit = trade_list(split_after_a_rise(1.25, 160.0, costs="zero"))
+
+    assert (trade.quantity, trade.entry_price, trade.net_profit) == (122, 80, Decimal("9760.00"))
+    assert profit == Decimal("9800.00")
+
+
+def test_a_split_that_leaves_no_whole_share_is_in_the_profit() -> None:
+    # 98 shares become 0.98 of one, paid out at ₹20,000 a share. They cost ₹9,800.
+    result = split_after_a_rise(0.01, 20_000.0, costs="zero")
+
+    assert trade_list(result) == ([], Decimal("9800.00"))
+
+
+@pytest.mark.parametrize(("ratio", "after"), [(1.25, 160.0), (0.01, 20_000.0)])
+def test_the_profit_after_a_split_is_what_the_account_made(ratio: float, after: float) -> None:
+    result = split_after_a_rise(ratio, after)
+    _, profit = trade_list(result)
+
+    assert result.account.positions == []
+    assert result.account.charges_paid > 0
+    assert profit == result.account.realised_pnl - result.account.charges_paid
 
 
 def test_nothing_bought_is_an_empty_list() -> None:

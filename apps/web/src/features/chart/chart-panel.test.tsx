@@ -143,6 +143,13 @@ describe("ChartPanel", () => {
     act(() => useIntents.getState().showTrade({ ...trade, entry_day: "2020-01-06" }));
     expect(screen.getByText(/The chart starts after this trade began/)).toBeVisible();
     expect(marks()).toEqual(expect.arrayContaining(["Exit 7", "B 10"]));
+    const old = { ...trade, entry_day: "2020-01-06", exit_day: "2020-02-10" };
+    act(() => useIntents.getState().showTrade(old));
+    expect(
+      screen.getByText(/This trade ended before the chart starts, so it is not marked\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/The chart starts after/)).not.toBeInTheDocument();
+    expect(marks()).toEqual(["B 10"]);
     // Another stock has none of it.
     act(() => usePreferences.getState().setSymbol("INFY"));
     expect(screen.queryByText(/Backtest trade/)).not.toBeInTheDocument();

@@ -987,7 +987,7 @@ export type BacktestReport = From<
   trades?: BacktestTrade[] | null;
   /** Older trades that are not in the list, because it was too long. */
   trades_left_out?: number;
-  /** What every closed trade made after charges, also those left out. */
+  /** Made on the shares given up, after charges: every closed trade, and part shares at a split. */
   closed_profit?: Money | null;
 };
 

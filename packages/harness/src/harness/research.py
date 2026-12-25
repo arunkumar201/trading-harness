@@ -134,7 +134,7 @@ class BacktestTrade(BaseModel):
     A holding that is sold in parts gives one trade for each sale. Prices are per share as the paper
     account filled them, after slippage. ``entry_price`` is the average of the buys, to the paisa,
     in the shares of the exit when a split or bonus came between. The cash paid for a part of a
-    share then is in no trade.
+    share then is in no trade, only in ``BacktestReport.closed_profit``.
     """
 
     symbol: str
@@ -160,8 +160,10 @@ class BacktestReport(BaseModel):
     differ, so don't compare one with the other. Only ``paper`` fills in what follows it.
 
     ``trades`` are in the order they ended, those still held last. A long list keeps its newest, and
-    ``trades_left_out`` counts the others. ``closed_profit`` adds up the ``net_profit`` of every
-    closed trade, also of those left out.
+    ``trades_left_out`` counts the others. ``closed_profit`` is what the account made on the shares
+    it gave up, after their charges: the ``net_profit`` of every closed trade, listed or not, and
+    the gain or loss on parts of a share paid in cash at a split or bonus. So it need not equal the
+    sum of the listed ``net_profit``.
     """
 
     spec: BacktestSpec

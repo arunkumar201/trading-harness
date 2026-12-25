@@ -18,7 +18,8 @@ export function TradeNote({
   firstBar: number | undefined;
 }) {
   const { symbol, quantity, entry_day, entry_price, exit_day, exit_price } = trade;
-  const isCut = firstBar !== undefined && Date.parse(entry_day) / 1000 < istDay(firstBar * 1000);
+  const isBefore = (day: string) =>
+    firstBar !== undefined && Date.parse(day) / 1000 < istDay(firstBar * 1000);
   return (
     <div role="status" className="flex shrink-0 items-center gap-2 border-b px-2 py-0.5 text-xs">
       <span>
@@ -27,7 +28,10 @@ export function TradeNote({
         {exit_day === null
           ? "still held at the end"
           : `out ${formatDate(exit_day)} at ${formatPrice(exit_price)}`}
-        .{isCut && " The chart starts after this trade began."}
+        .
+        {exit_day !== null && isBefore(exit_day)
+          ? " This trade ended before the chart starts, so it is not marked."
+          : isBefore(entry_day) && " The chart starts after this trade began."}
       </span>
       <Button size="xs" variant="ghost" onClick={hide}>
         Hide trade

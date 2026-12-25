@@ -82,7 +82,8 @@ export function TradesTable({ report }: { report: BacktestReport }) {
         </table>
       </div>
       <p className="px-2.5 py-1.5 text-muted-foreground">
-        Closed trades made {formatSignedInr(closed_profit)} after costs.
+        Shares sold made {formatSignedInr(closed_profit)} after costs, with any cash for part shares
+        at a split.
         {leftOut > 0 &&
           ` ${formatQuantity(leftOut)} older trades are not in this list, but are in that sum.`}
       </p>
