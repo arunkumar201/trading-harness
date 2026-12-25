@@ -170,7 +170,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // trade older than the stock's newest price never arrives, so it corrects nothing.
 // A slow reader skips to the newest price. A price that grows old is sent again with `quality:"stale"`. When there is
 // nothing to send, a comment line `: still working`, without a `seq`, comes every 2 seconds. A client that takes nothing
-// for 5 seconds is disconnected, the answer unfinished, and others don't wait for it. The server notices when its send
+// for 5 seconds loses its stream, the answer unfinished, and others don't wait for it. Its connection closes only once
+// what was already sent has been read, or when a proxy gives up on it. The server notices a slow client when its send
 // buffers are full, so on a quiet stream that can take much longer.
 // A stream takes at most 500 symbols (422). One login session, or one caller without a login, has at most 20 streams
 // open (429 `too_many_requests`). The web app opens several for a longer list, and each counts its own `seq`.
