@@ -450,6 +450,21 @@ async def test_asking_for_a_backfill(jobs_url: str, make_queue: MakeQueue) -> No
         await ask(settings, "nse", date(2026, 12, 25), date(2026, 12, 27))
 
 
+async def test_a_backfill_of_nse_also_asks_for_splits_and_bonuses(
+    jobs_url: str, make_queue: MakeQueue
+) -> None:
+    settings = Settings(database_url=jobs_url, daily_prices="sample,bse")  # type: ignore[arg-type]
+    start, end = date(2026, 12, 1), date(2026, 12, 18)
+    for source in ("sample", "bse"):
+        await ask(settings, source, start, end)
+    actions = "nse_actions:2026-12-01:2026-12-18"
+    assert await make_queue().get(actions) is None  # only NSE has a list of them
+    assert "splits and bonuses" in await ask(settings, "nse", start, end)
+    job = await make_queue().get(actions)
+    assert job is not None
+    assert job.payload == {"start": "2026-12-01", "end": "2026-12-18"}
+
+
 def test_the_sources_are_read_from_one_setting(tmp_path: Path) -> None:
     def sources(text: str) -> list[str]:
         return list(Settings(daily_prices=text).daily_prices)  # type: ignore[arg-type]

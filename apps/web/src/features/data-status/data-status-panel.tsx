@@ -75,15 +75,17 @@ function DailyPrices() {
 function StockHistory() {
   const symbol = usePreferences((state) => state.symbol);
   const { data, error, isRefetchError, refetch } = useBars(symbol, "1d");
+  // Bars with a label are not stored: they are the chart's backup, and only the chart's.
+  const stored = data?.label ? undefined : data;
   return (
-    <Source title={`Price history of ${labelOf(symbol)}`} {...metaProps(data?.meta)}>
+    <Source title={`Price history of ${labelOf(symbol)}`} {...metaProps(stored?.meta)}>
       <Answer
         loaded={data !== undefined}
         error={error}
         old={isRefetchError}
         onRetry={() => void refetch()}
       >
-        {data && (data.bars.length ? <MetaLines meta={data.meta} /> : <p>It has no prices.</p>)}
+        {stored?.bars.length ? <MetaLines meta={stored.meta} /> : data && <p>It has no prices.</p>}
       </Answer>
     </Source>
   );

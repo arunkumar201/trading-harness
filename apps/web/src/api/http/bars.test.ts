@@ -30,7 +30,7 @@ describe("daily bars", () => {
       json({ ...series, bars: series.bars.toReversed().concat(series.bars) }),
     );
     const { bars, timeframe } = await api.getBars("M&M", "1d");
-    expect(paths()).toEqual(["/api/v1/market/bars/M%26M?days=1100"]);
+    expect(paths()).toEqual(["/api/v1/market/bars/M%26M?days=1100&backup=true"]);
     expect(timeframe).toBe("1d");
     expect(bars.map(({ time, close }) => [time, close])).toEqual([
       [day("2026-12-19"), 10],
@@ -42,7 +42,7 @@ describe("daily bars", () => {
   it("keeps the exchange in the address, and knows an NSE stock by either name", async () => {
     const asked = setup(() => json(dailyBars("BSE:M&M", [10])));
     expect((await asked.api.getBars("BSE:M&M", "1d")).symbol).toBe("BSE:M&M");
-    expect(asked.paths()).toEqual(["/api/v1/market/bars/BSE%3AM%26M?days=1100"]);
+    expect(asked.paths()).toEqual(["/api/v1/market/bars/BSE%3AM%26M?days=1100&backup=true"]);
     const prefixed = setup(() => json(dailyBars("NSE:TCS", [10])));
     expect((await prefixed.api.getBars("TCS", "1d")).bars).toHaveLength(1);
     // The same company on the other exchange is another stock.
@@ -85,7 +85,7 @@ describe("weekly bars", () => {
     const series = await api.getBars("TCS", "1w");
     expect(series.timeframe).toBe("1w");
     expect(series.bars.every(({ time }) => new Date(time * 1000).getUTCDay() === 1)).toBe(true);
-    expect(paths()).toEqual(["/api/v1/market/bars/TCS?days=1100"]);
+    expect(paths()).toEqual(["/api/v1/market/bars/TCS?days=1100&backup=true"]);
   });
 });
 

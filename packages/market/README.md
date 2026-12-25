@@ -37,11 +37,12 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `reference.py` | Instrument master with dates: tick, lot, band, sector, renames |
 | `indices.py` | Who was in an index on a day, as known at a moment, and how complete that list is |
 | `asof.py` | Prices, instruments, actions and index members as known at one moment |
+| `exchange_rates/` | Rates with source and time as known at a moment, made-up USD/INR ones, and amounts and totals across currencies |
 | `list_files.py` | NSE and BSE list files into the master, every row checked |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
 | `real_data.py` | `names` beside the collected prices, and `check` (with `price_check.py`): see `docs/real-data.md` |
 | `company_accounts/` | Sales, profit, debt and cash of a company as known at one moment, with made-up sample accounts |
-| `testing.py` | The checks every daily source must pass |
+| `testing.py` | The checks every daily source and every live tick source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
 | `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |
 | `announcements.py` | What companies told NSE, from the files of `oq sync-announcements`, as known at a moment |
@@ -118,6 +119,16 @@ IndexHistory.from_csv("members.csv", "spans.csv")
 - An instrument record without `available_at` counts from the start of its `valid_from` day.
 - No index history comes with this package. The terms of niftyindices.com (read on 23 December
   2026) don't allow copying its lists without written permission.
+
+## The list of shares
+
+`listings.py` reads the real list of NSE and BSE shares. `download_list("NSE")` gets Upstox's public instrument file,
+and `read_list` takes a file saved by hand: the same Upstox files, NSE's `EQUITY_L.csv` and `SME_EQUITY_L.csv`
+(`merge` joins the two), or BSE's `BSE_EQ_SCRIP_*.csv`. Only shares are kept, SME shares too. `app_symbols` names
+them as the app does: `INFY` on NSE, `BSE:INFY` on BSE, and `BSE:<scrip code>` where the ticker is missing, repeated
+or not allowed. `write_names` puts `names.csv` beside the prices, which `StoredHistory` reads through `ListNames` to
+fill a blank name or ISIN. It never writes `instruments.csv`, which paper orders may read. No real file has been
+read yet, so try `--dry-run` of the sync first. Check the terms of use of the source before you download.
 
 ## Joining the API
 

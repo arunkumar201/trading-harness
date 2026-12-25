@@ -226,7 +226,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     async def ask(method: str, route: str, body: Any = None, **ids: str) -> Any:
         reply = await client.request(method, route.format(**ids), json=body)
         assert reply.status_code == 200, f"{method} {route}: {reply.text}"
-        checked.add(f"{method} {route}")
+        checked.add(f"{method} {route.partition('?')[0]}")
         return reply.json()
 
     paper = "/api/v1/paper"
@@ -245,6 +245,8 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "timeline": (await ask("GET", "/api/v1/market/timeline/{symbol}", symbol=SYMBOL))["meta"],
     }
 
+    found["search"] = (await ask("GET", "/api/v1/market/search"))["directory"]
+    found["listings"] = (await ask("GET", "/api/v1/market/listings?symbols=ZELQORA"))["directory"]
     (found["daily prices"],) = (await ask("GET", "/api/v1/data/status"))["sources"]
     found["leads"] = await ask("GET", "/api/v1/leads")
     found["ideas"] = await ask("GET", "/api/v1/ideas")

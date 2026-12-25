@@ -179,6 +179,12 @@ jobs:
       - run: scripts/lint.sh secrets
       - run: scripts/lint.sh licenses
       - run: scripts/test.sh alerts
+      # The example settings show real stocks, which have no prices in a fresh copy. seed.sh and check.sh
+      # need made-up ones.
+      - run: |
+          scripts/setup.sh --env-only
+          echo MARKET_PROVIDER=synthetic >>.env
+          echo DAILY_PRICES=sample >>.env
       - run: scripts/start.sh --https --metrics
       - run: scripts/seed.sh
       - run: scripts/check.sh
