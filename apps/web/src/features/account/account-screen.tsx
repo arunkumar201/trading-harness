@@ -5,6 +5,7 @@ import {
   DatabaseIcon,
   DownloadIcon,
   GaugeIcon,
+  GlobeIcon,
   KeyRoundIcon,
   LandmarkIcon,
   type LucideIcon,
@@ -31,6 +32,7 @@ import { backToWorkspace } from "@/lib/route";
 
 import { CompanyPage } from "./company-page";
 import { ExportPage, OwnDataPage } from "./data-pages";
+import { MarketPage } from "./market-page";
 import { RolesPage } from "./roles-page";
 import { SecurityPage } from "./security-page";
 import { SessionsPage } from "./sessions-page";
@@ -85,6 +87,13 @@ const PLACES: Place[] = [
     lead: "Who may sign in, and what they may do.",
     icon: UsersIcon,
     page: UsersPage,
+  },
+  {
+    path: "/account/market",
+    title: "Country and market",
+    lead: "Where your company is and which market it trades. These are the defaults for everyone here.",
+    icon: GlobeIcon,
+    page: MarketPage,
   },
   {
     path: "/account/company",
