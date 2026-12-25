@@ -37,6 +37,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `reference.py` | Instrument master with dates: tick, lot, band, sector, renames |
 | `indices.py` | Who was in an index on a day, as known at a moment, and how complete that list is |
 | `asof.py` | Prices, instruments, actions and index members as known at one moment |
+| `exchange_rates/` | Rates with source and time as known at a moment, made-up USD/INR ones, and amounts and totals across currencies |
 | `list_files.py` | NSE and BSE list files into the master, every row checked |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
 | `real_data.py` | `names` beside the collected prices, and `check` (with `price_check.py`): see `docs/real-data.md` |
