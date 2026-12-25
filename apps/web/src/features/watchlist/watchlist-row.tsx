@@ -36,6 +36,8 @@ export const WatchlistRow = memo(function WatchlistRow({
         // The flashes of rows out of sight would cost as much as those on screen. Where rows are close
         // together their height is known without drawing them.
         "compact:[contain-intrinsic-height:auto_var(--row)] compact:[content-visibility:auto]",
+        // It also clips what draws outside the row, such as the focus ring of its buttons.
+        "compact:focus-within:[content-visibility:visible]",
         selected && "bg-accent",
       )}
     >
