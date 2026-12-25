@@ -41,18 +41,34 @@ so that a range can be worked out. Before them come 500 days of training. With f
    difference is above 0, and it earns more in more than half of the test periods.
 6. It ranks stocks (the low end of the rank correlation is above 0), its picks make money after costs, and they
    do better than the average stock.
-7. A model with the extra Alpha158 inputs also earns more after costs than one without them (low end above 0).
+7. A model that uses the extra Alpha158 inputs (`core+alpha158`) also earns more after costs than the same model
+   without them (low end above 0). A model that does not use them has no such check.
 8. It was trained and tested with exactly the settings below.
 9. Renamed stocks are joined to their old prices.
 
-A horizon that does not pass stays unavailable in the app: its model cannot be made `active`. A model that passed
-earlier is not removed by a later fail. The owner retires it.
+The model of a run that did not pass cannot be made `active` in the app.
+
+## An official run
+
+- It uses all the history the source has: the LightGBM setting `years` is 15, the most it allows. The app's
+  default of 5 years cannot give the 800 test days that the 20-day horizon needs, so set it before the first run.
+- Every large overnight move accepted as real (the setting `real_moves`) is justified in the pull request that
+  reports the run: the stock, the day and what happened.
+
+The code does not refuse other values. The report shows `years` and how many moves were accepted, and whoever
+reviews it holds the run to these two.
 
 ## Which run decides
 
 Every run is listed by the report, the failed and the crashed ones too. For each horizon the **newest** run on
 real prices that gave an answer decides: figures, or "not enough history". The report says how many of the
-earlier ones passed. A run that crashed or stopped on an error gave no figures, so it decides nothing.
+earlier ones passed. A run that crashed or stopped on an error gave no figures, so it decides nothing. While a
+run record can't be read, no horizon reads PASS, because it may be a newer run that failed.
+
+A newer run that fails changes nothing in the app by itself. A model that passed earlier and is not yet `active`
+can still be made `active`, and an `active` one stays: the app does not block either. Stopping that is **policy,
+not code**: the admin who moves models runs the report first, does not make a model `active` when its horizon
+reads FAIL, and retires an `active` one.
 
 Running again until something passes is not allowed. Another run needs a reason from outside its results, such
 as more history or a fault in the data, and the pull request that reports it says which.
