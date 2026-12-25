@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { csvTime, toCsv } from "./csv";
+import { csvName, csvTime, toCsv } from "./csv";
 
 const one = (value: string | number | null) =>
   toCsv([{ title: "A", value: (row: typeof value) => row }], [value]).split("\r\n")[1];
@@ -35,4 +35,19 @@ describe("toCsv", () => {
 it("writes times in IST", () => {
   expect(csvTime("2026-12-22T20:00:00Z")).toBe("2026-12-23 01:30:00");
   expect(csvTime(null)).toBe("");
+});
+
+it("writes times and names files in another zone", () => {
+  expect(csvTime("2026-12-22T20:00:00Z", "America/New_York")).toBe("2026-12-22 15:00:00");
+  vi.useFakeTimers({ now: new Date("2026-12-22T20:00:00Z") });
+  try {
+    expect(csvName("orders")).toBe("orders-2026-12-23.csv");
+    expect(csvName("orders", "America/New_York")).toBe("orders-2026-12-22.csv");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("writes a summer time by the hour of that season", () => {
+  expect(csvTime("2026-07-22T10:00:00Z", "America/New_York")).toBe("2026-07-22 06:00:00");
 });
