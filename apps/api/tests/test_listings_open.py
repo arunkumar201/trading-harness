@@ -112,8 +112,26 @@ async def test_with_no_price_stored_at_all(database_url: str, tmp_path: Path) ->
         assert reply.json()["instruments"] == [] and reply.json()["meta"]["as_of"] is None
         assert await error_of(client, "market/bars/TCS") == (404, "no_prices")
         assert await error_of(client, "market/bars/NOSUCH") == (404, "unknown_symbol")
-        for path in ("market/overview", "market/screener", "paper/account"):
+        for path in ("market/overview", "market/screener"):
             assert await error_of(client, path) == (400, "no_prices_loaded"), path
+
+
+async def test_the_paper_account_can_be_stopped_before_any_price_is_loaded(
+    database_url: str, tmp_path: Path
+) -> None:
+    async with app_with(database_url, stored(tmp_path / "bars"), "TCS") as client:
+        account = (await client.get("/api/v1/paper/account")).json()
+        assert (account["cash"], account["positions"]) == (account["starting_cash"], [])
+        stop = {"engaged": True, "reason": "not yet"}
+        reply = await client.post("/api/v1/paper/kill-switch", json=stop)
+        assert reply.json()["trading_state"] == "HALTED"
+
+        stored(tmp_path / "bars", date(2026, 12, 17), date(2026, 12, 18))  # prices arrive
+        account = (await client.get("/api/v1/paper/account")).json()
+        assert (account["as_of"], account["trading_state"]) == ("2026-12-18", "HALTED")
+        # The made-up first day of an account with no price is in no figure.
+        performance = (await client.get("/api/v1/paper/performance")).json()
+        assert performance["since"] == "2026-12-18"
 
 
 async def test_before_the_first_sync_it_says_no_prices_are_loaded(

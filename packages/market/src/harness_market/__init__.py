@@ -1,5 +1,7 @@
 """Market data for NSE and BSE: providers, calendar, bars, quality flags, history and streaming."""
 
+from harness.market import NoPrices
+
 from harness_market.announcements import Announcement, AnnouncementFeed, AnnouncementStore
 from harness_market.asof import AsOfView
 from harness_market.bars import BarBuilder, BarEvent
@@ -16,7 +18,7 @@ from harness_market.corporate_actions import (
     known_actions,
 )
 from harness_market.feed import MarketFeed
-from harness_market.history import NoPrices, StoredHistory, backfill
+from harness_market.history import StoredHistory, backfill
 from harness_market.ids import InstrumentId
 from harness_market.indices import IndexHistory, IndexMembership, IndexSpan
 from harness_market.list_files import Listing, bse_listing, nse_listing

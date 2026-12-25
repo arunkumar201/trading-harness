@@ -1090,6 +1090,7 @@ Every share that NSE and BSE list, whether or not a price of it is stored. It is
 - With no daily price stored at all, `/market/instruments` is an empty list and `meta.as_of` is null.
   Routes that need prices answer 400 `no_prices_loaded`. So do the bars until a list was synced, since
   nobody knows yet what is listed.
+  The paper account and the kill switch still answer, so a fresh install can be stopped and `core` starts.
 - Stored BSE prices are read by scrip code, through the list: `/market/bars/BSE:INFY` has them, and
   `/market/instruments` does not.
 - `GET /market/bars/{symbol}?backup=true` is for the chart. For a listed share with no stored price it

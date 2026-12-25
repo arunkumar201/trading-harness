@@ -22,6 +22,7 @@ from harness.market import (
     Bar,
     DataMeta,
     Instrument,
+    NoPrices,
     Panel,
     ShareAction,
     UnknownSymbol,
@@ -39,10 +40,6 @@ from harness_market.session import IST, MarketCalendar
 from harness_market.share_actions import ShareActionFile
 from harness_market.store import BarStore
 from harness_market.types import TimeBar
-
-
-class NoPrices(ToolError):
-    """The store holds no daily prices at all."""
 
 
 @dataclass(frozen=True)
