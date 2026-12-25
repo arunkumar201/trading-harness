@@ -4,10 +4,14 @@
 
 Every kill is a real SIGKILL of the real process, on PostgreSQL and Redis in Docker. The seed is
 printed, and ``--seed`` runs the same schedule again.
+
+The day is played both ways an order can fill in it: by the execution adapter, and at the prices of
+the market process as with ``PRACTICE_FILLS``.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,8 +19,9 @@ from typing import Any
 import pytest
 from api_support import until
 from core_support import PERSON, check_the_books, one, rows
-from day import Day, Result, schedule, strategy
+from day import DAY_FILL_HOWS, Day, DayFills, Result, schedule, strategy
 from harness.events import parse
+from harness.execution.rules import market_price
 from harness.sample import read_trades
 from harness_api.context import set_caller
 from harness_api.core.envelopes import to_envelope
@@ -42,9 +47,49 @@ async def play(
         day.end()
 
 
-async def check(engine: AsyncEngine, redis_url: str, result: Result) -> None:
+async def play_by_fills(
+    engine: AsyncEngine, folder: Path, redis: Any, kills: int, seed: int, gap: range = range(0)
+) -> tuple[DayFills, Result]:
+    set_caller(PERSON)
+    day = DayFills(engine, folder, redis.url, gap)
+    try:
+        planned = schedule(kills, seed, len(read_trades()), DAY_FILL_HOWS)
+        result = await day.run(planned)
+        # Orders that no price reached still wait, but no market order does.
+        await check(engine, redis.url, result, UNFILLED)
+        await check_the_fills(engine, day)
+        return day, result
+    finally:
+        day.end()
+
+
+async def check_the_fills(engine: AsyncEngine, day: DayFills) -> None:
+    """Each fill used a price that the market process sent after the order was placed."""
+    filled = 0
+    for (order,) in await rows(engine, "SELECT detail FROM paper_orders"):
+        if not order["filled_quantity"]:
+            continue
+        filled += 1
+        assert order["filled_quantity"] == order["quantity"], order
+        assert order["fills_in"] in ("DAY", "PRACTICE"), order
+        placed = datetime.fromisoformat(order["placed_at"])
+        done = datetime.fromisoformat(order["filled_at"])
+        later = {p for s, at, p in day.market.sent if s == order["symbol"] and placed < at <= done}
+        if order["price"] is None:  # 5 bps against the order, to the next tick
+            side, bps, tick = order["side"], Decimal(5), Decimal("0.05")
+            later = {market_price(p, side, bps, tick) for p in later}
+        price = Decimal(order["average_price"])
+        assert price in later, f"filled at a price known before the order: {order}"
+    assert filled == await one(engine, "SELECT count(*) FROM fills")
+    assert filled >= 150, f"only {filled} orders filled"
+
+
+async def check(
+    engine: AsyncEngine, redis_url: str, result: Result, unfinished: str | None = None
+) -> None:
     async def at_rest() -> bool:  # the last orders expire, and the last events go out
-        return not await one(engine, UNFINISHED) and not await one(engine, WAITING)
+        query = unfinished or UNFINISHED
+        return not await one(engine, query) and not await one(engine, WAITING)
 
     await until(at_rest, 60)
 
@@ -105,6 +150,11 @@ UNFINISHED = """
     SELECT count(*) FROM orders
     WHERE state IN ('SUBMITTED', 'ACCEPTED', 'PARTIALLY_FILLED', 'UNKNOWN')
 """
+UNFILLED = """
+    SELECT count(*) FROM orders
+    WHERE state IN ('SUBMITTED', 'PARTIALLY_FILLED', 'UNKNOWN')
+        OR (state = 'ACCEPTED' AND order_type = 'MARKET')
+"""
 WAITING = "SELECT count(*) FROM outbox WHERE published_at IS NULL"
 
 
@@ -115,6 +165,8 @@ def test_the_same_seed_gives_the_same_kills() -> None:
     assert [k.at for k in planned] == sorted({k.at for k in planned})
     assert {k.how for k in planned} == {*POINTS, None}
     assert {k.how for k in schedule(10, 1, 15_000)} == {*POINTS, None}
+    by_fills = schedule(10, 1, 15_000, DAY_FILL_HOWS)
+    assert {(k.how, k.filling) for k in by_fills} == set(DAY_FILL_HOWS)
 
 
 def test_the_strategy_sends_at_least_200_orders() -> None:
@@ -151,6 +203,58 @@ async def test_a_day_without_kills(engine: AsyncEngine, redis_server: Any, tmp_p
     assert result.sent == len(strategy(read_trades()))
     taken = "SELECT count(*) FROM orders WHERE state <> 'DENIED' AND idempotency_key LIKE 'crash-%'"
     assert await one(engine, taken) >= 200
+
+
+async def test_kills_with_fills_during_the_day_lose_and_double_nothing(
+    engine: AsyncEngine,
+    redis_server: Any,
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    kills, seed = request.config.getoption("--kills"), request.config.getoption("--seed")
+    _, result = await play_by_fills(engine, tmp_path, redis_server, kills, seed)
+    fills = await one(engine, "SELECT count(*) FROM fills")
+    states = await rows(engine, "SELECT state, count(*) FROM orders GROUP BY 1 ORDER BY 1")
+    with capsys.disabled():
+        print(f"\nfills during the day, {kills} kills with --seed {seed}")
+        print(f"killed: {dict(result.kills)}, {sum(result.kills.values())} in all")
+        print(f"from outside instead of at their point: {result.forced}")
+        print(
+            f"orders sent: {result.sent}, fills: {fills}, orders by end: {dict(map(tuple, states))}"
+        )
+    assert sum(result.kills.values()) == kills
+    assert result.forced == 0
+    assert result.sent == len(strategy(read_trades()))
+
+
+async def test_a_day_with_a_gap_in_the_prices(
+    engine: AsyncEngine, redis_server: Any, tmp_path: Path
+) -> None:
+    gap = range(6_000, 6_600)  # a quarter of an hour, in which ten orders are placed
+    day, result = await play_by_fills(engine, tmp_path, redis_server, 0, 0, gap)
+    assert result.sent == len(strategy(read_trades()))
+    assert day.quiet[-1] - day.quiet[0] > timedelta(minutes=10)
+
+    def times(order: dict[str, Any]) -> tuple[datetime, datetime]:
+        placed, done = order["placed_at"], order["filled_at"]
+        return datetime.fromisoformat(placed), datetime.fromisoformat(done)
+
+    found = await rows(engine, "SELECT detail FROM paper_orders")
+    filled = [times(order) for (order,) in found if order["filled_quantity"]]
+    assert not [done for _, done in filled if done in day.quiet], "filled in the gap"
+    waited = [done for placed, done in filled if day.quiet[0] <= placed <= day.quiet[-1]]
+    assert waited, "no order was placed in the gap and filled after it"
+    assert min(waited) > day.quiet[-1]
+
+
+async def test_a_fill_at_a_known_price_is_found(
+    engine: AsyncEngine, redis_server: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("REPLAY_BUG", "known_price")
+    with pytest.raises(AssertionError) as found:
+        await play_by_fills(engine, tmp_path, redis_server, 0, 0)
+    assert found.value.args[0].startswith("filled at a price known before the order")
 
 
 @pytest.mark.parametrize(
