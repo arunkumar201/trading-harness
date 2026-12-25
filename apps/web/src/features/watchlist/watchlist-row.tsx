@@ -61,7 +61,7 @@ export const WatchlistRow = memo(function WatchlistRow({
         <span className="flex min-w-0 items-center gap-1.5 compact:col-span-3 compact:row-start-2">
           <span className="truncate text-xs text-muted-foreground compact:sr-only">{name}</span>
           <PriceMarks symbol={symbol} className="ml-auto" />
-          <CloseNote symbol={symbol} className="ml-auto shrink-0" />
+          <CloseNote symbol={symbol} brief className="ml-auto shrink-0" />
         </span>
         <LiveChangePct symbol={symbol} className="text-right text-xs" />
       </button>

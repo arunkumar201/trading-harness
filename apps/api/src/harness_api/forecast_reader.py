@@ -42,13 +42,18 @@ class _Scored:
     returns: dict[str, float]
 
 
-def is_watched(row: ForecastRow) -> bool:
-    """Whether the app follows this forecast. Not a late one, nor one that a limit kept out.
+def is_in_use(row: ForecastRow) -> bool:
+    """Whether it came in time, from a model that was in use then.
 
     With real prices only a model in use counts. Sample prices only have models on trial.
     """
     stages = {"active", "shadow"} if row.is_sample else {"active"}
-    return row.decision == "accepted" and not row.late and row.stage in stages
+    return not row.late and row.stage in stages
+
+
+def is_watched(row: ForecastRow) -> bool:
+    """Whether the app follows this forecast. Not one that a limit kept out."""
+    return row.decision == "accepted" and is_in_use(row)
 
 
 class ForecastReader:

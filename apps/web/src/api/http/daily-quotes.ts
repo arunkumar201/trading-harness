@@ -10,10 +10,13 @@ const HISTORY_DAYS = 30;
 /** 15:30 in India is 10:00 UTC, all year. */
 const CLOSE_AFTER_MIDNIGHT_MS = 10 * 60 * 60 * 1000;
 const FRESH_MS = 55_000;
+/** Answers that mean a dash on the watchlist, and nothing wrong. */
+const NO_PRICE = new Set(["no_prices", "no_prices_loaded"]);
 
 interface Entry {
   quote: Quote | null;
-  meta: DataMeta;
+  /** Null without a stored price. */
+  meta: DataMeta | null;
   fetchedAt: number;
 }
 
@@ -70,7 +73,7 @@ export class DailyQuotes {
     if (!entries.length && failure) throw failure;
     return {
       quotes: entries.flatMap(({ quote }) => (quote ? [quote] : [])),
-      meta: mergeMeta(entries.map(({ meta }) => meta)),
+      meta: mergeMeta(entries.flatMap(({ meta }) => (meta ? [meta] : []))),
     };
   }
 
@@ -79,8 +82,18 @@ export class DailyQuotes {
     if (missing) throw missing;
     const known = this.entries.get(symbol);
     if (known && Date.now() - known.fetchedAt < FRESH_MS) return known;
-    const { bars, meta } = await fetchDaily(this.transport, symbol, HISTORY_DAYS, { signal });
-    const entry = { quote: quoteFromDaily(symbol, bars), meta, fetchedAt: Date.now() };
+    const entry: Entry = await fetchDaily(this.transport, symbol, HISTORY_DAYS, { signal }).then(
+      ({ bars, meta }) => {
+        const quote = quoteFromDaily(symbol, bars);
+        if (quote && !meta.synthetic) quote.source = meta.source;
+        return { quote, meta, fetchedAt: Date.now() };
+      },
+      (error: unknown) => {
+        // Asked again after a minute, as its prices may have been loaded by then.
+        if (!(error instanceof ApiError && NO_PRICE.has(error.code))) throw error;
+        return { quote: null, meta: null, fetchedAt: Date.now() };
+      },
+    );
     this.entries.set(symbol, entry);
     return entry;
   }

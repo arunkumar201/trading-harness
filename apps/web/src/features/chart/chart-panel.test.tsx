@@ -17,6 +17,7 @@ vi.mock("lightweight-charts", () => import("./fake-chart-library"));
 
 const START = day("2026-12-22") - 299 * 86_400;
 const BARS: Bar[] = Array.from({ length: 300 }, (_, i) => makeBar(START + i * 86_400, 100 + i));
+const indexOf = (date: string) => BARS.findIndex(({ time }) => time === day(date));
 const NOON = day("2026-12-22") * 1000 + 6 * 3_600_000;
 
 /** Unix seconds, so many minutes after 10:00 in India. */
@@ -65,6 +66,7 @@ afterEach(() => configure({ reactStrictMode: false }));
 
 beforeEach(() => {
   charts.length = 0;
+  useIntents.setState({ chartTrade: null });
   usePreferences.setState({ symbol: "TCS", timeframe: "1d" });
   useChartSettings.setState(useChartSettings.getInitialState());
 });
@@ -131,6 +133,57 @@ describe("ChartPanel", () => {
     expect(screen.getByRole("button", { name: "Buy TCS BSE" })).toBeVisible();
     await ready();
     expect(canvas()).toHaveAccessibleName("TCS BSE daily chart, last price 399.00");
+  });
+
+  it("opens at a backtest's trade, with its entry and exit marked", async () => {
+    const trade = {
+      symbol: "TCS",
+      quantity: 7,
+      entry_day: "2026-04-06",
+      entry_price: "138.50",
+      exit_day: "2026-05-06",
+      exit_price: "170.25",
+      charges: "3.00",
+      net_profit: "200.00",
+    };
+    const { user, tick } = renderPanel(<ChartPanel />, backend());
+    await ready();
+    act(() => useIntents.getState().showTrade(trade));
+    const { time } = lastChart();
+    expect(time.setVisibleLogicalRange).toHaveBeenCalledTimes(1);
+    const { from, to } = time.getVisibleLogicalRange();
+    expect([from, to]).toEqual([indexOf("2026-04-06") - 10, indexOf("2026-05-06") + 10]);
+    const marks = () => seriesOf("Candlestick")[0]?.markers.map(({ text }) => text);
+    expect(seriesOf("Candlestick")[0]?.markers.slice(0, 2)).toEqual([
+      expect.objectContaining({ text: "Entry 7", time: day("2026-04-06") }),
+      expect.objectContaining({ text: "Exit 7", time: day("2026-05-06") }),
+    ]);
+    // The person's own paper order keeps its mark.
+    await waitFor(() => expect(marks()).toEqual(["Entry 7", "Exit 7", "B 10"]));
+    expect(
+      screen.getByText(/Backtest trade, not a paper order: 7 TCS, in .* at 138\.50/),
+    ).toBeVisible();
+    expect(screen.queryByText(/The chart starts after/)).not.toBeInTheDocument();
+
+    // Live prices leave the view alone, and hiding the trade takes its marks away.
+    tick(makeQuote("TCS", 412.5, { time: NOON }));
+    expect(time.setVisibleLogicalRange).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Hide trade" }));
+    expect(marks()).toEqual(["B 10"]);
+
+    act(() => useIntents.getState().showTrade({ ...trade, entry_day: "2020-01-06" }));
+    expect(screen.getByText(/The chart starts after this trade began/)).toBeVisible();
+    expect(marks()).toEqual(expect.arrayContaining(["Exit 7", "B 10"]));
+    const old = { ...trade, entry_day: "2020-01-06", exit_day: "2020-02-10" };
+    act(() => useIntents.getState().showTrade(old));
+    expect(
+      screen.getByText(/This trade ended before the chart starts, so it is not marked\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/The chart starts after/)).not.toBeInTheDocument();
+    expect(marks()).toEqual(["B 10"]);
+    // Another stock has none of it.
+    act(() => usePreferences.getState().setSymbol("INFY"));
+    expect(screen.queryByText(/Backtest trade/)).not.toBeInTheDocument();
   });
 
   it("puts live prices on the last bar without loading the data again", async () => {

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useInstruments, useIntegrations, useLayouts, useSession } from "@/api/queries";
-import { TIMEFRAMES } from "@/api/types";
+import { TIMEFRAMES, type Listing } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import {
   CommandDialog,
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/command";
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat } from "@/features/chat";
+import { ListingNotes, NotSynced, useListingSearch } from "@/features/watchlist/listing-search";
 import { INTEGRATION_PANELS } from "@/features/integrations/panels";
 import { isWorkspacePath, navigate } from "@/lib/route";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
@@ -67,6 +68,10 @@ const PANELS: [AnyPanel | OldPanel, string][] = [
 /** The values of the two entries that follow what is typed. */
 const PHRASE = "phrase";
 const ASK = "ask";
+/** A found stock's entry is `stock <place> <symbol>`, and its keywords are all that were found. */
+const STOCK = "stock ";
+const stockLabel = ({ symbol, name }: Listing) =>
+  `${tickerOf(symbol)} ${exchangeOf(symbol)} ${name}`;
 
 const DRAW: [DrawingKind, string][] = [
   ["trend", "Draw a trend line"],
@@ -112,6 +117,15 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
     [symbols],
   );
   const phrase = read(search);
+  const found = useListingSearch(search);
+  // cmdk keeps what it had marked when rows come later. Home marks the first row again.
+  useEffect(() => {
+    if (!found.results.length) return;
+    const frame = requestAnimationFrame(() =>
+      input.current?.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [found.results]);
 
   return (
     <CommandDialog
@@ -120,6 +134,15 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
       filter={(value, text, keywords) => {
         // A phrase that is understood comes first, and the question for the assistant last.
         if (value === PHRASE) return read(text) ? 2 : 0;
+        if (value.startsWith(STOCK)) {
+          // The server has ranked them and none may be hidden. All share the best one's score, less
+          // a hair by place, so they stay in its order.
+          const best = Math.max(
+            0.05,
+            ...(keywords ?? []).map((label) => defaultFilter(label, text)),
+          );
+          return best - parseInt(value.slice(STOCK.length), 10) * 1e-6;
+        }
         return value === ASK ? 1e-6 : defaultFilter(value, text, keywords);
       }}
       title="Search or run"
@@ -130,8 +153,9 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
       <CommandList>
         {search.trim() && <PhraseItem phrase={phrase} />}
         <Actions onSignedOut={onSignedOut} />
-        <Stocks />
-        {search.trim() && <AskItem text={search.trim()} />}
+        <Stocks found={found} />
+        {/* Not while stocks are looked up, or an early Enter would ask the assistant for one. */}
+        {search.trim() && !found.waiting && <AskItem text={search.trim()} />}
       </CommandList>
     </CommandDialog>
   );
@@ -334,24 +358,34 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   );
 }
 
-function Stocks() {
-  const { data } = useInstruments();
+function Stocks({ found }: { found: ReturnType<typeof useListingSearch> }) {
   const setSymbol = usePreferences((state) => state.setSymbol);
   const toDesk = useToDesk();
+  const labels = found.results.map(stockLabel);
+  if (found.failed || found.notSynced) {
+    return (
+      <div role="status" className="px-4 py-2 text-sm text-muted-foreground">
+        {found.failed ? "The symbol list didn't load." : <NotSynced />}
+      </div>
+    );
+  }
+  if (!found.results.length) return null;
   return (
     <CommandGroup heading="Stocks">
-      {data?.instruments.map(({ symbol, name }) => (
+      {found.results.map((listing, at) => (
         <CommandItem
-          key={symbol}
-          value={`${tickerOf(symbol)} ${exchangeOf(symbol)} ${name}`}
+          key={listing.symbol}
+          value={`${STOCK}${at} ${listing.symbol}`}
+          keywords={labels}
           onSelect={() => {
             closePalette();
             toDesk();
-            setSymbol(symbol);
+            setSymbol(listing.symbol);
           }}
         >
-          <SymbolName symbol={symbol} className="w-36 shrink-0 font-medium" />
-          <span className="truncate text-muted-foreground">{name}</span>
+          <SymbolName symbol={listing.symbol} className="w-36 shrink-0 font-medium" />
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{listing.name}</span>
+          <ListingNotes listing={listing} synthetic={found.synthetic} />
         </CommandItem>
       ))}
     </CommandGroup>

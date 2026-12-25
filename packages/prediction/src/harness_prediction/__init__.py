@@ -1,10 +1,11 @@
 """Measurable, calibrated forecasts for NSE and BSE stocks. Never places a trade."""
 
-from .data import DataQualityError, MarketData, SurvivorshipError
+from .data import DataQualityError, MarketData, NotEnoughHistory, SurvivorshipError
 from .engine import Answers, ReproductionError, answer, forecast, reproduce, train
 from .evaluate import TrainSettings
 from .ranking import rank
 from .registry import FileModelRegistry, ModelRegistry
+from .runs import recorded_train, reproduce_run
 from .store import ForecastStore, SqliteForecastStore
 from .tools import PredictionTools
 from .types import (
@@ -34,6 +35,7 @@ __all__ = [
     "ModelRegistry",
     "ModelStatus",
     "NoForecast",
+    "NotEnoughHistory",
     "PredictionTools",
     "Ranking",
     "RankingPolicy",
@@ -45,6 +47,8 @@ __all__ = [
     "feature_words",
     "forecast",
     "rank",
+    "recorded_train",
     "reproduce",
+    "reproduce_run",
     "train",
 ]

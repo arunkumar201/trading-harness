@@ -3,6 +3,8 @@ import { Toaster } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { HarnessApi } from "@/api/client";
+import { sampleSearch } from "@/api/sample/listings";
+import type { SampleMarket } from "@/api/sample/market/market";
 import type { Instrument } from "@/api/types";
 import { makeQuote, renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
@@ -34,7 +36,13 @@ const instruments = [
   instrument("INFY", "Infosys"),
   instrument("TATASTEEL", "Tata Steel"),
 ];
+/** The sample backend's ranking, over these stocks. */
+const searching = (list: typeof instruments): HarnessApi["searchListings"] => {
+  const market = { instruments: list } as unknown as SampleMarket;
+  return async (query) => sampleSearch(market, query);
+};
 const backend: Partial<HarnessApi> = {
+  searchListings: searching(instruments),
   listInstruments: () => Promise.resolve({ instruments, meta: SAMPLE_META }),
 };
 
@@ -150,6 +158,7 @@ it("finds a symbol by company name and adds it", async () => {
   await screen.findByText("Infosys");
   const box = screen.getByRole("combobox", { name: "Add a symbol to the watchlist" });
   await user.type(box, "tata");
+  await screen.findByRole("option", { name: /^TATASTEEL/ });
   const options = within(screen.getByRole("listbox")).getAllByRole("option");
   expect(options.map((option) => option.textContent)).toEqual([
     "TATASTEEL NSETata Steel",
@@ -160,24 +169,25 @@ it("finds a symbol by company name and adds it", async () => {
   expect(box).toHaveValue("");
   expect(box).toHaveFocus();
   await user.type(box, "zzz");
-  expect(screen.getByText("No symbol or company matches.")).toBeVisible();
+  expect(await screen.findByText("No symbol or company matches.")).toBeVisible();
 });
 
 it("finds both listings, NSE first, or those of the exchange that is typed", async () => {
   const bse = instruments.map((nse) => ({ ...nse, symbol: `BSE:${nse.symbol}`, exchange: "BSE" }));
   const { user } = renderPanel(<WatchlistPanel />, {
     ...backend,
+    searchListings: searching([...bse, ...instruments]),
     listInstruments: () =>
       Promise.resolve({ instruments: [...bse, ...instruments], meta: SAMPLE_META }),
   });
   await screen.findByText("Infosys");
   const box = screen.getByRole("combobox");
   await user.type(box, "infy");
-  expect(found()).toEqual(["INFY NSEInfosysIn list", "INFY BSEInfosys"]);
+  await vi.waitFor(() => expect(found()).toEqual(["INFY NSEInfosysIn list", "INFY BSEInfosys"]));
   for (const text of ["bse tata steel", "BSE:TATAS"]) {
     await user.clear(box);
     await user.type(box, text);
-    expect(found()).toEqual(["TATASTEEL BSETata Steel"]);
+    await vi.waitFor(() => expect(found()).toEqual(["TATASTEEL BSETata Steel"]));
   }
   await user.keyboard("{Enter}");
   expect(watched()).toContain("BSE:TATASTEEL");
@@ -201,7 +211,9 @@ it("keeps several watchlists by name", async () => {
   await user.clear(screen.getByLabelText("Name"));
   await user.type(screen.getByLabelText("Name"), "Metals{Enter}");
   expect(await screen.findByText("Your watchlist is empty")).toBeVisible();
-  await user.type(screen.getByRole("combobox"), "tata steel{Enter}");
+  await user.type(screen.getByRole("combobox"), "tata steel");
+  await screen.findByRole("option", { name: /^TATASTEEL/ });
+  await user.keyboard("{Enter}");
   expect(row("TATASTEEL")).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "Watchlist: Metals. Choose another" }));

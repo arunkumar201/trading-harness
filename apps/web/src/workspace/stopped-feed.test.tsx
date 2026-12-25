@@ -189,7 +189,8 @@ describe("the sample badge beside the state of the prices", () => {
       await wait(1000);
       const bar = within(screen.getByRole("banner"));
       expect(bar.getByRole("button", { name: "Prices live" })).toBeVisible();
-      expect(bar.getByText("Sample market")).not.toHaveClass("hidden");
+      // Under the bar, which has no room for it on a phone, and shown at every width.
+      expect(screen.getByText("Sample market")).not.toHaveClass("hidden");
     },
   );
 

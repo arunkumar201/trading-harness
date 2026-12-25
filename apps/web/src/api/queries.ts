@@ -38,6 +38,8 @@ export const keys = {
   status: ["status"],
   guide: ["guide"],
   instruments: ["market", "instruments"],
+  listingSearch: (query: string) => ["market", "search", query],
+  listings: (symbols: readonly string[]) => ["market", "listings", ...symbols],
   overview: ["market", "overview"],
   regime: ["market", "regime"],
   screener: ["market", "screener"],
@@ -103,6 +105,24 @@ export const instrumentsQuery = (api: HarnessApi) =>
     queryKey: keys.instruments,
     queryFn: ({ signal }) => api.listInstruments({ signal }),
     staleTime: 60 * MINUTE,
+  });
+
+/** The signal stops a request whose words were typed over. */
+export const listingSearchQuery = (api: HarnessApi, query: string) =>
+  queryOptions({
+    queryKey: keys.listingSearch(query),
+    queryFn: ({ signal }) => api.searchListings(query, { signal }),
+    enabled: query !== "",
+    staleTime: MINUTE,
+  });
+
+/** Exactly these symbols, such as a stock of the address that has no price. 100 at most. */
+export const listingsQuery = (api: HarnessApi, symbols: readonly string[]) =>
+  queryOptions({
+    queryKey: keys.listings(symbols),
+    queryFn: ({ signal }) => api.getListings(symbols, { signal }),
+    enabled: symbols.length > 0,
+    staleTime: 10 * MINUTE,
   });
 
 export const barsQuery = (api: HarnessApi, symbol: string, timeframe: Timeframe) =>
@@ -438,6 +458,8 @@ export const useHideGuide = () => {
 };
 
 export const useInstruments = () => useQuery(instrumentsQuery(useApi()));
+export const useListings = (symbols: readonly string[]) =>
+  useQuery(listingsQuery(useApi(), symbols.slice(0, 100)));
 
 export const useOverview = () => {
   const api = useApi();

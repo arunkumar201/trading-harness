@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 import { belongsToPerson, keptForPerson, personalKey } from "@/lib/belongings";
 
 import { sameName } from "@/api/layout";
-import type { OrderType, SavedScreen, Side, Timeframe } from "@/api/types";
+import type { BacktestTrade, OrderType, SavedScreen, Side, Timeframe } from "@/api/types";
 import { INTEGRATION_TABS, type IntegrationTab } from "@/features/integrations/panels";
 import type { PortfolioView } from "@/features/trading/url-params";
 
@@ -123,8 +123,13 @@ interface Preferences extends SharedSettings {
   addToWatchlist: (symbol: string) => void;
   removeFromWatchlist: (symbol: string) => void;
   moveInWatchlist: (symbol: string, by: -1 | 1) => void;
-  /** Moves off stocks this market doesn't have. A list with some known stocks is left alone. */
-  fitToMarket: (symbols: readonly string[]) => void;
+  /**
+   * Moves off stocks this market doesn't have. A list with some known stocks is left alone.
+   * `listed` are shares without a price: they can be chosen, and are never put in a list.
+   */
+  fitToMarket: (priced: readonly string[], listed?: readonly string[]) => void;
+  /** Takes made-up demo companies off every list. An emptied list gets the real starting one. */
+  dropInvented: (invented: readonly string[]) => void;
 }
 
 /** The stocks of the watchlist that shows. */
@@ -250,16 +255,35 @@ export const usePreferences = create<Preferences>()(
             return list.with(from, other).with(from + by, symbol);
           }),
         ),
-      fitToMarket: (symbols) =>
+      fitToMarket: (priced, listed = []) =>
         set(({ symbol, watchlist }) => {
-          const known = new Set(symbols);
+          const known = new Set([...priced, ...listed]);
           if (!known.size) return {};
+          // With no price at all there is nothing better to offer, so the list stays.
           const kept =
-            !watchlist.length || watchlist.some((item) => known.has(item))
+            !priced.length || !watchlist.length || watchlist.some((item) => known.has(item))
               ? watchlist
-              : startingWatchlist(symbols);
-          const first = kept.find((item) => known.has(item)) ?? symbols[0] ?? symbol;
+              : startingWatchlist(priced);
+          const first = kept.find((item) => known.has(item)) ?? priced[0] ?? symbol;
           return { watchlist: kept, symbol: known.has(symbol) ? symbol : first };
+        }),
+      dropInvented: (invented) =>
+        set((state) => {
+          const made = new Set(invented);
+          const real = (list: string[]) => {
+            if (!list.some((item) => made.has(item))) return list;
+            const kept = list.filter((item) => !made.has(item));
+            return kept.length ? kept : [...FIRST_WATCHLIST];
+          };
+          const watchlist = real(state.watchlist);
+          const watchlists = state.watchlists.map((item) => {
+            const symbols = real(item.symbols);
+            return symbols === item.symbols ? item : { ...item, symbols };
+          });
+          const changed = watchlists.some((item, index) => item !== state.watchlists[index]);
+          const next = { watchlist, watchlists: changed ? watchlists : state.watchlists };
+          const [first = "RELIANCE"] = watchedIn({ ...next, openList: state.openList });
+          return { ...next, symbol: made.has(state.symbol) ? first : state.symbol };
         }),
     }),
     {
@@ -358,6 +382,8 @@ interface Intents {
   chatDraft: { id: number; text: string } | null;
   /** The backtest the results panel should open. */
   backtestId: string | null;
+  /** A trade of a backtest to mark on the chart. A new object each time, so asking twice still counts. */
+  chartTrade: BacktestTrade | null;
   /** The research run the research panel should open. */
   researchId: string | null;
   /** The panel to bring to the front. A new object each time, so asking twice still counts. */
@@ -374,6 +400,7 @@ interface Intents {
   askInChat: (text: string) => void;
   openAlert: (alert: { symbol: string; side: "above" | "below"; level: number }) => void;
   openBacktest: (id: string) => void;
+  showTrade: (trade: BacktestTrade) => void;
   openResearch: (id: string) => void;
 }
 
@@ -383,6 +410,7 @@ export const useIntents = create<Intents>()((set) => ({
   ticket: null,
   chatDraft: null,
   backtestId: null,
+  chartTrade: null,
   researchId: null,
   panel: null,
   alertDraft: null,
@@ -414,6 +442,12 @@ export const useIntents = create<Intents>()((set) => ({
   openBacktest: (backtestId) => {
     set({ backtestId, panel: { id: "backtests" } });
     reveal("backtests");
+  },
+  showTrade: (trade) => {
+    set({ chartTrade: { ...trade }, panel: { id: "chart" } });
+    // A backtest trades once a day, at the close.
+    usePreferences.setState({ symbol: trade.symbol, timeframe: "1d" });
+    reveal("chart");
   },
   openResearch: (researchId) => {
     set({ researchId, panel: { id: "research" } });

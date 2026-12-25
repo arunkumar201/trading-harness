@@ -159,7 +159,7 @@ def test_the_check_command_prints_what_it_found(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     check = ["--folder", str(tmp_path), "check"]
-    with pytest.raises(SystemExit, match="No daily prices are stored"):
+    with pytest.raises(SystemExit, match="No daily prices loaded yet"):
         main(check)
     collect(tmp_path, MON, {"ALPHA": 1000})
     collect(tmp_path, TUE, {"ALPHA": 200})

@@ -42,6 +42,8 @@ knows() {
 
 codespace first --prepare
 knows first
+grep -qx "MARKET_PROVIDER=synthetic" "$tmp/repo/.env" || die "A new codespace does not start on made-up prices"
+env_set "$tmp/repo/.env" MARKET_PROVIDER bhavcopy
 [ ! -e "$tmp/repo/started" ] || die "scripts/codespaces.sh --prepare started the app"
 
 echo GEMINI_API_KEY=mine >>"$tmp/repo/.env"
@@ -50,6 +52,7 @@ codespace second
 knows second
 [ -e "$tmp/repo/started" ] || die "scripts/codespaces.sh did not start the app"
 grep -qx "GEMINI_API_KEY=mine" "$tmp/repo/.env" || die "scripts/codespaces.sh lost a value in .env"
+grep -qx "MARKET_PROVIDER=bhavcopy" "$tmp/repo/.env" || die "A later start changed MARKET_PROVIDER"
 [ -n "$password" ] || die "scripts/codespaces.sh made no password"
 grep -qx "$password" "$tmp/repo/data/open-the-app.md" ||
   die "The password in open-the-app.md is not the one in .env"

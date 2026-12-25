@@ -133,7 +133,10 @@ async def test_core_lease_is_exclusive_and_its_token_only_rises(engine: AsyncEng
 
 
 class Process:
-    def __init__(self, database_url: str, folder: Path, name: str) -> None:
+    def __init__(
+        self, database_url: str, folder: Path, name: str, prices: Path | None = None
+    ) -> None:
+        """``prices``: run the app's own ``core`` on the real prices stored there."""
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
@@ -145,9 +148,13 @@ class Process:
             "CORE_PORT": str(port),
             "CORE_LEASE_SECONDS": "3",
         }
+        entry = [str(Path(__file__).with_name("sample_core.py"))]
+        if prices is not None:
+            entry = ["-m", "harness_api.core"]
+            env |= {"MARKET_PROVIDER": "bhavcopy", "MARKET_DATA_DIR": str(prices)}
         with self.log.open("wb") as out:
             self.process = subprocess.Popen(  # noqa: S603 - our own file
-                [sys.executable, str(Path(__file__).with_name("sample_core.py"))],
+                [sys.executable, *entry],
                 env=env,
                 cwd=folder,
                 stdout=out,
@@ -173,14 +180,26 @@ class Process:
 def start(postgres_server: str, tmp_path: Path, engine: AsyncEngine) -> Iterator[Any]:
     started: list[Process] = []
 
-    def one(name: str) -> Process:
-        started.append(Process(postgres_server, tmp_path, name))
+    def one(name: str, prices: Path | None = None) -> Process:
+        started.append(Process(postgres_server, tmp_path, name, prices))
         return started[-1]
 
     yield one
     for each in started:
         each.process.kill()  # also ends a stopped one
         each.process.wait(10)
+
+
+@pytest.mark.integration
+async def test_core_starts_and_takes_a_stop_before_any_price_is_loaded(
+    start: Any, tmp_path: Path
+) -> None:
+    core = start("fresh", tmp_path / "market")
+    await core.up()
+    set_caller(PERSON)
+    stop = SetTradingState(state="HALTED", reason="stop")
+    stopped = await CoreClient(core.url, SECRET).send(stop)
+    assert stopped["trading_state"] == "HALTED"
 
 
 @pytest.mark.integration

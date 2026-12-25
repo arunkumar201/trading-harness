@@ -62,6 +62,8 @@ import type {
   GuideData,
   ImpactsData,
   InstrumentList,
+  ListingLookup,
+  ListingSearch,
   Integration,
   IntegrationChange,
   IntegrationSummary,
@@ -159,6 +161,10 @@ export interface HarnessApi {
   runTool(name: string, args: object, options?: CallOptions): Promise<ToolResult>;
 
   listInstruments(options?: CallOptions): Promise<InstrumentList>;
+  /** Every listed share by name, ticker, scrip code or ISIN, the best match first. */
+  searchListings(query: string, options?: CallOptions & { limit?: number }): Promise<ListingSearch>;
+  /** Exactly these symbols, 100 at most. Unknown ones are left out. */
+  getListings(symbols: readonly string[], options?: CallOptions): Promise<ListingLookup>;
   getOverview(options?: CallOptions): Promise<MarketOverview>;
   getRegime(options?: CallOptions): Promise<MarketRegime>;
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */
@@ -526,6 +532,10 @@ export function isAbort(error: unknown): boolean {
 }
 
 /** A sentence that is safe to show for any thrown value. */
+/** A fresh install, with no daily price stored. Trying again won't help, so offer no button. */
+export const isNoPrices = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === "no_prices_loaded";
+
 export function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong here. Try again.";
 }

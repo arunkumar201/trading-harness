@@ -2,7 +2,7 @@
 
 const MOST_SYMBOLS = 500;
 /** As the backend takes them: TCS, or BSE:TCS. */
-const SYMBOL = /^([A-Z]{2,8}:)?[A-Z0-9&._-]{1,32}$/;
+export const SYMBOL = /^([A-Z]{2,8}:)?[A-Z0-9&._-]{1,32}$/;
 
 type List = readonly string[];
 
@@ -33,6 +33,7 @@ export function planWatchlist({
   theirs,
   symbols,
   starting,
+  invented = [],
 }: {
   mine: List;
   /** The account's list when this browser last saw it, and whose account that was. */
@@ -40,25 +41,38 @@ export function planWatchlist({
   person: string;
   /** The account's list now. Null when it never had one. */
   theirs: List | null;
-  /** Every stock of this market. */
+  /** Every stock of this market, with a price or without. */
   symbols: List;
   starting: List;
+  /** Made-up demo companies, which no list keeps while the prices are real. */
+  invented?: List;
 }): Plan {
   const known = new Set(symbols);
+  const made = new Set(invented);
+  /** A list of made-up companies alone becomes the starting one. */
+  const real = (list: List): List => {
+    const kept = list.filter((symbol) => !made.has(symbol));
+    return kept.length || !list.length ? kept : starting;
+  };
+  const account = theirs && real(theirs);
+  const dropped = theirs?.some((symbol) => made.has(symbol)) ?? false;
   // Another market, such as the sample one, where none of these stocks exists.
   const isForeign = (list: List) => list.length > 0 && !list.some((symbol) => known.has(symbol));
   const ofSomeoneElse = saved !== null && saved.owner !== person;
 
-  const clean = [...new Set(mine)].filter((symbol) => SYMBOL.test(symbol)).slice(0, MOST_SYMBOLS);
+  const clean = [...new Set(real(mine))]
+    .filter((symbol) => SYMBOL.test(symbol))
+    .slice(0, MOST_SYMBOLS);
   const local = ofSomeoneElse || isForeign(clean) ? [...starting] : clean;
   const isUntouched = isSame(local, starting);
-  const last = saved && !ofSomeoneElse && !isForeign(saved.symbols) ? [...saved.symbols] : null;
+  const kept = saved && !ofSomeoneElse ? real(saved.symbols) : null;
+  const last = kept && !isForeign(kept) ? [...kept] : null;
   // A list from before accounts kept one: everything in it was added, unless nobody ever chose it.
   const base = last ?? (isUntouched ? local : []);
 
-  if (theirs === null) return { show: local, base, push: !isUntouched };
+  if (account === null) return { show: local, base, push: !isUntouched };
   // The saved list stays as it is for its own market, until this person changes the one they see.
-  if (isForeign(theirs)) return { show: local, base, push: !isSame(local, base) };
-  const show = merge(base, local, theirs);
-  return { show, base: [...theirs], push: !isSame(show, theirs) };
+  if (isForeign(account)) return { show: local, base, push: dropped || !isSame(local, base) };
+  const show = merge(base, local, account);
+  return { show, base: [...account], push: dropped || !isSame(show, account) };
 }
