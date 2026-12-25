@@ -18,7 +18,7 @@ import pandas as pd
 from backtest.metrics import calc_metrics
 from backtest.models import TradeRecord
 from backtest.validation import bootstrap_sharpe_ci
-from harness.charges import SOURCES, earliest_day
+from harness.charges import SOURCES, starts_late
 from harness.domain import Coverage
 
 from harness_backtest.canary import Lookahead
@@ -356,9 +356,8 @@ def _warnings(result: RunResult, traded: int, closed: int, refused: Counter[str]
             "on each day."
         )
     out += _universe_warnings(result)
-    first = result.equity.index[0].date()
-    if first < earliest_day():
-        out.append(f"Charges before {earliest_day()} use that day's rates, the oldest listed.")
+    if result.starts_late:
+        out.append(starts_late(result.equity.index[0].date()))
     out += _charge_warnings(result)
     used = [(s.ticket.symbol, s.day) for s in result.sent]
     used += [(f.symbol, f.day) for f in result.fills]

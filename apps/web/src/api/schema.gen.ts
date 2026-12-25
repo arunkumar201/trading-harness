@@ -1156,6 +1156,8 @@ export interface paths {
         /**
          * Bars
          * @description Daily bars. Any other ``interval`` gives today's from the live feed, whatever ``days``.
+         *
+         *     ``backup``: the chart alone sets it. With no stored price, the owner's Yahoo switch may answer.
          */
         get: operations["bars_api_v1_market_bars__symbol__get"];
         put?: never;
@@ -1786,6 +1788,46 @@ export interface paths {
         put?: never;
         /** Cancel Backfill */
         post: operations["cancel_backfill_api_v1_data_backfills__id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search
+         * @description By name, ticker, scrip code or ISIN, the best match first. An empty ``q`` gives none.
+         */
+        get: operations["search_api_v1_market_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup
+         * @description Exact symbols, 100 at most, such as ``INFY,BSE:INFY``. Unknown ones are left out.
+         */
+        get: operations["lookup_api_v1_market_listings_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3378,7 +3420,13 @@ export interface components {
          *
          *     ``engine`` says who worked it out: ``quick`` is :func:`run_backtest` here, and ``paper`` is
          *     ``harness_backtest``, which sends whole-share orders through the paper account. Their numbers
-         *     differ, so don't compare one with the other. Only ``paper`` fills in the last three.
+         *     differ, so don't compare one with the other. Only ``paper`` fills in what follows it.
+         *
+         *     ``trades`` are in the order they ended, those still held last. A long list keeps its newest, and
+         *     ``trades_left_out`` counts the others. ``closed_profit`` is what the account made on the shares
+         *     it gave up, after their charges: the ``net_profit`` of every closed trade, listed or not, and
+         *     the gain or loss on parts of a share paid in cash at a split or bonus. So it need not equal the
+         *     sum of the listed ``net_profit``.
          */
         BacktestReport: {
             spec: components["schemas"]["BacktestSpec"];
@@ -3407,6 +3455,15 @@ export interface components {
             run_card?: {
                 [key: string]: unknown;
             } | null;
+            /** Trades */
+            trades?: components["schemas"]["BacktestTrade"][] | null;
+            /**
+             * Trades Left Out
+             * @default 0
+             */
+            trades_left_out: number;
+            /** Closed Profit */
+            closed_profit?: string | null;
         };
         /**
          * BacktestRequest
@@ -3600,6 +3657,46 @@ export interface components {
              */
             costs: "zerodha" | "upstox" | "fyers" | "dhan" | "full_service" | "zero";
         };
+        /**
+         * BacktestTrade
+         * @description Shares bought and, unless they were still held at the end, sold again.
+         *
+         *     A holding that is sold in parts gives one trade for each sale. Prices are per share as the paper
+         *     account filled them, after slippage. ``entry_price`` is the average of the buys, to the paisa,
+         *     in the shares of the exit when a split or bonus came between. The cash paid for a part of a
+         *     share then is in no trade, only in ``BacktestReport.closed_profit``.
+         */
+        BacktestTrade: {
+            /** Symbol */
+            symbol: string;
+            /** Quantity */
+            quantity: number;
+            /**
+             * Entry Day
+             * Format: date
+             * @description The day of the first buy.
+             */
+            entry_day: string;
+            /** Entry Price */
+            entry_price: string;
+            /**
+             * Exit Day
+             * @description None while the shares were still held at the end.
+             */
+            exit_day: string | null;
+            /** Exit Price */
+            exit_price: string | null;
+            /**
+             * Charges
+             * @description Of the sale and the buys of its shares.
+             */
+            charges: string;
+            /**
+             * Net Profit
+             * @description What the sale made, with ``charges`` taken off. None without an exit.
+             */
+            net_profit: string | null;
+        };
         /** BackupRun */
         BackupRun: {
             /** Stamp */
@@ -3671,6 +3768,8 @@ export interface components {
             /** Bars */
             bars: components["schemas"]["Bar"][] | components["schemas"]["IntradayBar"][];
             meta: components["schemas"]["DataMeta"];
+            /** Label */
+            label?: string | null;
         };
         /** Benchmark */
         Benchmark: {
@@ -4379,7 +4478,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "account_off" | "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "integration_off" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "plan_limit" | "step_required" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_code" | "wrong_password";
+            code: "account_off" | "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "integration_off" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "no_prices" | "no_prices_loaded" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "plan_limit" | "step_required" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_code" | "wrong_password";
             /** Message */
             message: string;
         };
@@ -5795,6 +5894,18 @@ export interface components {
             /** Layouts */
             layouts: components["schemas"]["Layout"][];
         };
+        /**
+         * LeadEvenings
+         * @description The trading days since the first saved list, and those whose evening saved none.
+         */
+        LeadEvenings: {
+            /** Saved */
+            saved: number;
+            /** Expected */
+            expected: number;
+            /** Missing */
+            missing: string[];
+        };
         /** LeadMessage */
         LeadMessage: {
             /**
@@ -5877,6 +5988,7 @@ export interface components {
             rows: components["schemas"]["LeadRecordRow"][];
             /** Count */
             count: number;
+            evenings: components["schemas"]["LeadEvenings"];
         };
         /**
          * LeadResult
@@ -6150,6 +6262,65 @@ export interface components {
             occurred_at: string | null;
             /** Links */
             links: components["schemas"]["EventLink"][];
+        };
+        /**
+         * ListingDirectory
+         * @description Where the list of shares comes from.
+         */
+        ListingDirectory: {
+            /** Source */
+            source: string | null;
+            /** As Of */
+            as_of: string | null;
+            /** Count */
+            count: number;
+            /** Synthetic */
+            synthetic: boolean;
+        };
+        /** ListingLookup */
+        ListingLookup: {
+            /** Listings */
+            listings: components["schemas"]["ListingView"][];
+            /** Invented */
+            invented: string[];
+            directory: components["schemas"]["ListingDirectory"];
+        };
+        /** ListingSearch */
+        ListingSearch: {
+            /** Results */
+            results: components["schemas"]["ListingView"][];
+            directory: components["schemas"]["ListingDirectory"];
+        };
+        /**
+         * ListingView
+         * @description One share on one exchange, as the exchange's list names it.
+         */
+        ListingView: {
+            /** Symbol */
+            symbol: string;
+            /** Name */
+            name: string;
+            /**
+             * Exchange
+             * @enum {string}
+             */
+            exchange: "NSE" | "BSE";
+            /** Isin */
+            isin: string | null;
+            /** Scrip Code */
+            scrip_code: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "listed" | "delisted";
+            /**
+             * Has Prices
+             * @description Whether real prices of it are stored.
+             */
+            has_prices: boolean;
+            /** Last Price Date */
+            last_price_date: string | null;
         };
         /** LiveQuote */
         LiveQuote: {
@@ -8858,6 +9029,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -8898,6 +9070,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -8991,6 +9164,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -9031,6 +9205,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -9125,6 +9300,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -9165,6 +9341,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -9249,6 +9426,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -9289,6 +9467,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -9371,6 +9550,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -9411,6 +9591,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -9495,6 +9676,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -9535,6 +9717,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -9631,6 +9814,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -9671,6 +9855,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -9753,6 +9938,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -9793,6 +9979,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -9889,6 +10076,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -9929,6 +10117,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -10025,6 +10214,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -10065,6 +10255,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -10159,6 +10350,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -10199,6 +10391,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -10299,6 +10492,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -10339,6 +10533,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -10435,6 +10630,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -10475,6 +10671,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -10571,6 +10768,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -10611,6 +10809,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -10693,6 +10892,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -10733,6 +10933,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -10819,6 +11020,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -10859,6 +11061,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -10955,6 +11158,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -10995,6 +11199,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -11097,6 +11302,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -11137,6 +11343,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -11233,6 +11440,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -11273,6 +11481,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -11357,6 +11566,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -11397,6 +11607,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -11481,6 +11692,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -11521,6 +11733,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -11605,6 +11818,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -11645,6 +11859,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -11745,6 +11960,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -11785,6 +12001,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -11878,6 +12095,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -11918,6 +12136,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -12014,6 +12233,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -12054,6 +12274,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -12140,6 +12361,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -12180,6 +12402,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -12274,6 +12497,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -12314,6 +12538,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -12396,6 +12621,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -12436,6 +12662,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -12522,6 +12749,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -12562,6 +12790,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -12658,6 +12887,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -12698,6 +12928,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -12784,6 +13015,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -12824,6 +13056,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -12906,6 +13139,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -12946,6 +13180,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -13030,6 +13265,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -13070,6 +13306,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -13156,6 +13393,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -13196,6 +13434,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -13282,6 +13521,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -13322,6 +13562,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -13418,6 +13659,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -13458,6 +13700,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -13544,6 +13787,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -13584,6 +13828,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -13686,6 +13931,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -13726,6 +13972,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -13824,6 +14071,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -13864,6 +14112,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -13948,6 +14197,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -13988,6 +14238,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -14076,6 +14327,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -14116,6 +14368,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -14214,6 +14467,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -14254,6 +14508,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -14336,6 +14591,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -14376,6 +14632,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -14462,6 +14719,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -14502,6 +14760,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -14602,6 +14861,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -14642,6 +14902,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -14742,6 +15003,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -14782,6 +15044,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -14882,6 +15145,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -14922,6 +15186,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -15020,6 +15285,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -15060,6 +15326,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -15148,6 +15415,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -15188,6 +15456,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -15270,6 +15539,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -15310,6 +15580,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -15410,6 +15681,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -15450,6 +15722,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -15536,6 +15809,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -15576,6 +15850,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -15662,6 +15937,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -15702,6 +15978,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -15784,6 +16061,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -15824,6 +16102,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -15910,6 +16189,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -15950,6 +16230,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -16048,6 +16329,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -16088,6 +16370,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -16176,6 +16459,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -16216,6 +16500,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -16304,6 +16589,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -16344,6 +16630,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -16442,6 +16729,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -16482,6 +16770,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -16582,6 +16871,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -16622,6 +16912,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -16707,6 +16998,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -16747,6 +17039,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -16843,6 +17136,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -16883,6 +17177,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -16969,6 +17264,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -17009,6 +17305,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -17105,6 +17402,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -17145,6 +17443,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -17227,6 +17526,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -17267,6 +17567,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -17353,6 +17654,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -17393,6 +17695,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -17489,6 +17792,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -17529,6 +17833,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -17615,6 +17920,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -17655,6 +17961,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -17751,6 +18058,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -17791,6 +18099,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -17873,6 +18182,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -17913,6 +18223,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -18001,6 +18312,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -18041,6 +18353,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -18123,6 +18436,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -18163,6 +18477,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -18245,6 +18560,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -18285,6 +18601,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -18369,6 +18686,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -18409,6 +18727,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -18494,6 +18813,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -18534,6 +18854,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -18600,6 +18921,7 @@ export interface operations {
             query?: {
                 days?: number;
                 interval?: "1d" | "1m" | "5m" | "15m" | "1h";
+                backup?: boolean;
             };
             header?: never;
             path: {
@@ -18621,6 +18943,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -18661,6 +18984,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -18745,6 +19069,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -18785,6 +19110,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -18869,6 +19195,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -18909,6 +19236,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -18994,6 +19322,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -19034,6 +19363,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -19121,6 +19451,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -19161,6 +19492,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -19247,6 +19579,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -19287,6 +19620,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -19377,6 +19711,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -19417,6 +19752,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -19502,6 +19838,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -19542,6 +19879,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -19628,6 +19966,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -19668,6 +20007,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -19754,6 +20094,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -19794,6 +20135,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -19882,6 +20224,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -19922,6 +20265,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -20004,6 +20348,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -20044,6 +20389,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -20139,6 +20485,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -20179,6 +20526,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -20263,6 +20611,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -20303,6 +20652,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -20387,6 +20737,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -20427,6 +20778,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -20523,6 +20875,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -20563,6 +20916,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -20645,6 +20999,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -20685,6 +21040,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -20767,6 +21123,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -20807,6 +21164,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -20898,6 +21256,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -20938,6 +21297,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -21023,6 +21383,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -21063,6 +21424,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -21149,6 +21511,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -21189,6 +21552,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -21287,6 +21651,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -21327,6 +21692,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -21429,6 +21795,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -21469,6 +21836,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -21569,6 +21937,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -21609,6 +21978,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -21709,6 +22079,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -21749,6 +22120,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -21849,6 +22221,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -21889,6 +22262,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -21989,6 +22363,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -22029,6 +22404,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -22125,6 +22501,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -22165,6 +22542,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -22253,6 +22631,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -22293,6 +22672,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -22401,6 +22781,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -22441,6 +22822,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -22553,6 +22935,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -22593,6 +22976,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -22695,6 +23079,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -22735,6 +23120,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -22819,6 +23205,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -22859,6 +23246,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -22941,6 +23329,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -22981,6 +23370,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -23065,6 +23455,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -23105,6 +23496,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -23189,6 +23581,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -23229,6 +23622,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -23311,6 +23705,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -23351,6 +23746,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -23439,6 +23835,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -23479,6 +23876,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -23561,6 +23959,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -23601,6 +24000,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -23683,6 +24083,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -23723,6 +24124,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -23809,6 +24211,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -23849,6 +24252,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -23947,6 +24351,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -23987,6 +24392,261 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    search_api_v1_market_search_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                exchange?: ("NSE" | "BSE") | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingSearch"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    lookup_api_v1_market_listings_get: {
+        parameters: {
+            query: {
+                symbols: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingLookup"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -24069,6 +24729,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -24109,6 +24770,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -24196,6 +24858,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -24236,6 +24899,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -24320,6 +24984,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -24360,6 +25025,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -24442,6 +25108,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -24482,6 +25149,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -24569,6 +25237,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -24609,6 +25278,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -24693,6 +25363,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -24733,6 +25404,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -24831,6 +25503,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -24871,6 +25544,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -24970,6 +25644,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -25010,6 +25685,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -25092,6 +25768,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -25132,6 +25809,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -25214,6 +25892,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -25254,6 +25933,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -25336,6 +26016,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -25376,6 +26057,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -25464,6 +26146,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -25504,6 +26187,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -25606,6 +26290,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -25646,6 +26331,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -25728,6 +26414,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -25768,6 +26455,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -25864,6 +26552,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -25904,6 +26593,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -26004,6 +26694,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -26044,6 +26735,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -26142,6 +26834,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -26182,6 +26875,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -26280,6 +26974,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -26320,6 +27015,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -26416,6 +27112,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -26456,6 +27153,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -26554,6 +27252,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -26594,6 +27293,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -26694,6 +27394,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -26734,6 +27435,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -26832,6 +27534,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -26872,6 +27575,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -26974,6 +27678,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -27014,6 +27719,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -27120,6 +27826,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -27160,6 +27867,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -27258,6 +27966,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -27298,6 +28007,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -27394,6 +28104,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -27434,6 +28145,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -27532,6 +28244,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -27572,6 +28285,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -27668,6 +28382,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -27708,6 +28423,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -27808,6 +28524,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -27848,6 +28565,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -27944,6 +28662,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -27984,6 +28703,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -28068,6 +28788,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -28108,6 +28829,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -28210,6 +28932,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -28250,6 +28973,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -28348,6 +29072,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -28388,6 +29113,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -28472,6 +29198,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -28512,6 +29239,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -28608,6 +29336,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -28648,6 +29377,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -28734,6 +29464,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -28774,6 +29505,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -28872,6 +29604,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -28912,6 +29645,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -28994,6 +29728,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -29034,6 +29769,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -29120,6 +29856,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -29160,6 +29897,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -29262,6 +30000,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -29302,6 +30041,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -29400,6 +30140,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -29440,6 +30181,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -29528,6 +30270,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -29568,6 +30311,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -29666,6 +30410,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -29706,6 +30451,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -29790,6 +30536,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -29830,6 +30577,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -29929,6 +30677,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -29969,6 +30718,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -30053,6 +30803,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -30093,6 +30844,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -30178,6 +30930,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -30218,6 +30971,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -30313,6 +31067,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -30353,6 +31108,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -30437,6 +31193,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -30477,6 +31234,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -30561,6 +31319,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -30601,6 +31360,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -30683,6 +31443,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -30723,6 +31484,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -30809,6 +31571,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -30849,6 +31612,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -30945,6 +31709,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -30985,6 +31750,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -31071,6 +31837,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -31111,6 +31878,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -31193,6 +31961,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -31233,6 +32002,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -31321,6 +32091,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -31361,6 +32132,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -31443,6 +32215,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -31483,6 +32256,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -31569,6 +32343,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -31609,6 +32384,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -31711,6 +32487,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -31751,6 +32528,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -31849,6 +32627,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -31889,6 +32668,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -31971,6 +32751,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -32011,6 +32792,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -32097,6 +32879,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -32137,6 +32920,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -32235,6 +33019,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -32275,6 +33060,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -32357,6 +33143,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -32397,6 +33184,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -32479,6 +33267,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -32519,6 +33308,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -32605,6 +33395,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -32645,6 +33436,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -32731,6 +33523,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -32771,6 +33564,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -32855,6 +33649,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -32895,6 +33690,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {
@@ -32995,6 +33791,7 @@ export interface operations {
             /**
              * @description - `tool_error`: it can't be done, and the message says why
              *     - `invalid_request`: the body can't be read
+             *     - `no_prices_loaded`: no daily prices are stored yet, and the message says the next step
              */
             400: {
                 headers: {
@@ -33035,6 +33832,7 @@ export interface operations {
             /**
              * @description - `not_found`: there is nothing with that id
              *     - `unknown_symbol`: there is no such stock
+             *     - `no_prices`: the stock is listed, and no price of it is stored
              */
             404: {
                 headers: {

@@ -25,7 +25,7 @@ const DOT_CLASS: Record<LiveState, string> = {
 
 /**
  * What is connected, and whether the prices on screen are live. `accountBelow`: the account strip is
- * on the screen too, and says itself when everything is a sample.
+ * on the screen too. Without it, `SampleStrip` says under the bar that the prices are a sample.
  */
 export function StatusMenu({ accountBelow = true }: { accountBelow?: boolean }) {
   const sample = useApi().kind === "sample";
@@ -36,7 +36,6 @@ export function StatusMenu({ accountBelow = true }: { accountBelow?: boolean }) 
   // The feed only connects for a stock that somebody watches, and on a phone most screens watch none.
   useWatchSymbols([usePreferences((preferences) => preferences.symbol)]);
   const isAccountSample = useAccountIsSample();
-  const saidBelow = accountBelow && isAccountSample;
   const broken = state === "offline" || state === "stopped";
   return (
     <>
@@ -111,13 +110,26 @@ export function StatusMenu({ accountBelow = true }: { accountBelow?: boolean }) 
           </div>
         </PopoverContent>
       </Popover>
-      {(sample || synthetic) && !saidBelow && (
-        <SampleBadge
-          label="Sample market"
-          // The workspace's bar has no room for it on a phone.
-          className={cn(accountBelow && "hidden sm:inline-flex")}
-        />
+      {/* The account strip says it while everything is a sample. A phone's bar has no room. */}
+      {accountBelow && (sample || synthetic) && !isAccountSample && (
+        <SampleBadge label="Sample market" className="hidden sm:inline-flex" />
       )}
     </>
+  );
+}
+
+/** Off the workspace there is no account strip, and the top bar has no room for the mark. */
+export function SampleStrip() {
+  const sample = useApi().kind === "sample";
+  const synthetic = useFeedStatus((status) => status.meta?.synthetic ?? false);
+  if (!sample && !synthetic) return null;
+  return (
+    // A named section is a landmark, so that a screen reader can find the mark.
+    <section
+      aria-label="Sample data"
+      className="flex shrink-0 justify-end border-b bg-card px-3 py-0.5"
+    >
+      <SampleBadge label="Sample market" />
+    </section>
   );
 }

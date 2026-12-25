@@ -8,6 +8,7 @@ import sys
 from collections.abc import Iterator, Mapping
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -386,6 +387,7 @@ async def test_the_market_process_takes_the_prices_of_an_integration(
 
     class Feed:
         connected = True
+        source = SimpleNamespace(synthetic=True)
 
     async def feed(env: Settings, settings: NoSettings) -> Any:
         return Feed()

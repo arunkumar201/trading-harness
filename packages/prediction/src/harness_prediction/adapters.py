@@ -46,7 +46,7 @@ def market_data_from_panel(
     example ``harness.calendar.SessionCalendar().sessions(start, end)``.
     """
     if not adjusted:
-        raise ValueError("prices must be adjusted for splits and bonuses before training")
+        raise DataQualityError("prices must be adjusted for splits and bonuses before training")
     if point_in_time_universe and members is None:
         raise ValueError("a point-in-time universe needs a members table")
     wide = {name: _indian_dates(panel[name]) for name in FIELDS}

@@ -3,7 +3,7 @@
 Only adds, so the version before this one keeps working next to it.
 
 Revision ID: 0170
-Revises: 0114
+Revises: 0115
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from harness_api.migrations.isolation import isolate, same_organisation
 
 revision = "0170"
-down_revision = "0114"
+down_revision = "0115"
 branch_labels = None
 depends_on = None
 

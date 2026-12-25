@@ -15,12 +15,15 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 from harness.charges import Charges, Side, broker_charges
+from harness.ledger import POSITION
 from harness.market import MarketDataProvider
+from harness.money import ZERO, money
 from harness.research import (
     MIN_SESSIONS,
     BacktestMetrics,
     BacktestReport,
     BacktestSpec,
+    BacktestTrade,
     CostTotals,
     EquityPoint,
     fold_reports,
@@ -30,7 +33,7 @@ from harness.tools import ToolError
 
 from harness_backtest.engine import OnSession, RunResult, run_backtest
 from harness_backtest.metrics import before_costs
-from harness_backtest.replay import sessions
+from harness_backtest.replay import charged, sessions
 from harness_backtest.report import build_report
 from harness_backtest.run_card import run_card
 from harness_backtest.strategy import RankedStrategy
@@ -42,6 +45,9 @@ STRATEGIES = StrategyRegistry(
     for name in ("momentum", "mean_reversion", "equal_weight")
 )
 
+MOST_TRADES = 1000
+"""In a saved report. A daily rebalance of every stock would make hundreds of thousands."""
+
 
 @dataclass(frozen=True, slots=True)
 class Plan:
@@ -49,6 +55,9 @@ class Plan:
 
     spec: BacktestSpec
     strategy: StrategyEntry
+    ranked_from: date
+    """The first day with enough prices to rank the stocks. ``start`` is later if that day has no
+    charge rates."""
     start: date
     end: date
     sessions: int
@@ -70,7 +79,9 @@ def plan_run(
     days = sessions(source, None, spec.end)
     lookback = 0 if spec.strategy == "equal_weight" else spec.lookback
     # The days that only feed the first ranking are not part of the test.
-    first = max(lookback, 0 if spec.start is None else sum(day < spec.start for day in days))
+    ranked = max(lookback, 0 if spec.start is None else sum(day < spec.start for day in days))
+    unpaid = 0 if spec.costs == "zero" else len(days) - len(charged(days))
+    first = max(ranked, unpaid)
     if len(days) - first < MIN_SESSIONS:
         raise ToolError(
             f"There are only {len(days)} sessions of prices here. This test needs at least "
@@ -80,6 +91,7 @@ def plan_run(
     return Plan(
         spec=spec,
         strategy=strategy,
+        ranked_from=days[ranked],
         start=days[first],
         end=days[-1],
         sessions=len(days) - first,
@@ -98,7 +110,7 @@ def run_spec(
     result = run_backtest(
         source,
         plan.strategy.make(plan.spec),
-        start=plan.start,
+        start=plan.ranked_from,  # so that the report can say why it starts later
         end=plan.end,
         starting_cash=Decimal(str(spec.initial_capital)),
         slippage_bps=spec.slippage_bps,
@@ -114,7 +126,7 @@ def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> Backte
     figures = build_report(result, lookahead=check_version(source, plan.strategy))
     warnings: list[str] = figures.pop("warnings")
     del figures["equity"]  # in the report itself, beside the other two curves
-    if spec.start is not None and (plan.start - spec.start).days > 7:
+    if spec.start is not None and not result.starts_late and (plan.start - spec.start).days > 7:
         warnings.append(
             f"Trading starts on {plan.start}, because earlier prices are needed to rank."
         )
@@ -134,6 +146,7 @@ def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> Backte
     index = cast("pd.DatetimeIndex", result.equity.index)
     benchmark = result.starting_cash * (1 + result.benchmark).cumprod()
     traded = figures["sessions"]  # after a stop there is nothing left to test
+    trades, closed_profit = trade_list(result)
     return BacktestReport(
         spec=spec,
         metrics=BacktestMetrics(
@@ -164,7 +177,81 @@ def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> Backte
         strategy_version=plan.strategy.version,
         figures=figures,
         run_card=_card(result),
+        trades=trades[-MOST_TRADES:],
+        trades_left_out=max(0, len(trades) - MOST_TRADES),
+        closed_profit=closed_profit,
     )
+
+
+@dataclass(slots=True)
+class _Holding:
+    since: date
+    shares: int = 0
+    cost: Decimal = ZERO
+    charges: Decimal = ZERO  # of the buys, for the shares still held
+
+
+def trade_list(result: RunResult) -> tuple[list[BacktestTrade], Decimal]:
+    """Every trade, in the order it ended with those still held last, and the profit on what sold.
+
+    Read from the ledger, so the money is what the account booked: a sale gives up its share of the
+    cost as the account does. Each sale is one trade. The profit also has the cash for part shares
+    at a split, which is in no trade. It covers the whole run, also after a stop.
+    """
+    held: dict[str, _Holding] = {}
+    trades: list[BacktestTrade] = []
+    profit = ZERO
+    for entry in result.ledger:
+        fill = entry.fill
+        symbol = entry.symbol if fill is None else fill.symbol
+        if symbol is None:
+            continue
+        cost = entry.postings.get(POSITION + symbol, ZERO)  # what the holding's cost changed by
+        holding = held.setdefault(symbol, _Holding(since=entry.session))
+        if fill is None:  # a split or bonus, which can pay cash for a part of a share
+            holding.shares += entry.shares
+            profit -= entry.postings.get("realised", ZERO)  # a profit is a credit
+            if not holding.shares:  # no sale will come to take the buy charges off
+                profit -= holding.charges
+        elif fill.side == "BUY":
+            holding.shares += fill.quantity
+            holding.charges += fill.charges
+        else:
+            bought = money(holding.charges * fill.quantity / holding.shares)
+            charges = bought + fill.charges
+            made = fill.price * fill.quantity + cost - charges  # a sale's ``cost`` is negative
+            trades.append(
+                BacktestTrade(
+                    symbol=symbol,
+                    quantity=fill.quantity,
+                    entry_day=holding.since,
+                    entry_price=money(holding.cost / holding.shares),
+                    exit_day=entry.session,
+                    exit_price=fill.price,
+                    charges=charges,
+                    net_profit=made,
+                )
+            )
+            profit += made
+            holding.shares -= fill.quantity
+            holding.charges -= bought
+        holding.cost += cost
+        if not holding.shares:
+            del held[symbol]
+    trades += [
+        BacktestTrade(
+            symbol=symbol,
+            quantity=holding.shares,
+            entry_day=holding.since,
+            entry_price=money(holding.cost / holding.shares),
+            exit_day=None,
+            exit_price=None,
+            charges=holding.charges,
+            net_profit=None,
+        )
+        for symbol, holding in sorted(held.items())
+    ]
+    return trades, profit
 
 
 def _cost_totals(result: RunResult, costs: str) -> CostTotals:

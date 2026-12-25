@@ -38,6 +38,7 @@ from harness_api.context import Caller
 from harness_api.daily_prices import routes as data_routes
 from harness_api.http import RequestMiddleware, install_error_handlers, route_path
 from harness_api.integrations import routes as integration_routes
+from harness_api.listings import routes as listing_routes
 from harness_api.mcp_keys import PATH as MCP_PATH
 from harness_api.mcp_keys import McpKeys
 from harness_api.mcp_server import serving
@@ -145,6 +146,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     app.include_router(notify_routes.api)
     app.include_router(routes.api)
     app.include_router(data_routes.api)
+    app.include_router(listing_routes.api)
     app.include_router(ai_routes.api)
     app.include_router(platform_health_routes.api)
     app.include_router(integration_routes.api)

@@ -76,6 +76,10 @@ it.each([
     { kind: "daily_loss", pct_of_limit: "80" },
     { kind: "daily_loss", pct_of_limit: 80 },
   ],
+  [
+    { kind: "forecast_change", points: "10" },
+    { kind: "forecast_change", points: 10 },
+  ],
 ])("reads the trigger %o", (sent, expected) => {
   expect(serverAlerts(withTrigger(sent), "data").alerts[0]?.trigger).toEqual(expected);
 });

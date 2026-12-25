@@ -94,6 +94,7 @@ for name in $processes; do
 done
 
 say "Starting. In a few seconds the app is at http://localhost:3100"
+note_made_up
 if [ -n "$(setting HARNESS_PASSWORD "")" ]; then say "Sign in with HARNESS_PASSWORD from .env"; fi
 
 # Stop all as soon as one of these two ends. bash 3.2 has no "wait -n".
