@@ -105,6 +105,19 @@ def test_no_secret_or_real_text_survives_cleaning() -> None:
     assert planted not in " ".join(dropped)
 
 
+def test_no_real_number_survives_cleaning() -> None:
+    data = {
+        "stocks-bootstrap": {"quotes": [{"symbol": "X", "price": 2471.35, "change": -18.6}]},
+        "earthquakes": {"earthquakes": [{"magnitude": 6.3}]},
+        "ucdp-events": {"events": [{"deathsBest": 412}]},
+    }
+    cleaned, _ = clean({"news": {"data": data}})
+    text = json.dumps(cleaned)
+    for real in ("2471.35", "18.6", "6.3", "412"):
+        assert real not in text
+    assert clean(cleaned)[0] == cleaned
+
+
 async def test_recording_keeps_the_real_answers_and_a_cleaned_copy(tmp_path: Path) -> None:
     client = McpClient("http://wm.test", "wm_key", transport=FakeWorldMonitor())
     answers = await fetch(client)

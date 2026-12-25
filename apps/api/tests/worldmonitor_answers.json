@@ -60,7 +60,7 @@
             {
               "id": "id-1",
               "place": "Made-up place 1",
-              "magnitude": 6.7,
+              "magnitude": 2.5,
               "occurredAt": 1797999999000,
               "source": "Made-up source 3",
               "sourceUrl": "https://example.invalid/2"
@@ -98,7 +98,7 @@
               "country": "Yemen (North Yemen)",
               "sideA": "Made-up side 1",
               "sideB": "Made-up side 2",
-              "deathsBest": 7,
+              "deathsBest": 3,
               "dateStart": 1797999995000
             }
           ]
@@ -112,8 +112,12 @@
               "severity": "SEVERITY_LEVEL_HIGH",
               "country": "India",
               "occurredAt": 1797999990000,
-              "sources": ["Made-up source 5"],
-              "sourceUrls": ["https://example.invalid/4"]
+              "sources": [
+                "Made-up source 5"
+              ],
+              "sourceUrls": [
+                "https://example.invalid/4"
+              ]
             }
           ]
         }
@@ -124,14 +128,48 @@
       "stale": false,
       "data": {
         "stocks-bootstrap": {
-          "quotes": [{ "symbol": "SYM1", "name": "Made-up name 1", "price": 100.5, "change": 0.6 }]
+          "quotes": [
+            {
+              "symbol": "SYM1",
+              "name": "Made-up name 1",
+              "price": 4.5,
+              "change": 5.5
+            }
+          ]
         },
         "commodities-bootstrap": {
-          "quotes": [{ "symbol": "SYM2", "name": "Made-up name 2", "price": 4200.5, "change": 0.4 }]
+          "quotes": [
+            {
+              "symbol": "SYM2",
+              "name": "Made-up name 2",
+              "price": 6.5,
+              "change": 7.5
+            }
+          ]
         },
-        "crypto": { "quotes": [{ "symbol": "SYM3", "price": 100000, "change": -2.5 }] },
-        "gulf-quotes": { "quotes": [{ "symbol": "SYM4", "price": 11890.6 }] },
-        "fear-greed": { "composite": { "score": 41, "label": "Fear" } }
+        "crypto": {
+          "quotes": [
+            {
+              "symbol": "SYM3",
+              "price": 8,
+              "change": -9.5
+            }
+          ]
+        },
+        "gulf-quotes": {
+          "quotes": [
+            {
+              "symbol": "SYM4",
+              "price": 1.5
+            }
+          ]
+        },
+        "fear-greed": {
+          "composite": {
+            "score": 2,
+            "label": "Fear"
+          }
+        }
       }
     }
   }

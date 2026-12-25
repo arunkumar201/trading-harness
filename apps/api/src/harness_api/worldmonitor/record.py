@@ -4,7 +4,7 @@
 
 The real answers stay in ``data/``, which git ignores. The cleaned copy is built from a list of
 the fields the app reads, so anything else, such as a token or a new field, never reaches it.
-Every headline, name, id and link in it is made up.
+Every headline, name, id, link and number in it is made up.
 """
 
 from __future__ import annotations
@@ -94,6 +94,7 @@ _DROP = object()
 class _Cleaner:
     def __init__(self) -> None:
         self._made: dict[str, dict[str, str]] = {}
+        self._numbers = 0
         self.dropped: set[str] = set()
         """Names, never values, of what was left out."""
 
@@ -113,8 +114,15 @@ class _Cleaner:
         if kind == "flag":
             return value if isinstance(value, bool) else _DROP
         number = isinstance(value, int | float) and not isinstance(value, bool)
-        if kind == "number" or (kind == "time" and number):
-            return value if number else _DROP
+        if kind == "number":
+            if not number:
+                return _DROP
+            # Real prices and counts are third-party data too. A whole number stays whole.
+            self._numbers += 1
+            made = self._numbers % 9 + 1 + (0.5 if isinstance(value, float) else 0)
+            return -made if value < 0 else made
+        if kind == "time" and number:
+            return value
         if not isinstance(value, str):
             return _DROP
         if kind == "time":
