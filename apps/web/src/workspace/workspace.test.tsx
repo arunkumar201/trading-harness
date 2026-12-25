@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, within, waitFor } from "@testing-library/react";
 import { Toaster } from "sonner";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -234,7 +234,8 @@ it("moves between the assistant's own pages", async () => {
   await user.click(await screen.findByRole("button", { name: "Goals" }));
   await user.click(pages().getByRole("button", { name: "Instructions" }));
   expect(await screen.findByLabelText("Instructions")).toBeVisible();
-  expect(view()).toBe("assistant");
+  // The address is written a moment after the screen changes.
+  await waitFor(() => expect(view()).toBe("assistant"));
   await user.click(pages().getByRole("button", { name: "Approvals" }));
   expect(await screen.findByText("Nothing is waiting for you")).toBeVisible();
   await user.click(pages().getByRole("button", { name: "Schedules" }));

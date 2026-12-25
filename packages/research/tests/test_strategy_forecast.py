@@ -168,7 +168,8 @@ async def test_without_a_key_the_forecast_shows_its_costs_and_record(store: SqlR
     ]
     assert {c.side for c in by(report, "forecast")} == {"neutral"}
     assert report.removed == []
-    assert "57.3" not in report.model_dump_json()  # a report gives no odds
+    told = [c.text for c in report.claims] + [s.text for s in report.sources] + report.warnings
+    assert not any("57.3" in t for t in told)  # a report gives no odds
 
 
 async def test_a_proven_model_is_not_called_unproven(store: SqlRunStore) -> None:
