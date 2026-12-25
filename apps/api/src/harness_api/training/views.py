@@ -9,7 +9,8 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from harness.tools import ToolError
-from harness_prediction.evaluate import MAX_CALIBRATION_ERROR, MODEL
+from harness_prediction.evaluate import MODEL
+from harness_prediction.rules import MAX_CALIBRATION_ERROR
 from harness_prediction.types import PROBABILITY_HEADS
 from pydantic import BaseModel, ConfigDict, Field
 
