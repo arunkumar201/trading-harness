@@ -30,4 +30,6 @@ To go on later, press its name on the same page. The app starts again in about a
 
 Only you, signed in to GitHub. Leave port 3100 on **Private** in the Ports tab. No other port is forwarded.
 
+A new codespace has `MARKET_PROVIDER=synthetic` in `.env`. Change it and run `scripts/start.sh` for real stocks, which have no prices until you load them. A later start keeps your choice.
+
 `scripts/codespaces.sh` adds the codespace's own address to `CORS_ORIGINS` in `.env` on each start, because the API refuses a sign-in from an address that it doesn't know. It adds `https://localhost:3100` too, in case GitHub's port forwarding puts that in its place.

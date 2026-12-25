@@ -2,18 +2,26 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { ApiError } from "@/api/client";
-import { useAccount, useBars, useEvents, useRefreshBars } from "@/api/queries";
+import {
+  useAccount,
+  useBarCorrected,
+  useBars,
+  useEvents,
+  useListings,
+  useRefreshBars,
+} from "@/api/queries";
 import type { AccountSnapshot, BarSeries } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
-import { labelOf, tickerOf } from "@/lib/instrument";
-import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
-import { usePreferences } from "@/workspace/preferences";
+import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
+import { useFeed, useFeedStatus, useWatchSymbols } from "@/live/hooks";
+import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { ChartCanvas, type ChartHandle } from "./chart-canvas";
 import { ChartHeader } from "./chart-header";
 import { newsItems } from "./news-marks";
-import { paperActivity } from "./trades";
+import { TradeNote } from "./trade-note";
+import { backtestMarks, paperActivity } from "./trades";
 
 /** The most the backend sends at once. */
 const NEWS_ON_CHART = 100;
@@ -26,6 +34,20 @@ export function ChartPanel() {
   const bars = useBars(symbol, timeframe);
   const { data: activity } = useAccount(
     useCallback((account: AccountSnapshot) => paperActivity(account, symbol), [symbol]),
+  );
+  const asked = useIntents((state) => state.chartTrade);
+  const trade = asked?.symbol === symbol ? asked : null;
+  const marks = useMemo(() => (trade ? backtestMarks(trade) : undefined), [trade]);
+  const marked = useMemo(
+    () =>
+      marks
+        ? {
+            levels: activity?.levels ?? [],
+            notes: activity?.notes ?? [],
+            trades: [...(activity?.trades ?? []), ...marks],
+          }
+        : activity,
+    [activity, marks],
   );
   // When this fails the chart goes on without the marks, and the news panel says what is wrong.
   const events = useEvents(NEWS_ON_CHART, { symbols: [tickerOf(symbol)] }).data;
@@ -40,6 +62,17 @@ export function ChartPanel() {
     if (recoveries) refreshBars();
   }, [recoveries, refreshBars]);
 
+  const feed = useFeed();
+  const barCorrected = useBarCorrected();
+  useEffect(
+    () =>
+      feed.subscribeCorrections((correction) => {
+        chart.current?.correct(correction.symbol, correction.bar);
+        barCorrected(correction.symbol);
+      }),
+    [feed, barCorrected],
+  );
+
   const ready = Boolean(bars.data?.bars.length);
   return (
     <section aria-label="Chart" className="flex h-full min-h-0 min-w-0 flex-col bg-card">
@@ -50,13 +83,20 @@ export function ChartPanel() {
         onReset={() => chart.current?.reset()}
         canShow={(drawing) => chart.current?.canShow(drawing) ?? false}
       />
+      {ready && bars.data?.label && (
+        <p className="shrink-0 border-b px-2 py-0.5 text-xs text-muted-foreground">
+          {bars.data.label}
+        </p>
+      )}
       {ready && bars.isError && <RefreshFailed onRetry={() => void bars.refetch()} />}
+      {trade && <TradeNote trade={trade} firstBar={bars.data?.bars[0]?.time} />}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <ChartCanvas
           ref={chart}
           series={bars.data}
-          activity={activity}
+          activity={marked}
           news={news}
+          shown={marks}
           hidden={!ready}
         />
         {!ready && (
@@ -88,12 +128,24 @@ function ChartStatus({ query }: { query: UseQueryResult<BarSeries> }) {
       </EmptyState>
     );
   }
+  // Not an error to try again: the share is listed, and nobody has its prices.
+  if (error instanceof ApiError && error.code === "no_prices")
+    return <NoPriceYet symbol={symbol} />;
   if (error) return <ErrorState error={error} onRetry={() => void query.refetch()} />;
   if (query.isPending)
     return <LoadingState label={`Loading the ${labelOf(symbol)} chart`} rows={8} />;
   return (
     <EmptyState title={`No prices for ${labelOf(symbol)} yet`}>
       The data source has no bars for this timeframe. Try another timeframe or symbol.
+    </EmptyState>
+  );
+}
+
+function NoPriceYet({ symbol }: { symbol: string }) {
+  const name = useListings([symbol]).data?.listings[0]?.name;
+  return (
+    <EmptyState title={name || labelOf(symbol)}>
+      Listed on {exchangeOf(symbol)}. No price loaded yet
     </EmptyState>
   );
 }

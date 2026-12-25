@@ -6,13 +6,13 @@ avoided, mark it in the file and list it below.
 
 | Folder | Source | Commit | License | What we use it for |
 |---|---|---|---|---|
-| `openquant/oq-core` | [revorhq/openquant](https://github.com/revorhq/openquant) `packages/oq-core` | `3f8aa2237b6aa68365cd0ec1fc63cc74f9b42cce` | Apache-2.0 | Instruments, NSE calendar |
-| `openquant/oq-data` | same, `packages/oq-data` | same | Apache-2.0 | NSE end-of-day files, Parquet store, corporate actions, index membership by date |
-| `openquant/oq-backtest` | same, `packages/oq-backtest` | same | Apache-2.0 | Backtest engine, Indian charges, slippage, walk-forward |
-| `openquant/oq-broker` | same, `packages/oq-broker` | same | Apache-2.0 | Order models, paper broker, audit log, kill switch |
+| `openquant/oq-core` | [revorhq/openquant](https://github.com/revorhq/openquant) `packages/oq-core` | `3f8aa2237b6aa68365cd0ec1fc63cc74f9b42cce` | Apache-2.0 | NSE calendar |
+| `openquant/oq-data` | same, `packages/oq-data` | same | Apache-2.0 | NSE end-of-day files, Parquet store, corporate actions, announcements |
+| `openquant/oq-backtest` | same, `packages/oq-backtest` | same | Apache-2.0 | Metrics and slippage. Its engine and charges only check ours, in tests |
+| `openquant/oq-broker` | same, `packages/oq-broker` | same | Apache-2.0 | Nothing: paper trading, the audit log and the kill switch are our own |
 | `vibe-factors` | [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading) `agent/src/factors` | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT; `zoo/qlib158` follows Microsoft Qlib, also MIT (`LICENSE-QLIB` there; its file headers wrongly say Apache-2.0) | Factor operators, IC analysis, Alpha158 features |
 | `daily-stock-analysis` | [ZhuLinsen/daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis) `src/core/candlestick_patterns.py`, `src/schemas/decision_scale.py` | `374cca796740bf75b098c72f5caf2db373a041c6` | MIT | Candlestick patterns and score bands for `packages/analysis` |
-| `vibe-trading` | same, parts of `agent/backtest` and `agent/src` (see its `SOURCE.md`) | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT | India equity engine, metrics, validation, Yahoo loader, for NSE and BSE only |
+| `vibe-trading` | same, parts of `agent/backtest` and `agent/src` (see its `SOURCE.md`) | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT | Metrics and validation for backtest reports. The Yahoo loader is behind `VibeSource` in `packages/market`, which the app does not call. The India equity engine is not used. NSE and BSE only |
 
 Each folder keeps the upstream `LICENSE` and `NOTICE`.
 
@@ -34,7 +34,7 @@ Each folder keeps the upstream `LICENSE` and `NOTICE`.
 
 ## Known problems in the copied code
 
-We found these while reading it. `packages/harness` works around the ones marked with a star; each of
+We found these while reading it. Our own code works around the ones marked with a star; each of
 the others has a GitHub issue.
 
 - \* `oq_core.calendar` has no NSE holidays after 2025 and treats every later weekday as open.

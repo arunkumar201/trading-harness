@@ -106,6 +106,9 @@ async def _next(incoming: Connection) -> tuple[str, Any]:
         await ready.wait()
     finally:
         loop.remove_reader(incoming.fileno())
+    # uvloop leaves a watched pipe non-blocking. recv then fails on a long report, which comes in
+    # two writes, when the process is between them.
+    os.set_blocking(incoming.fileno(), True)
     message: tuple[str, Any] = incoming.recv()
     return message
 

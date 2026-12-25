@@ -584,9 +584,9 @@ async def test_the_answer_ends_with_a_track_record_the_model_left_out(connect: C
     assert "Correction" not in said
 
 
-async def test_an_invented_chance_is_corrected(connect: Connect) -> None:
+async def test_an_invented_chance_is_never_sent(connect: Connect) -> None:
     said = await ask(connect, "I think the chance is 82%, so it will likely rise.")
-    assert "Correction: no tool here gave 82%. Please ignore that figure." in said
+    assert "82" not in said and "it gave a chance that no tool result holds" in said
 
 
 async def test_a_ranking_without_its_record_gets_it_added(connect: Connect) -> None:

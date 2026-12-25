@@ -10,6 +10,7 @@ import { CustomizeDialog } from "./customize-dialog";
 import { DetailDrawer } from "./detail-drawer";
 import { LayoutsDialog } from "./layouts/layouts-dialog";
 import { ShortcutsDialog } from "./shortcuts-dialog";
+import { SampleStrip } from "./status-menu";
 import { TopBar } from "./top-bar";
 
 const SIDEBAR_STORAGE_KEY = "harness.sidebar-open";
@@ -76,6 +77,7 @@ export function AppShell({
       <AppSidebar />
       <SidebarInset className="min-h-0 flex-1 overflow-clip">
         <TopBar brandAs={brandAs} accountBelow={inWorkspace} />
+        {!inWorkspace && <SampleStrip />}
         {banners}
         <main
           key={mainKey}

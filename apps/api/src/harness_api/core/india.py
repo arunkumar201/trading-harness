@@ -12,15 +12,14 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from dataclasses import asdict
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import structlog
 from harness.calendar import CalendarGap, SessionCalendar
-from harness.charges import Exchange, charges_for, earliest_day
-from harness.domain import ChargeableTrade, ChargeBreakdown, InstrumentId, Money
+from harness.charges import Exchange, charges_on
+from harness.domain import ChargeableTrade, ChargeBreakdown, InstrumentId
 from harness.exchange import with_rule
 from harness.execution import IndianMarketRules, RuleSettings, StockDay
 from harness.market import MarketDataProvider
@@ -40,14 +39,10 @@ _EXCHANGE: Exchange = (
 
 
 class DatedCharges:
-    """The delivery charges of the trade's day. A day before the table starts pays its first row."""
+    """The charges of the trade's market and day. Without a table for them, the order is refused."""
 
     def charges(self, trade: ChargeableTrade, /) -> ChargeBreakdown:
-        exchange: Exchange = "BSE" if trade.instrument_id.exchange == "BSE" else "NSE"
-        day = max(trade.day, earliest_day(exchange))
-        value = Decimal(trade.price) * int(trade.quantity)
-        parts = charges_for(day, trade.side, value, exchange=exchange)
-        return ChargeBreakdown(**{name: Money(part) for name, part in asdict(parts).items()})
+        return charges_on(trade)
 
 
 class InstrumentFile:

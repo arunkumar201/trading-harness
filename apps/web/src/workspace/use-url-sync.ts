@@ -8,6 +8,7 @@ import { isWorkspacePath } from "@/lib/route";
 import { placeOf, tabFor, useIntents, usePreferences } from "./preferences";
 import { hiddenSections, hideExactly, SECTIONS } from "./sections";
 import { PANEL_PARAM, VIEW_PARAMS } from "./url-params";
+import { useUnpriced } from "./use-unpriced";
 
 const PARAMS = { ...VIEW_PARAMS, panel: PANEL_PARAM };
 type View = inferParserType<typeof VIEW_PARAMS>;
@@ -42,11 +43,11 @@ function changes(now: View, before: View): Partial<View> {
 }
 
 /** Puts the address's view in the stores. What it lacks stays as this browser remembers it. */
-function show(view: View, symbols: readonly string[]): void {
+function show(view: View, priced: readonly string[], listed: readonly string[]): void {
   const { symbol, interval, left, dock, right, hide, list, backtest, research } = view;
   const hidden = hide?.split(",");
   usePreferences.setState({
-    ...(symbol && symbols.includes(symbol) && { symbol }),
+    ...(symbol && (priced.includes(symbol) || listed.includes(symbol)) && { symbol }),
     ...(interval && { timeframe: interval }),
     ...(left && { leftTab: left }),
     ...(dock && { dockTab: "positions", ...tabFor(placeOf(dock).panel) }),
@@ -66,7 +67,19 @@ function show(view: View, symbols: readonly string[]): void {
   if (backtest !== backtestId || research !== researchId) {
     useIntents.setState({ backtestId: backtest, researchId: research });
   }
-  usePreferences.getState().fitToMarket(symbols);
+  usePreferences.getState().fitToMarket(priced, listed);
+}
+
+/**
+ * Whether the chosen stock, or every stock of the list that shows, has no price. A stock with a
+ * price is shown at once, also while the list of every share is slow or out of reach.
+ */
+function needsLookup(asked: string | null, instruments: readonly { symbol: string }[] = []) {
+  const { symbol, watchlist } = usePreferences.getState();
+  const priced = new Set(instruments.map((item) => item.symbol));
+  return (
+    !priced.has(asked ?? symbol) || (!!watchlist.length && !watchlist.some((s) => priced.has(s)))
+  );
 }
 
 /**
@@ -84,12 +97,27 @@ export function useUrlSync(wide: boolean): boolean {
   const { symbol, interval, left, dock, right, hide, list, backtest, research } = view;
   const [ready, setReady] = useState(false);
   const isShowing = useRef(false);
+  // A share without a price is accepted too, once the list of every share has said it exists.
+  const mine = usePreferences((state) =>
+    [state.symbol, ...state.watchlist, ...state.watchlists.flatMap((item) => item.symbols)].join(),
+  );
+  const { found, waiting, failed } = useUnpriced(data?.instruments, [symbol, ...mine.split(",")]);
 
   useLayoutEffect(() => {
+    // Nothing moves until the lookup has answered, when it decides what is shown.
+    if (waiting && needsLookup(symbol, data?.instruments)) return;
     const asked: View = { symbol, interval, left, dock, right, hide, list, backtest, research };
-    const symbols = data?.instruments.map((item) => item.symbol) ?? [];
+    const priced = data?.instruments.map((item) => item.symbol) ?? [];
+    const listed = found?.listings.map((item) => item.symbol) ?? [];
+    if (failed) {
+      // Nobody may be moved, and no list replaced, because the lookup told nothing.
+      const { symbol: chosen, watchlist } = usePreferences.getState();
+      listed.push(chosen, ...watchlist, ...(symbol ? [symbol] : []));
+    }
+    const invented = found?.invented ?? [];
     isShowing.current = true;
-    show(asked, symbols);
+    if (invented.length) usePreferences.getState().dropInvented(invented);
+    show(asked, priced, listed);
     if (wide && panel) usePreferences.setState(tabFor(placeOf(panel).panel));
     isShowing.current = false;
 
@@ -98,7 +126,8 @@ export function useUrlSync(wide: boolean): boolean {
     const written = new URLSearchParams(window.location.search).get("hide");
     if (!("hide" in fixes) && written !== hide) fixes.hide = hide;
     // Until the list of stocks is there, nobody knows whether this one exists. So it stays.
-    if (symbol && !symbols.length) delete fixes.symbol;
+    const isKnown = priced.length + listed.length > 0;
+    if (symbol && !isKnown && !invented.includes(symbol)) delete fixes.symbol;
     // The two tabs say it all in a wide window. An old panel would undo them after a reload.
     if (wide && panel) fixes.panel = null;
     // A panel that is a view of Positions now.
@@ -121,6 +150,9 @@ export function useUrlSync(wide: boolean): boolean {
     research,
     panel,
     data,
+    found,
+    waiting,
+    failed,
     wide,
     setUrl,
     setPortfolio,

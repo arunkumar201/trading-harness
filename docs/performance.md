@@ -162,6 +162,34 @@ least half of the time. No part passes:
 - Orders are market orders for one share. Each is cancelled right after, so the account holds no
   position. Cancels are not timed as a step.
 
+## Frames in the browser
+
+How long the page takes from one frame to the next while prices move. `apps/web/tests/frames.spec.ts`
+measures it in headless Chromium, at the end of `scripts/test.sh e2e` or alone:
+
+```bash
+pnpm --dir apps/web exec playwright test --project speed --no-deps
+```
+
+A watchlist of 500 stocks gets 2,000 changes a second, in an event each 50 ms, for 20 seconds. The window is
+3,000 pixels high, so that at least 100 rows are on screen. The test fails when the load wasn't there or a
+row doesn't end on the newest price. It prints the frame times and fails on none of them, because machines
+differ too much. The target is that 95% of frames take under 32 ms.
+
+Three runs on 25 December 2026, with 112 rows on screen, on an Apple M2 (8 processors, macOS 27.2.1):
+
+| | p50 | p95 | p99 | Longest | Under 32 ms |
+|---|---|---|---|---|---|
+| Prices still | 16.7 ms | 18.4 to 18.6 ms | 18.6 to 28.0 ms | 51 ms | 99.7 to 100% |
+| Prices moving | 16.6 to 16.9 ms | 20.5 to 25.2 ms | 24.1 to 31.0 ms | 61 ms | 99.1 to 99.8% |
+
+**The computer was busy:** its load average was 14.6 to 16.2 on 8 processors, from other programs. The
+target was met all the same, but these are not fair figures. **Repeat the measurement on a quiet computer.**
+
+An earlier version of the page missed the target on 24 December 2026, on a machine with four virtual
+processors and no graphics card: p95 was 42 to 49 ms with prices moving, at a load average of 2.5 to 2.8.
+The flash of a price that moved took most of the time there. That machine has not measured this version.
+
 ## In CI
 
 The `speed` job in `.github/workflows/ci.yml` runs the planted delay test, then 30 seconds at a tenth

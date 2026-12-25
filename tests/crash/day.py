@@ -2,6 +2,9 @@
 
 The trades are the recorded day of 21 December 2026. The orders depend only on those trades, never
 on what became of an earlier order, so every run sends the same ones.
+
+``Day`` gives the trades to the execution adapter. ``DayFills`` sends them as prices instead, and
+the orders fill at them as in the app with ``PRACTICE_FILLS``.
 """
 
 # ruff: noqa: S311 - the random numbers only have to be the same on every run
@@ -22,6 +25,7 @@ from typing import Any
 
 import httpx
 from core_support import ReplayedCore, rows
+from day_fills import Market
 from harness.calendar import IST
 from harness.domain import InstrumentId
 from harness.paper import OrderTicket
@@ -38,6 +42,20 @@ EVERY = 60  # an order after this many trades: 257 in the day
 BATCH = 20
 TICK = Decimal("0.05")
 
+How = tuple[Point | None, bool]
+"""Where to die, and whether only while filling."""
+HOWS: list[How] = [*((point, False) for point in POINTS), (None, False)]
+# Without an adapter nothing is submitted to one. A fill is saved by a save of its own.
+DAY_FILL_HOWS: list[How] = [
+    ("before_commit", True),
+    ("after_commit", True),
+    ("before_commit", False),
+    ("after_commit", False),
+    ("before_publish", False),
+    ("after_publish", False),
+    (None, False),
+]
+
 
 @dataclass(frozen=True)
 class Kill:
@@ -49,18 +67,19 @@ class Kill:
     """For the signal: seconds after a request was sent."""
     missed: int
     """Trades that pass while core is down."""
+    filling: bool = False
+    """Only when the point is reached while orders are being filled."""
 
 
-def schedule(kills: int, seed: int, trades: int) -> list[Kill]:
+def schedule(kills: int, seed: int, trades: int, hows: list[How] = HOWS) -> list[Kill]:
     """Spread over the day, one in each equal part of it, at a random place in that part."""
     rng = random.Random(seed)
     part = (trades * 0.95) / max(kills, 1)
-    hows: list[Point | None] = [*POINTS, None]
     made = []
     for n in range(kills):
         at = int(part * (n + rng.random() * 0.5))
-        how = hows[n % len(hows)] if n < len(hows) else rng.choice(hows)
-        made.append(Kill(at, how, rng.random() * 0.06, rng.randrange(25)))
+        how, filling = hows[n % len(hows)] if n < len(hows) else rng.choice(hows)
+        made.append(Kill(at, how, rng.random() * 0.06, rng.randrange(25), filling))
     return made
 
 
@@ -118,6 +137,8 @@ class Result:
     sent: int = 0
     seen: dict[str, tuple[Any, ...]] = field(default_factory=dict)
     """Every fill that was in the database right after a kill."""
+    forced: int = 0
+    """Kills whose point the day never reached, so that core was killed from outside."""
 
 
 class Day(ReplayedCore):
@@ -143,10 +164,13 @@ class Day(ReplayedCore):
             stops = [n for n in orders if n > self.done] + [k.at for k in left[:1]]
             await self.go_on(min([len(self.trades), self.done + BATCH, *stops]))
         await self.due(orders)
-        # The close: orders that still wait expire.
+        await self.close()
+        return self.result
+
+    async def close(self) -> None:
+        """The close: orders that still wait expire."""
         self.now += timedelta(hours=1)
         await self.http.post("/test/clock", params={"now": self.now.isoformat()})
-        return self.result
 
     async def buy_the_day_before(self) -> None:
         """Shares to sell, since those bought in a day can't be sold in it."""
@@ -217,12 +241,13 @@ class Day(ReplayedCore):
         if kill.how is None:
             await self._signal(kill)
         else:
-            await self.crash_at(kill.how)
+            await self.crash_at(kill.how, kill.filling)
             await self._until_dead(orders)
         if self.process.poll() is None:
             await self._gone()
         assert await asyncio.to_thread(self.process.wait, 20) == -signal.SIGKILL
-        self.result.kills[kill.how or "signal"] += 1
+        how = kill.how or "signal"
+        self.result.kills[f"filling: {how}" if kill.filling else how] += 1
         await self.http.aclose()
         await self.client.close()
         await self.remember()
@@ -260,6 +285,7 @@ class Day(ReplayedCore):
             await asyncio.to_thread(self.process.wait, 5)
         if self.process.poll() is None:
             os.kill(self.process.pid, signal.SIGKILL)
+            self.result.forced += 1
 
     async def remember(self) -> None:
         found = await rows(self.engine, "SELECT id, order_id, quantity, price, charges FROM fills")
@@ -269,4 +295,54 @@ class Day(ReplayedCore):
         self.result.seen = now
 
 
-__all__ = ["Day", "Kill", "Result", "schedule", "strategy"]
+class DayFills(Day):
+    """The same day and orders, where core hears the trades as prices from the market process."""
+
+    def __init__(
+        self, engine: AsyncEngine, folder: Path, redis_url: str, gap: range = range(0)
+    ) -> None:
+        """``gap``: the numbers of the day's trades that bring no price."""
+        super().__init__(engine, folder, redis_url)
+        self.market = Market(redis_url)
+        self.gap = gap
+        self.quiet: list[datetime] = []
+        """When the table went out without a new price in it."""
+
+    def environment(self) -> dict[str, str]:
+        return {"REPLAY_FILLS": "day"}
+
+    async def start(self, *, price_wait: float = 30, feed: bool = True) -> None:
+        await super().start(price_wait=price_wait, feed=False)  # a start waits for no price
+
+    def _pass(self, trade: Trade) -> dict[str, Any]:
+        sent = super()._pass(trade)
+        quote = trade.quote
+        if not (quote.received_ts.astimezone(IST).date() == DAY and self.done - 1 in self.gap):
+            self.market.price(quote.instrument_id.symbol, quote.last, quote.received_ts)
+        return sent
+
+    async def go_on(self, to: int) -> None:
+        batch = self.trades[self.done : to]
+        for start in range(0, len(batch), BATCH):
+            before = dict(self.market.table)
+            for trade in batch[start : start + BATCH]:
+                self._pass(trade)
+            if self.market.table == before:
+                self.quiet.append(self.now)
+            await self.market.publish(self.http, self.now)
+
+    async def run(self, kills: list[Kill]) -> Result:
+        try:
+            return await super().run(kills)
+        finally:
+            await self.market.close()
+
+    async def close(self) -> None:
+        """Every stock trades once more, so that no market order is left without a later price."""
+        self.now += timedelta(seconds=2)
+        for symbol, quote in list(self.market.table.items()):
+            self.market.price(symbol, quote.price, self.now)
+        await self.market.publish(self.http, self.now)
+
+
+__all__ = ["DAY_FILL_HOWS", "Day", "DayFills", "Kill", "Result", "schedule", "strategy"]

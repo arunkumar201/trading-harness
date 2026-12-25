@@ -11,7 +11,7 @@ from datetime import date
 
 import numpy as np
 import pandas as pd
-from harness.charges import BROKERAGE, earliest_day, rates_on
+from harness.charges import BROKERAGE, rates_on
 
 REBALANCE = 21
 
@@ -65,7 +65,7 @@ def _cost(day: date, change: np.ndarray, slippage_bps: float, costs: str) -> flo
     slippage = float(np.abs(change).sum()) * slippage_bps / 10_000
     if costs == "zero":
         return slippage
-    rates = rates_on(max(day, earliest_day()))
+    rates = rates_on(day)
     levies = (rates.exchange + rates.sebi + BROKERAGE[costs]) * (1 + rates.gst)
     bought, sold = change[change > 0].sum(), -change[change < 0].sum()
     return float(

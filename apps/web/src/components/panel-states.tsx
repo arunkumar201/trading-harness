@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { errorMessage } from "@/api/client";
+import { ApiError, errorMessage } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -135,6 +135,14 @@ export function ErrorState({
   title?: string;
   className?: string;
 }) {
+  // Nothing failed: a new install has no prices until someone loads them.
+  if (error instanceof ApiError && error.code === "no_prices_loaded") {
+    return (
+      <EmptyState title="No daily prices loaded yet" className={className}>
+        Load past days in the Data panel.
+      </EmptyState>
+    );
+  }
   return (
     <div
       role="alert"

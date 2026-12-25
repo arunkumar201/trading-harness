@@ -7,7 +7,7 @@ import re
 from collections.abc import AsyncGenerator
 from datetime import date, timedelta
 from functools import lru_cache
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NoReturn
 from urllib.parse import quote
 
 import orjson
@@ -15,13 +15,15 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
-from harness.market import OverviewData, UnknownSymbol, listings
+from harness.market import DataMeta, OverviewData, UnknownSymbol, listings
 from harness.paper import AccountSnapshot, OrderView, TradingState
 from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestSpec
 from harness.screener import ScreenerData, screener
 from harness.tools import Health, ToolError, ToolInput, ToolResult, ToolUnavailable
+from harness_market import NoPrices
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
@@ -40,11 +42,13 @@ from harness_api.auth.roles import (
 from harness_api.auth.streams import while_allowed
 from harness_api.billing import Meter
 from harness_api.context import FIRST_ORGANISATION, Caller, Role
-from harness_api.db import AuditRow, is_database_down, is_up
+from harness_api.db import AuditRow, ListingRow, is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.integrations.catalogue import catalogue
-from harness_api.quotes import LivePrices
+from harness_api.listings.search import stored_bse
+from harness_api.listings.yahoo import backup_bars
+from harness_api.quotes import MAX_SYMBOLS, LivePrices
 from harness_api.services import Services
 from harness_api.setup_hints import setup_hint
 from harness_api.world_events import Wanted
@@ -134,7 +138,7 @@ async def trading_now(app: Services) -> dict[str, Any]:
 
 def event_stream(
     app: Services, request: Request, needed: Role, body: AsyncGenerator[bytes]
-) -> Response:
+) -> StreamingResponse:
     """Server-sent events that stop within seconds of a sign-out or a lost role."""
     access: Access = request.app.state.access
     return StreamingResponse(
@@ -330,7 +334,14 @@ async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response
 )
 async def instruments(app: App) -> Response:
     def compute() -> bytes:
-        return dumps({"instruments": listings(app.provider), "meta": app.provider.meta()})
+        found = listings(app.provider)
+        try:
+            meta = app.provider.meta()
+        except NoPrices:  # a fresh install has an empty list, which is no error
+            meta = DataMeta(
+                source="No daily prices", as_of=None, adjusted=False, synthetic=False, issues=[]
+            )
+        return dumps({"instruments": found, "meta": meta})
 
     return json_response(await app.market_cache.get("instruments", compute))
 
@@ -375,8 +386,12 @@ async def bars(
     symbol: Id,
     days: Annotated[int, Query(ge=1, le=3650)] = 180,
     interval: Literal["1d", schemas.Interval] = "1d",
+    backup: bool = False,
 ) -> Response:
-    """Daily bars. Any other ``interval`` gives today's from the live feed, whatever ``days``."""
+    """Daily bars. Any other ``interval`` gives today's from the live feed, whatever ``days``.
+
+    ``backup``: the chart alone sets it. With no stored price, the owner's Yahoo switch may answer.
+    """
     symbol = symbol.strip().upper().removeprefix("NSE:")
     if not _LISTING.fullmatch(symbol):
         raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
@@ -386,15 +401,38 @@ async def bars(
         except UnknownSymbol as error:
             raise ApiError(404, "unknown_symbol", str(error)) from error
 
+    # Stored BSE prices are by scrip code, and apart from the price list that rankings read.
+    provider, stored_as = await stored_bse(app, symbol) or (app.provider, symbol)
+
     def compute() -> bytes:
-        since = app.provider.last_session() - timedelta(days=days)
-        found, meta = app.provider.bars(symbol, start=since)
+        since = provider.last_session() - timedelta(days=days)
+        found, meta = provider.bars(stored_as, start=since)
         return dumps({"symbol": symbol, "interval": "1d", "bars": found, "meta": meta})
 
     try:
         return json_response(await app.market_cache.get(f"bars:{symbol}:{days}", compute))
-    except UnknownSymbol as error:
-        raise ApiError(404, "unknown_symbol", str(error)) from error
+    except (UnknownSymbol, NoPrices) as error:
+        if backup and (found := await backup_bars(app, symbol, days)):
+            return json_response(found)
+        await _refuse_unpriced(app, symbol, error)
+
+
+async def _refuse_unpriced(app: Services, symbol: str, error: ToolError) -> NoReturn:
+    """Says whether a symbol without prices is a listed share or no share at all. Made-up prices
+    have no list beside them: there the price list is the whole market."""
+    if not app.provider.synthetic:
+        async with app.sessions() as session:
+            listed = select(ListingRow.id).where(ListingRow.symbol == symbol).limit(1)
+            if await session.scalar(listed):
+                message = f"{symbol} is listed, and no price of it is stored."
+                raise ApiError(404, "no_prices", message) from error
+            # Before the first sync nobody knows what is listed, so say what is missing instead.
+            synced = await session.scalar(select(ListingRow.id).limit(1))
+        if isinstance(error, NoPrices):
+            if not synced:
+                raise error
+            raise ApiError(404, "unknown_symbol", f"{symbol} is not a listed stock.") from error
+    raise ApiError(404, "unknown_symbol", str(error)) from error
 
 
 def _live(app: Services) -> LivePrices:
@@ -428,7 +466,11 @@ async def quotes(app: App, symbols: Symbols) -> Response:
 async def quote_stream(app: App, request: Request, symbols: Symbols) -> Response:
     """Live prices: all of ``symbols`` first, then each change."""
     live = _live(app)
-    return event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
+    if len(set(symbols.split(","))) > MAX_SYMBOLS:
+        raise ApiError(422, "invalid_request", f"Ask for at most {MAX_SYMBOLS} stocks at once.")
+    stream = event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
+    who = caller_of(request)
+    return live.limited(stream, f"{who.rate_key}:{who.session}")
 
 
 @api.get(

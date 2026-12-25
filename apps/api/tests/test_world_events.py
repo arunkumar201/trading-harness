@@ -240,7 +240,8 @@ async def test_hostile_titles_are_only_text(store: EventStore) -> None:
 
 
 def worldmonitor(fake: FakeWorldMonitor) -> WorldMonitorConnector:
-    client = McpClient("http://wm.test", None, transport=fake, timeout=1.0, backoff=0.001)
+    # The usual time limit: in a long test run, one garbage collection can take over a second.
+    client = McpClient("http://wm.test", None, transport=fake, backoff=0.001)
     # So little page wait that only a patient reader gets the events.
     return WorldMonitorConnector(client, MemoryCache(), ttl=0, page_wait=0.001)
 

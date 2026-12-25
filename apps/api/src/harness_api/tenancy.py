@@ -61,6 +61,8 @@ SHARED = frozenset(
         "forecasts",
         "lead_days",
         "macro_values",
+        "listings",
+        "listing_syncs",
         # The platform's own.
         "organisations",
         "login_attempts",

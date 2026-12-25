@@ -16,6 +16,7 @@ import { RunCard } from "./run-card";
 import { DrawdownChart, EquityChart } from "./run-charts";
 import { engineWords, STRATEGY_INFO } from "./strategies";
 import { CostsTable, FoldsTable } from "./tables";
+import { TradesTable } from "./trades-table";
 import { Warnings } from "./warnings";
 
 export const warningsOf = ({ report }: BacktestRun): string[] => [
@@ -84,6 +85,9 @@ export function ResultView({ run }: { run: BacktestRun }) {
       <div className="grid border-t @3xl:grid-cols-2 @3xl:divide-x">
         <CostsTable costs={report.costs} />
         <OrdersTable report={report} />
+      </div>
+      <div className="border-t">
+        <TradesTable report={report} />
       </div>
       <div className="border-t">
         <RunCard run={run} />
