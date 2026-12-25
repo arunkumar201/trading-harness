@@ -155,3 +155,18 @@ it.each([
   expect(formatTime("2026-07-22T10:00:00Z", { zone, zoneName: true })).toBe(summer);
   expect(formatTime(null, { zone, zoneName: true })).toBe("–");
 });
+
+it("shows a rate in the decimals of its currency, up to four, and any code without a wrong sign", () => {
+  expect(formatIn("JPY", "100000")).toBe("¥100,000");
+  expect(formatIn("JPY", "147.3525")).toBe("¥147.3525");
+  expect(formatIn("KWD", "-1.5")).toBe("-KWD\u00a01.500");
+  expect(formatIn("USD", "9007199254740993.0125")).toBe("$9,007,199,254,740,993.0125");
+  expect(["XYZ", "XXX", "USDT"].map((code) => formatIn(code, "1234.5"))).toEqual([
+    "XYZ\u00a01,234.50",
+    "XXX\u00a01,234.50",
+    "USDT\u00a01,234.50",
+  ]);
+  expect(formatIn("USDT", "1234.5", { signed: true })).toBe("+USDT\u00a01,234.50");
+  // A loss too small to show has no minus.
+  expect(["-0.00", "-0.00001"].map((value) => formatIn("USD", value))).toEqual(["$0.00", "$0.00"]);
+});

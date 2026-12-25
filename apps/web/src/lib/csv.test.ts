@@ -47,3 +47,7 @@ it("writes times and names files in another zone", () => {
     vi.useRealTimers();
   }
 });
+
+it("writes a summer time by the hour of that season", () => {
+  expect(csvTime("2026-07-22T10:00:00Z", "America/New_York")).toBe("2026-07-22 06:00:00");
+});

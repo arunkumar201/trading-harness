@@ -41,11 +41,13 @@ export function formatPrice(value: Amount): string {
   return isAmount(value) ? price.format(value) : MISSING;
 }
 
+type Decimals = "own" | "whole" | "rate";
+
 // Making a formatter is slow, and a table asks for the same few again and again.
 const moneyFormats = new Map<string, Intl.NumberFormat>();
 
-function moneyFormat(code: string, isWhole: boolean): Intl.NumberFormat {
-  const key = `${code} ${isWhole}`;
+function moneyFormat(code: string, decimals: Decimals): Intl.NumberFormat {
+  const key = `${code} ${decimals}`;
   let format = moneyFormats.get(key);
   if (!format) {
     format = new Intl.NumberFormat(code === "INR" ? "en-IN" : "en-US", {
@@ -53,11 +55,21 @@ function moneyFormat(code: string, isWhole: boolean): Intl.NumberFormat {
       currency: code,
       // The code for "no currency" has the sign ¤, which tells a reader nothing.
       currencyDisplay: code === "XXX" ? "code" : "symbol",
-      ...(isWhole && { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
+      ...(decimals === "whole" && { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
+      ...(decimals === "rate" && { maximumFractionDigits: 4 }),
     });
     moneyFormats.set(key, format);
   }
   return format;
+}
+
+function writeMoney(value: Digits, currency: string, decimals: Decimals, signed: boolean): string {
+  const code = currency.toUpperCase();
+  // Intl refuses a code that is not three letters.
+  const isCode = /^[A-Z]{3}$/.test(code);
+  const digits = moneyFormat(isCode ? code : "XXX", decimals).format(withoutSign(value));
+  const prefix = signed ? sign(value, digits) : isBelowZero(value) ? "-" : "";
+  return prefix + (isCode ? digits : digits.replace("XXX", () => currency));
 }
 
 /**
@@ -68,17 +80,9 @@ function moneyFormat(code: string, isWhole: boolean): Intl.NumberFormat {
 export function formatMoney(
   value: Amount,
   currency: string,
-  options: { whole?: boolean; signed?: boolean } = {},
+  { whole = false, signed = false }: { whole?: boolean; signed?: boolean } = {},
 ): string {
-  if (!isAmount(value)) return MISSING;
-  const code = currency.toUpperCase();
-  const isCode = /^[A-Z]{3}$/.test(code);
-  const digits = moneyFormat(isCode ? code : "XXX", options.whole ?? false).format(
-    withoutSign(value),
-  );
-  const prefix = options.signed ? sign(value, digits) : isBelowZero(value) ? "-" : "";
-  // Intl refuses a code that is not three letters.
-  return prefix + (isCode ? digits : digits.replace("XXX", () => currency));
+  return isAmount(value) ? writeMoney(value, currency, whole ? "whole" : "own", signed) : MISSING;
 }
 
 /** Rupees with paise: ₹1,00,000.00 */
@@ -96,23 +100,15 @@ export function formatSignedInr(value: Amount): string {
   return formatMoney(value, "INR", { signed: true });
 }
 
-/**
- * An amount in the currency it is in: $1,200.00 or ₹1,00,000.00. Rates keep up to four digits.
- * `currency` is a three-letter code.
- */
+/** As formatMoney, but a rate keeps up to four decimals: ₹84.2575. Nothing has no minus. */
 export function formatIn(
   currency: string,
   value: Amount,
   { signed = false }: { signed?: boolean } = {},
 ): string {
   if (!isAmount(value)) return MISSING;
-  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
-    signDisplay: signed ? "exceptZero" : "negative",
-  }).format(value);
+  const text = writeMoney(value, currency, "rate", true);
+  return signed ? text : text.replace(/^\+/, "");
 }
 
 /** Shares or lots at a broker, which may be a part of one: 12, 0.125 */
