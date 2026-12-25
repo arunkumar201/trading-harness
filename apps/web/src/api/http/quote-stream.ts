@@ -1,7 +1,9 @@
 import { ApiError, type QuoteStreamHandlers } from "../client";
 import type { FeedState, QuoteBatch } from "../types";
 import { sleep } from "./async";
+import { barCorrection } from "./bars";
 import type { DailyQuotes } from "./daily-quotes";
+import { record } from "./decode";
 import { decoded, parseJson } from "./errors";
 import { quoteBatch } from "./market-shapes";
 import { readSse } from "./sse";
@@ -17,6 +19,7 @@ const SILENCE_LIMIT_MS = 60_000;
 const STREAM_SYMBOLS = 500;
 
 const LOST = "Lost the live price stream. Trying again.";
+const MISSED = "Some live prices were missed. Catching up.";
 const POLLED = "Prices refresh every 5 seconds. There are no live prices yet.";
 const LAST_CLOSE = "Prices are the last daily close. There are no live prices yet.";
 
@@ -134,23 +137,32 @@ export class QuoteSubscription {
     const { signal } = connection;
     const close = () => connection.abort();
     let silence = setTimeout(close, SILENCE_LIMIT_MS);
+    // shortcut: one stream of several that alone goes quiet is hidden by the others' signs of life
+    // until SILENCE_LIMIT_MS. Report each part's silence if that ever happens.
     const onBytes = () => {
       this.handlers.onAlive?.();
       clearTimeout(silence);
       silence = setTimeout(close, SILENCE_LIMIT_MS);
     };
     let first = true;
+    let seen = 0;
     try {
       const path = `/api/v1/market/stream${query(symbols)}`;
       const body = await this.transport.stream(path, { signal });
       for await (const { event, data } of readSse(body, { signal, onBytes })) {
-        if (event !== "quotes") continue;
         const json = parseJson(data, 200);
-        onQuotes(
-          decoded(() => quoteBatch(json, ""), 200),
-          first,
-        );
-        first = false;
+        const { seq } = decoded(() => record(json, ""), 200);
+        // One was lost on the way. A new connection starts with every price again.
+        if (seq !== undefined && seq !== ++seen) throw new ApiError("stream_gap", MISSED);
+        if (event === "quotes") {
+          onQuotes(
+            decoded(() => quoteBatch(json, ""), 200),
+            first,
+          );
+          first = false;
+        } else if (event === "bar.corrected" && !this.closing.signal.aborted) {
+          this.handlers.onCorrected?.(decoded(() => barCorrection(json, ""), 200));
+        }
       }
       throw new ApiError("stream_ended", LOST);
     } finally {

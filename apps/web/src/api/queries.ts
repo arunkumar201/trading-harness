@@ -503,6 +503,28 @@ export const useRefreshBars = () => {
   );
 };
 
+/**
+ * A one-minute bar of `symbol` changed after it had closed. A chart on screen puts it in place
+ * itself, so one-minute bars are only asked for again when they are on the way or next shown. Larger
+ * bars are asked for again.
+ */
+export const useBarCorrected = () => {
+  const client = useQueryClient();
+  return useCallback(
+    (symbol: string) => {
+      const oneMinute = keys.bars(symbol, "1m");
+      void client.invalidateQueries({
+        queryKey: oneMinute,
+        refetchType: client.isFetching({ queryKey: oneMinute }) ? "active" : "none",
+      });
+      for (const timeframe of ["5m", "15m", "1h"] as const) {
+        void client.invalidateQueries({ queryKey: keys.bars(symbol, timeframe) });
+      }
+    },
+    [client],
+  );
+};
+
 export const useEvents = (limit = 50, filter: EventFilter = {}) => {
   const api = useApi();
   return useQuery({

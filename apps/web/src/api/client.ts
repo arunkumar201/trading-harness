@@ -2,6 +2,7 @@ import type { Scan, ScanQuery } from "./http/analysis-shapes";
 import type {
   AssistantMemory,
   AssistantSettings,
+  BarCorrection,
   DraftList,
   AssistantSkills,
   SkillDraft,
@@ -133,6 +134,8 @@ export interface CallOptions {
 
 export interface QuoteStreamHandlers {
   onQuotes: (batch: QuoteBatch) => void;
+  /** A one-minute bar had closed and has changed since. */
+  onCorrected?: (correction: BarCorrection) => void;
   /** The stream shows that it still works, also while no price changes. */
   onAlive?: () => void;
   onState: (state: FeedState, detail?: string) => void;

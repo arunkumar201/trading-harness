@@ -126,6 +126,15 @@ export class ChartEngine {
     this.report();
   }
 
+  /** A closed one-minute bar that changed takes the place of the old one, or joins the others. */
+  correct(symbol: string, bar: Bar): void {
+    const { model } = this;
+    if (!model?.shows(symbol, "1m")) return;
+    const others = model.bars.filter(({ time }) => time !== bar.time);
+    const bars = [...others, bar].sort((a, b) => a.time - b.time);
+    this.load({ symbol, timeframe: "1m", bars });
+  }
+
   /** Counts every quote, also the ones that arrive between frames or in a hidden tab. */
   receive(quote: Quote): void {
     if (this.model?.apply(quote)) this.stale = true;

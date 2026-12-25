@@ -1,7 +1,17 @@
 import { toKey } from "@/lib/instrument";
 import { ApiError, type CallOptions } from "../client";
-import type { Bar, BarSeries, DataMeta, Timeframe } from "../types";
-import { calendarDay, type Decode, isoInstant, list, number, object, record, text } from "./decode";
+import type { Bar, BarCorrection, BarSeries, DataMeta, Timeframe } from "../types";
+import {
+  calendarDay,
+  type Decode,
+  isoInstant,
+  list,
+  number,
+  object,
+  oneOf,
+  record,
+  text,
+} from "./decode";
 import { badResponse } from "./errors";
 import { dataMeta, stockKey } from "./market-shapes";
 import type { Transport } from "./transport";
@@ -36,6 +46,13 @@ const dailyBar: Decode<Bar> = (value, path) => ({
 const intradayBar: Decode<Bar> = (value, path) => ({
   time: instantSeconds(record(value, path).time, `${path}.time`),
   ...prices(value, path),
+});
+
+/** The data of a `bar.corrected` event of the price stream. */
+export const barCorrection = object<BarCorrection>({
+  symbol: stockKey,
+  interval: oneOf(["1m"]),
+  bar: intradayBar,
 });
 
 interface RawSeries {
