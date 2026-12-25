@@ -251,10 +251,11 @@ class Organisations:
             after["closed"], values["closed_at"] = False, None
         if values:
             async with self._as_platform() as session:
-                await self._note(session, "organisation.change", row.slug, after)
+                # The row before the log, as in ``set_settings``. Else the two can lock each other.
                 await session.execute(
                     update(OrganisationRow).where(OrganisationRow.id == row.id).values(**values)
                 )
+                await self._note(session, "organisation.change", row.slug, after)
         changed = await self.by_slug(slug)
         assert changed is not None  # noqa: S101 - no route removes one
         return changed
@@ -294,7 +295,9 @@ async def _has_traded(session: AsyncSession) -> bool:
         PaperOrderRow.status.in_(("PARTIAL", "COMPLETE")),
         PaperOrderRow.detail["filled_quantity"].as_integer() > 0,  # cancelled halfway
     )
-    return bool(await session.scalar(select(exists().where(filled))))
+    # Not ``exists().where(filled)``: an OR alone doesn't name the table to ``tenancy``, which then
+    # leaves out whose orders to look at.
+    return bool(await session.scalar(select(exists(select(PaperOrderRow.id).where(filled)))))
 
 
 def _check_open(wanted: CompanySettings) -> None:
