@@ -1,0 +1,195 @@
+"""Each evening after the close, checks every organisation's paper account: books and fills.
+
+    paper_days:2026-12-21            queues one check for each organisation
+    paper_day:2026-12-21:<its id>    makes the check, keeps the report and records the day
+
+The books are worked out again from the fills (``core.reconcile``). Each fill since the last check
+must lie within what its stock traded at that day, in the exchange's daily file. A difference fails
+the job, which raises the alert JobsFailing. The check only reads the account: what it brings level
+to compare is rolled back. A day is checked on its own evening or never.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import orjson
+import structlog
+from harness.calendar import IST, SessionCalendar, close_of
+from harness.market import MarketDataProvider
+from harness.money import exact, money
+from harness.tools import ToolError
+from sqlalchemy import select
+
+from harness_api.account_checks import KIND
+from harness_api.audit import Audit
+from harness_api.core.reconcile import Difference, Report, examine
+from harness_api.db import AuditRow, DomainEventRow, Sessions
+from harness_api.money_code import fingerprint
+from harness_api.organisations import Organisations
+from harness_api.paper import account_id_of
+from harness_api.paper_run import CHECKED
+from harness_api.tenancy import current_organisation
+from harness_api.worker.queue import JobQueue, NewJob, utc_now
+from harness_api.worker.runner import Failed, JobFunction, NotYet, Run, in_thread
+
+log = structlog.get_logger("harness_api.worker.jobs.paper_day")
+
+ALL = "paper_days"
+_AFTER_CLOSE = timedelta(minutes=30)  # so that the day's last trades are in
+_LOOK_AGAIN = timedelta(minutes=15)
+_KEEP = 50  # differences in a report; the count has them all
+_CALENDAR = SessionCalendar()  # no holiday list, no check: a guessed day must not count
+
+
+def _starts(day: date) -> datetime:
+    return close_of(day) + _AFTER_CLOSE
+
+
+def plan(now: datetime) -> list[NewJob]:
+    """Only today's, so a day on which no worker ran stays without a check."""
+    day = now.astimezone(IST).date()
+    if not _CALENDAR.is_session(day) or now < _starts(day):
+        return []
+    return [NewJob(f"{ALL}:{day}", ALL, {"day": day.isoformat()})]
+
+
+class PaperDays:
+    def __init__(
+        self,
+        queue: JobQueue,
+        sessions: Sessions,
+        organisations: Organisations,
+        audit: Audit,
+        provider: MarketDataProvider,
+        *,
+        clock: Callable[[], datetime] = utc_now,
+    ) -> None:
+        self._queue = queue
+        self._sessions = sessions
+        self._organisations = organisations
+        self._audit = audit
+        self._provider = provider
+        self._clock = clock
+        self._code = fingerprint()  # now, so that it is of the code this process has loaded
+
+    def functions(self) -> Mapping[str, JobFunction]:
+        return {ALL: self._all, KIND: self._one}
+
+    async def _all(self, run: Run) -> None:
+        day, active = run.payload["day"], await self._organisations.active()
+        for organisation in active:
+            key = f"{KIND}:{day}:{organisation}"
+            await self._queue.add(NewJob(key, KIND, {"day": day}, organisation_id=organisation))
+        await run.save({"accounts": len(active)})
+
+    async def _one(self, run: Run) -> None:
+        day = date.fromisoformat(run.payload["day"])
+        now = self._clock()
+        if now.astimezone(IST).date() != day or now < _starts(day):
+            raise Failed(f"{day} was not checked on its evening, and is not checked later.")
+        account_id = account_id_of(current_organisation(), self._provider.name)
+        fills, up_to = await self._new_fills(account_id, day)
+        newest = max((date.fromisoformat(f["entry"]["session"]) for f in fills), default=None)
+        if newest and await in_thread(self._provider.last_session) < newest:
+            raise NotYet(f"The prices of {newest} are not there yet.", _LOOK_AGAIN)
+        report = await self._look(account_id)
+        if not report.ok:
+            # SQLite gives no snapshot, so a trade in between can look like a difference.
+            report = await self._look(account_id)
+        differences = [*report.differences, *await in_thread(self._outside_the_day, fills)]
+        count = len(differences)
+        await run.save(
+            report.to_json()
+            | {
+                "fills": len(fills),
+                "ok": not count,
+                "difference_count": count,
+                "differences": [asdict(d) for d in differences[:_KEEP]],
+            }
+        )
+        async with self._sessions.begin() as session:
+            await self._audit.add(
+                session,
+                CHECKED,
+                target=account_id,
+                after={
+                    "day": day.isoformat(),
+                    "difference_count": count,
+                    "fills": len(fills),
+                    "fills_to": up_to,
+                    "sample": self._provider.synthetic,
+                    "code": self._code,
+                },
+            )
+        log.info("account_checked", account=account_id, fills=len(fills), differences=count)
+        if count:
+            # An operator reads this text, so it holds nothing of what is in the account.
+            raise Failed(f"The account failed its evening check. Differences: {count}.")
+
+    async def _new_fills(self, account_id: str, day: date) -> tuple[list[dict[str, Any]], int]:
+        """The fills that no check has seen, and the number of the newest event among them. The
+        first check of an account starts with its own day."""
+        event = DomainEventRow
+        async with self._sessions() as session:
+            last = await session.scalar(
+                select(AuditRow.after)
+                .where(AuditRow.action == CHECKED, AuditRow.target == account_id)
+                .order_by(AuditRow.seq.desc())
+                .limit(1)
+            )
+            seen = None if last is None else int(orjson.loads(last)["fills_to"])
+            rows = await session.execute(
+                select(event.seq, event.payload)
+                .where(
+                    event.account_id == account_id,
+                    event.type == "OrderFilled",
+                    event.seq > (seen or 0),
+                )
+                .order_by(event.seq)
+            )
+            found = [(number, payload) for number, payload in rows]
+        up_to = found[-1][0] if found else seen or 0
+        fills = [
+            payload
+            for _, payload in found
+            if seen is not None or date.fromisoformat(payload["entry"]["session"]) >= day
+        ]
+        return fills, up_to
+
+    def _outside_the_day(self, fills: Sequence[Mapping[str, Any]]) -> list[Difference]:
+        """Fills at a price that the stock didn't trade at that day. Blocks."""
+        found = []
+        for each in fills:
+            if self._provider.synthetic and each["order"].get("fills_in") == "PRACTICE":
+                continue  # a made-up trade while the market was shut
+            fill, day = each["entry"]["fill"], date.fromisoformat(each["entry"]["session"])
+            symbol, price = fill["symbol"], Decimal(fill["price"])
+            what = f"{symbol} price of fill {fill['fill_id']}"
+            try:
+                (bar,), _ = self._provider.bars(symbol, day, day)
+                traded = self._provider.raw_closes([symbol], day, day).to_numpy()[0, 0]
+            except ToolError:
+                found.append(Difference("fills", what, f"in the prices of {day}", str(price)))
+                continue
+            # Bars may be adjusted for a later split; a fill is at the price as traded.
+            factor = exact(traded) / exact(bar.close)
+            low, high = money(exact(bar.low) * factor), money(exact(bar.high) * factor)
+            if not low - _room(low) <= price <= high + _room(high):
+                found.append(Difference("fills", what, f"from {low} to {high}", str(price)))
+        return found
+
+    async def _look(self, account_id: str) -> Report:
+        async with self._sessions() as session:  # never committed
+            return await examine(session, account_id)
+
+
+def _room(price: Decimal) -> Decimal:
+    """What a market order's slippage and the rounding to a tick can add beyond the day's range."""
+    # shortcut: catches a price outside the day, not a wrong one inside it. Compare with the bars
+    # of the minute once those are kept.
+    return price / 1000 + Decimal("0.05")
