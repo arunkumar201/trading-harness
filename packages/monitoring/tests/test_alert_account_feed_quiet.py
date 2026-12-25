@@ -65,6 +65,16 @@ def test_a_one_time_loss_alert_is_done_after_it_fires(desk: Desk) -> None:
     assert desk.store.require(rule_id).status == "done"
 
 
+def test_a_loss_alert_set_again_waits_for_another_day(desk: Desk) -> None:
+    rule_id = desk.add(LOSS)
+    assert lose(desk, 24_000) == 1
+    desk.store.resume(rule_id, "arun")
+    desk.engine.refresh()
+    assert lose(desk, 26_000) == 0, "the loss it told of already"
+    desk.clock.set(ist(NEXT_DAY, 10))
+    assert lose(desk, 26_000) == 1
+
+
 def test_an_account_from_another_session_is_ignored(desk: Desk) -> None:
     desk.add(LOSS)
     assert lose(desk, 29_000, session=date(2026, 12, 21)) == 0
