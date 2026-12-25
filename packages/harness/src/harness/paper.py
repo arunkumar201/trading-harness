@@ -190,6 +190,8 @@ class CompanyRules:
     state_by: Actor
     totals: CompanyTotals | None
     """None: there is no total to check."""
+    missed_stop: bool = False
+    """The company stopped since this account last changed, also when it trades again now."""
 
 
 class AccountSnapshot(BaseModel):
@@ -821,6 +823,12 @@ class PaperAccount:
             )
         if freer(self._state, company.state):
             self._move_state(company.state, company.state_reason, company.state_by)
+        elif company.missed_stop:
+            self._cancel_all(
+                self._working(),
+                ReasonCode.TRADING_HALTED,
+                "Cancelled because paper trading was stopped.",
+            )
         self._company = company.totals
 
     def resume_strategy(

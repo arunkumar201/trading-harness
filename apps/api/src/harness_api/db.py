@@ -172,6 +172,8 @@ class PaperAccountRow(Tenant, Base):
     day: Mapped[date | None] = mapped_column(Date)
     at_stake: Mapped[int] = mapped_column(BigInteger, server_default="0")
     day_loss: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    missed_stop: Mapped[bool] = mapped_column(server_default=false())
+    """Its company stopped, and this account hasn't changed since."""
 
 
 class CompanyPaperRow(Tenant, Base):

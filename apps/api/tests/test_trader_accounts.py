@@ -365,6 +365,87 @@ async def test_a_stop_reaches_an_account_that_was_away(
             assert (await account(company[name]))["trading_state"] == "HALTED"
 
 
+async def _away(company: Desk, name: str) -> AccountKey:
+    """Close the ``Core`` of this person's account, until its ``_not_before`` is taken out."""
+    assert company.core is not None
+    fleet, key = company.core.fleet, await company.key(name)
+    running = fleet._others.pop(key)
+    fleet._not_before[key] = float("inf")
+    running.stop.set()
+    await running.task
+    return key
+
+
+async def test_nobody_eases_a_stop_for_an_account_that_missed_it(
+    connect: Connect, logins: dict[str, str], tmp_path: Path
+) -> None:
+    """A trader may let their own account sell again, and not one that hasn't stopped yet."""
+    core = partial(FleetProcess, logins["harness_core"], tmp_path / "run")
+    async with desk(connect, core) as company:
+        assert company.core is not None
+        await company.give_own_accounts()
+        order = await buy(company["ravi"])
+        key = await _away(company, "ravi")
+        stop = {"state": "HALTED", "reason": "Something is wrong"}
+        assert (await company["asha"].post(STATE, json=stop)).status_code == 200
+        only_sells = {"state": "REDUCING", "reason": "I want to sell"}
+        reply = await company["mira"].post(STATE, json=only_sells)
+        assert reply.json()["trading_state"] == "REDUCING"
+        assert (await account(company["ravi"]))["trading_state"] == "HALTED"
+        del company.core.fleet._not_before[key]
+        await company.settled()
+        his = await account(company["ravi"])
+        assert his["trading_state"] == "HALTED"
+        assert [(o["id"], o["status"]) for o in his["orders"]] == [(order["id"], "CANCELLED")]
+        # And now that it has stopped, its owner may do the same.
+        reply = await company["ravi"].post(STATE, json=only_sells)
+        assert reply.json()["trading_state"] == "REDUCING"
+
+
+async def test_an_order_does_not_outlive_a_stop_that_its_account_missed(opened: Open) -> None:
+    """The company went back to one account, stopped, started, and has several again."""
+    async with opened() as company:
+        await company.give_own_accounts()
+        order = await buy(company["ravi"])
+        reply = await company["asha"].post(CHOICE, json=OWN_ACCOUNTS | {"own_accounts": False})
+        assert reply.status_code == 200
+        await company.settled()
+        for name, state in (("mira", "HALTED"), ("asha", "ACTIVE")):
+            reply = await company[name].post(STATE, json={"state": state, "reason": "x"})
+            assert reply.json()["trading_state"] == state
+        await company["ravi"].next_session()
+        await company.give_own_accounts()
+        his = await account(company["ravi"])
+        assert [(o["id"], o["reason_code"]) for o in his["orders"]] == [
+            (order["id"], "TRADING_HALTED")
+        ]
+        assert (his["positions"], his["trading_state"]) == ([], "ACTIVE")
+        # Once is enough: what they order from here on waits as usual.
+        mine = await buy(company["ravi"], 2)
+        await asyncio.sleep(0.3)
+        assert (await account(company["ravi"]))["orders"][0]["id"] == mine["id"]
+        assert (await account(company["ravi"]))["orders"][0]["status"] == "OPEN"
+
+
+async def test_nor_a_stop_of_the_server(
+    connect: Connect, logins: dict[str, str], tmp_path: Path
+) -> None:
+    core = partial(FleetProcess, logins["harness_core"], tmp_path / "run")
+    async with desk(connect, core) as company:
+        assert company.core is not None
+        await company.give_own_accounts()
+        order = await buy(company["ravi"])
+        shared = OWN_ACCOUNTS | {"own_accounts": False}
+        assert (await company["asha"].post(CHOICE, json=shared)).status_code == 200
+        await company.settled()
+        assert await asyncio.to_thread(ask, company.core.folder, "All of it")
+        go = {"state": "ACTIVE", "reason": "Go on"}
+        assert (await company["asha"].post(STATE, json=go)).status_code == 200
+        await company.give_own_accounts()
+        his = (await account(company["ravi"]))["orders"]
+        assert [(o["id"], o["reason_code"]) for o in his] == [(order["id"], "TRADING_HALTED")]
+
+
 async def test_a_hundred_accounts_come_back_with_matching_books(
     connect: Connect, logins: dict[str, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

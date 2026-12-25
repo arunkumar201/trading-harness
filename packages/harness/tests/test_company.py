@@ -85,6 +85,18 @@ def test_totals_that_cannot_be_read_deny() -> None:
     assert order(made, 1) == ReasonCode.INPUT_MISSING
 
 
+def test_a_stop_that_it_missed_leaves_no_order_waiting() -> None:
+    """The company trades again, so the account does too."""
+    made = following([100, 100, 100])
+    assert order(made, 1) is None
+    made.follow(replace(RULES, missed_stop=True))
+    shown = made.snapshot()
+    assert [(o.status, o.reason_code) for o in shown.orders] == [
+        ("CANCELLED", ReasonCode.TRADING_HALTED)
+    ]
+    assert shown.trading_state == "ACTIVE"
+
+
 def test_it_stops_with_the_company_and_never_starts_with_it() -> None:
     made = account([100, 100])
     assert order(made, 1) is None

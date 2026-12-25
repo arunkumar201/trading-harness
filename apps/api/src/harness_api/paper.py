@@ -543,7 +543,9 @@ class PaperService:
                                 _only_an_admin_changes_limits(before, after, company_rules)
                                 _only_an_admin_resets(before, after)
                                 if company_rules is not None and action == "trading.halted":
-                                    await company.stop_too(session, company_rules, reason)
+                                    await company.stop_too(
+                                        session, self.account_id, company_rules, reason
+                                    )
                                 touched = _touched(before, after, events)
                                 ended = document.finished_in(after)
                                 await self._copy_orders(session, touched, ended)
@@ -677,6 +679,7 @@ class PaperService:
     ) -> bool:
         """Save on top of ``version``. False when another process was first."""
         now, saved, counts = datetime.now(UTC), document.split(after), company.figures(use)
+        counts["missed_stop"] = False  # ``follow`` came before any change
         if before is None:
             try:
                 await session.execute(

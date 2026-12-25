@@ -632,9 +632,10 @@ sends `"own_accounts":true`. Then:
   sets it) and lose `max_day_loss` in a session (₹3 lakh). A buy over that is refused with `COMPANY_EXPOSURE` or `COMPANY_DAILY_LOSS`,
   and a waiting one is checked again before it fills. Sells go on. The reason doesn't say what the others hold. Two orders at the same
   moment can't both pass. An account counts with the prices it was last saved at.
-- **A stop** by anyone who may trade stops every account, also one that opens later. `ACTIVE` by an admin starts them all again, but not
-  one whose own loss limit or books stand in the way. `REDUCING` by a trader makes the others stricter, and never freer. A loss limit
-  stops only the account that reached it.
+- **A stop** by anyone who may trade stops every account, also one that opens later. One that misses it, because it isn't open just then
+  or the organisation is back at one account for a while, takes no order through it: its waiting orders are cancelled when it is used
+  again, also after trading was started. `ACTIVE` by an admin starts them all again, but not one whose own loss limit or books stand in
+  the way. `REDUCING` by a trader makes the others stricter, and never freer. A loss limit stops only the account that reached it.
 - **Reset** is for the caller's own account.
 - **Someone who leaves** keeps a closed account: it is as it was at that moment, nothing in it can change or fill, it is in no total, and
   it is in the download of the organisation. Someone new with the same name gets a new one. A user who is turned off keeps theirs open.
