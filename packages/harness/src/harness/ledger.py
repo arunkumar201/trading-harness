@@ -21,7 +21,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from harness.domain import RUPEES, CurrencyMismatch
+from harness.domain import RUPEES, CurrencyMismatch, Money
 from harness.money import ZERO, money
 from harness.orders import Side
 
@@ -229,6 +229,8 @@ class Ledger:
             raise UnbalancedEntry(f"entry {entry.sequence} doesn't sum to zero")
         if any(v != money(v) for v in entry.postings.values()):
             raise UnbalancedEntry(f"entry {entry.sequence} isn't in whole paise")
+        for amount in entry.postings.values():
+            Money(amount, entry.currency)  # refuses one that says it is in another currency
         self._entries.append(entry)
         return True
 

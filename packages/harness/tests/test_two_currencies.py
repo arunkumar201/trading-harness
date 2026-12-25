@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from harness.domain import CurrencyMismatch
+from harness.domain import CurrencyMismatch, Money
 from harness.ledger import Entry
 from harness.market import ShareAction
 from harness.orders import OrderTicket, OrderView
@@ -370,6 +370,18 @@ def test_a_purse_that_the_ledger_has_not_goes_when_the_books_are_rebuilt() -> No
     assert again.rebuild_from_ledger(**PERSON)
     assert again.reconcile() == []
     assert balance(again, "USD")["cash"] == 0
+
+
+@pytest.mark.parametrize("currency", ["INR", "USD"])
+def test_a_correction_with_amounts_of_another_currency_books_nothing(currency: str) -> None:
+    account = desk()
+    before = account.to_state()
+    other = {"INR": "USD", "USD": "INR"}[currency]
+    postings = {"cash": Money("5.00", other), "charges": Money("-5.00", other)}
+    with pytest.raises(CurrencyMismatch):
+        account.correct(postings, currency=currency, **PERSON)
+    assert account.to_state() == before
+    assert account.reconcile() == []
 
 
 def test_a_posting_in_the_wrong_currency_is_an_error() -> None:
