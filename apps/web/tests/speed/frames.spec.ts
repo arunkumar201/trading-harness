@@ -10,7 +10,7 @@ const ROWS = 100;
 const CHANGES_PER_SECOND = 2000;
 const SECONDS = 20;
 /** As the backend: changes within this time share an event. See `_TOGETHER` in quotes.py. */
-const TOGETHER_MS = 50;
+const TOGETHER_MS = 20;
 /** The target of the 95th percentile. It is reported and fails nothing: machines differ too much. */
 const TARGET_MS = 32;
 
