@@ -103,6 +103,8 @@ class Index:
         # "bse tcs" and "BSE:TCS" ask for one exchange. "bse" alone may be the start of a name.
         first, *rest = re.split(r"[:\s]+", query)
         named = first.upper() if rest and first in ("nse", "bse") else None
+        if named and any(entry.words.startswith(query) for entry in self.entries):
+            named = None  # a company's own name, such as "BSE Limited"
         if named:
             query = " ".join(rest)
         if not query:

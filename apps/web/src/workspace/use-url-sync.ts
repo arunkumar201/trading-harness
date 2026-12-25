@@ -109,7 +109,11 @@ export function useUrlSync(wide: boolean): boolean {
     const asked: View = { symbol, interval, left, dock, right, hide, list, backtest, research };
     const priced = data?.instruments.map((item) => item.symbol) ?? [];
     const listed = found?.listings.map((item) => item.symbol) ?? [];
-    if (failed) listed.push(usePreferences.getState().symbol);
+    if (failed) {
+      // Nobody may be moved, and no list replaced, because the lookup told nothing.
+      const { symbol: chosen, watchlist } = usePreferences.getState();
+      listed.push(chosen, ...watchlist, ...(symbol ? [symbol] : []));
+    }
     const invented = found?.invented ?? [];
     isShowing.current = true;
     if (invented.length) usePreferences.getState().dropInvented(invented);

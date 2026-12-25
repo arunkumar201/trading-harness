@@ -10,7 +10,9 @@ from pathlib import Path
 
 import httpx
 from api_support import Client
+from harness.connectors import MarketConnector
 from harness.market import SyntheticProvider
+from harness.tools import Health
 from harness_api.app import create_app
 from harness_api.db import ListingRow
 from harness_api.services import Overrides
@@ -141,3 +143,8 @@ async def test_a_bse_share_is_read_by_its_scrip_code(database_url: str, tmp_path
         assert [i["symbol"] for i in priced] == ["INFY"]
         ticket = {"symbol": "BSE:INFY", "side": "BUY", "quantity": 1}
         assert (await client.post("/api/v1/paper/orders", json=ticket)).status_code >= 400
+
+
+async def test_an_empty_price_store_is_not_an_old_price(tmp_path: Path) -> None:
+    health, said = await MarketConnector(stored(tmp_path / "bars")).status()
+    assert (health, said) == (Health.NOT_CONFIGURED, "No daily prices are stored yet.")

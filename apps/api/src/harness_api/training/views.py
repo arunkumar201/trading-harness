@@ -237,10 +237,12 @@ async def price_source(app: Services) -> TrainingPrices:
                 "The app runs on made-up prices. A model of them shows how training works. It can "
                 "never be promoted."
             )
+        elif meta.as_of is None:
+            detail = "No daily prices loaded yet. Load past days in the Data panel."
         elif not meta.adjusted:
             detail = "No splits and bonuses are loaded. A model can't be trained without them."
         return TrainingPrices(
-            ready=meta.adjusted,
+            ready=meta.adjusted and meta.as_of is not None,
             is_sample=provider.synthetic,
             source=meta.source,
             as_of=meta.as_of,

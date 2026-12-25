@@ -193,6 +193,11 @@ def _apply(
         if row.isin != share.isin:
             count["new_isin"] += 1
             report.changes.append(f"new ISIN of {symbol}: {row.isin} to {share.isin}")
+            if row.name.casefold() != share.name.casefold():
+                report.review.append(
+                    f"{symbol} has a new ISIN and a new name, {row.name} to {share.name}. The "
+                    "ticker may have passed to another company."
+                )
         if row.status == "delisted":
             count["relisted"] += 1
             report.changes.append(f"listed again: {symbol}")

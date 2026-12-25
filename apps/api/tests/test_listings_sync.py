@@ -124,6 +124,17 @@ async def test_a_split_changes_the_isin_and_keeps_the_row(sessions: Sessions) ->
     assert report.counts["new_isin"] == 1 and report.counts["new"] == 0
     row = (await rows(sessions))["ALPHA"]
     assert (row.id, row.isin) == (old, isin(9))
+    assert report.review == [], "a split is the same company"
+
+
+async def test_a_ticker_with_a_new_isin_and_name_keeps_the_row_and_is_named(
+    sessions: Sessions,
+) -> None:
+    await sync.take(sessions, listed(share("ALPHA", 1), share("BETA", 2)), now=DAY)
+    taken = listed(share("ALPHA", 9, name="Omega Invented Ltd"), share("BETA", 2))
+    report = await sync.take(sessions, taken, now=later(1))
+    assert report.counts["review"] == 1 and "another company" in report.review[0]
+    assert (await syncs(sessions))[-1].detail == report.review[0]
 
 
 async def test_ticker_and_isin_both_changed_is_named_and_not_merged(sessions: Sessions) -> None:

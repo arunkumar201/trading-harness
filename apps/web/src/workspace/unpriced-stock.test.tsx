@@ -117,6 +117,13 @@ describe("a listed stock without a price", () => {
     expect(preferences().symbol).toBe("NEWCO");
   });
 
+  it("keeps a watchlist of unpriced stocks when the lookup fails", async () => {
+    usePreferences.setState({ watchlist: ["NEWCO", "BSE:NEWCO"], symbol: "RELIANCE" });
+    openAt("", { getListings: () => Promise.reject(new ApiError("unavailable", "Down", 503)) });
+    await chart();
+    expect(preferences().watchlist).toEqual(["NEWCO", "BSE:NEWCO"]);
+  });
+
   it("shows a dash on the watchlist, never a number", async () => {
     usePreferences.setState({ watchlist: ["NEWCO"], symbol: "NEWCO" });
     openAt("");

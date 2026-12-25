@@ -206,3 +206,9 @@ async def test_made_up_prices_search_the_demo_companies_only(client: Client) -> 
     assert await _search(client, "reliance") == []
     looked = (await client.get("/api/v1/market/listings", params={"symbols": "ZELQORA"})).json()
     assert looked["invented"] == [] and len(looked["listings"]) == 1
+
+
+async def test_a_company_name_that_starts_like_an_exchange(real: Client) -> None:
+    await _add(real, _listing(200, "NSE", "BSE", "BSE Limited", "INE118H01025"), _sync("NSE"))
+    assert await _search(real, "bse limited") == ["BSE"]
+    assert await _search(real, "bse tcs") == ["BSE:TCS"]
