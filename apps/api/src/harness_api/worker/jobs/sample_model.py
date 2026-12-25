@@ -57,9 +57,11 @@ def sample_data(provider: MarketDataProvider) -> MarketData:
     )
 
 
-def _train(folder: Path, spec: ForecastSpec, settings: TrainSettings) -> str:
+def _train(folder: Path, spec: ForecastSpec, settings: TrainSettings, commit: str) -> str:
     """Runs in a process of its own, which can be stopped while it trains."""
-    card = recorded_train(folder, spec, settings, lambda: sample_data(loaded()), threads=_THREADS)
+    card = recorded_train(
+        folder, spec, settings, lambda: sample_data(loaded()), commit=commit, threads=_THREADS
+    )
     return card.model_id
 
 
@@ -74,6 +76,7 @@ class SampleModels:
         wanted: bool,
         settings: TrainSettings = SETTINGS,
         clock: Callable[[], datetime] = utc_now,
+        commit: str = "",
     ) -> None:
         """``wanted`` is true only with sample prices."""
         self._models = models
@@ -83,6 +86,7 @@ class SampleModels:
         self._wanted = wanted
         self._settings = settings
         self._clock = clock
+        self._commit = commit
         self._training = 0
 
     def functions(self) -> Mapping[str, JobFunction]:
@@ -107,7 +111,9 @@ class SampleModels:
         self._training += 1
         worker = Worker(self._factory)
         try:
-            model_id = await worker.run(_SECONDS, _train, self._folder, spec, self._settings)
+            model_id = await worker.run(
+                _SECONDS, _train, self._folder, spec, self._settings, self._commit
+            )
         finally:
             worker.stop()
             self._training -= 1

@@ -57,6 +57,8 @@ class Run(Record):
     """A hash of this package's source, which a repeat must match."""
     commit: str
     library_versions: dict[str, str]
+    years: int | None = None
+    """Of history that was asked for. None when the caller did not say."""
     state: Literal["started", "done", "failed"] = "started"
     data: DataFacts | None = None
     model_id: str | None = None
@@ -72,6 +74,7 @@ def recorded_train(
     load: Callable[[], MarketData],
     *,
     commit: str = "",
+    years: int | None = None,
     threads: int = 4,
 ) -> ModelCard:
     """``engine.train`` with a record of the run, also when loading or training fails.
@@ -88,6 +91,7 @@ def recorded_train(
         code_version=source_fingerprint(),
         commit=_commit(commit),
         library_versions=library_versions(),
+        years=years,
     )
     _write(folder, run)
     try:
@@ -129,7 +133,21 @@ def reproduce_run(folder: str | Path, run_id: str, *, threads: int = 4) -> Model
         why = run.error or "it did not finish"
         raise ReproductionError(f"run {run_id} gave no figures to compare: {why}")
     data = InputStore(folder / "inputs").load(run.data.fingerprint)
-    return reproduce(data, run.model_id, FileModelRegistry(folder / "models"), threads=threads)
+    card = reproduce(data, run.model_id, FileModelRegistry(folder / "models"), threads=threads)
+    # That compared the model. The report reads the record, so it has to say the same.
+    # The count of accepted moves is left out: it does not change the prices or their hash.
+    facts = _facts(data).model_copy(update={"large_moves_accepted": run.data.large_moves_accepted})
+    same = {
+        "checks": run.checks == card.checks,
+        "spec": run.spec == card.spec,
+        "settings": run.settings == card.settings,
+        "data": run.data == facts,
+    }
+    if edited := [part for part, held in same.items() if not held]:
+        raise ReproductionError(
+            f"the record of run {run_id} differs from its model or prices in: {', '.join(edited)}"
+        )
+    return card
 
 
 def load_runs(folder: str | Path) -> list[Run]:

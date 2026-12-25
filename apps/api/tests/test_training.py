@@ -91,6 +91,7 @@ async def test_train_read_and_move_a_model(connect: Connect, tmp_path: Path) -> 
         # The run is written down, so that it can be listed and repeated.
         (run,) = load_runs(tmp_path)
         assert (run.state, run.model_id) == ("done", model["id"])
+        assert run.years == LightGbmIntegration().years
         assert (model["stage"], model["approved"], model["is_sample"]) == ("candidate", False, True)
         assert "real_data" in model["failed_checks"]
         assert model["checks"] > len(model["failed_checks"])

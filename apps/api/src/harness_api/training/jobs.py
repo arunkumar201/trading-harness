@@ -115,6 +115,7 @@ def _fit(folder: Path, asked: Asked) -> str:
         asked.settings,
         lambda: training_data(loaded(), asked),
         commit=asked.commit,
+        years=asked.years,
         threads=_THREADS,
     )
     return card.model_id

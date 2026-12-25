@@ -1,5 +1,6 @@
 """Every training run is written down, can be repeated and is reported, the failed ones too."""
 
+import json
 import subprocess
 import sys
 from dataclasses import replace
@@ -139,6 +140,39 @@ def test_the_newest_real_run_decides_and_earlier_ones_are_counted(
     assert "| FAIL |" in verdict(text, 5)
     assert "1 of 2 real runs passed" in verdict(text, 5)
     assert "4 runs: 3 finished, 1 failed, 0 did not finish" in text
+
+
+def test_a_damaged_record_leaves_no_horizon_passing(tmp_path, real, monkeypatch):
+    """It may be a newer run that failed."""
+    check = ReleaseCheck(name="ranks_stocks", passed=True, detail="")
+    monkeypatch.setattr(engine, "release_checks", lambda *a, **k: (check,))
+    monkeypatch.setattr(engine, "real_run_checks", lambda *a: ())
+    recorded_train(tmp_path, H5, SMALL, lambda: real)
+    assert "| PASS |" in verdict(report(tmp_path), 5)
+    (tmp_path / "runs" / "damaged.json").write_text("{")
+    assert "| FAIL |" in verdict(report(tmp_path), 5)
+    assert "1 run record can't be read" in verdict(report(tmp_path), 5)
+
+
+def test_an_edited_record_is_not_reproduced(tmp_path, made_up):
+    recorded_train(tmp_path, H1, SMALL, lambda: made_up, years=15)
+    (run,) = load_runs(tmp_path)
+    assert run.years == 15
+    assert "years 15" in report(tmp_path)
+    path = tmp_path / "runs" / f"{run.run_id}.json"
+    saved = path.read_text()
+    edits = {
+        "checks": lambda record: record["checks"][0].update(passed=True),
+        "spec": lambda record: record["spec"].update(target=0.5),
+        "settings": lambda record: record["settings"].update(seed=99),
+        "data": lambda record: record["data"].update(stocks=999),
+    }
+    for part, change in edits.items():
+        record = json.loads(saved)
+        change(record)
+        path.write_text(json.dumps(record))
+        with pytest.raises(ReproductionError, match=f"record .* differs .*: {part}"):
+            reproduce_run(tmp_path, run.run_id)
 
 
 def test_the_commands_report_and_reproduce(tmp_path, made_up, capsys):

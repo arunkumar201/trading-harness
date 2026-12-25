@@ -47,7 +47,7 @@ def report(folder: str | Path) -> str:
         "",
         "| Trading days | Verdict | Why | Deciding run |",
         "|---|---|---|---|",
-        *(_verdict(spec.horizon, runs) for spec in DEFAULT_SPECS),
+        *(_verdict(spec.horizon, runs, len(broken)) for spec in DEFAULT_SPECS),
         "",
         "## Every run",
         "",
@@ -74,7 +74,7 @@ def _decides(run: Run) -> bool:
     return real and (run.state == "done" or run.too_short)
 
 
-def _verdict(horizon: int, runs: list[Run]) -> str:
+def _verdict(horizon: int, runs: list[Run], damaged: int) -> str:
     answered = [run for run in runs if run.spec.horizon == horizon and _decides(run)]
     if not answered:
         return f"| {horizon} | FAIL | no run on real prices gave an answer | |"
@@ -82,7 +82,10 @@ def _verdict(horizon: int, runs: list[Run]) -> str:
     why = _reasons(newest) or ["every check passed"]
     if len(answered) > 1:
         why.append(f"{sum(map(_passed, answered))} of {len(answered)} real runs passed")
-    said = "PASS" if _passed(newest) else "FAIL"
+    if damaged:
+        records = f"{damaged} run record{'' if damaged == 1 else 's'}"
+        why.insert(0, f"{records} can't be read, so a newer run may have failed")
+    said = "PASS" if _passed(newest) and not damaged else "FAIL"
     return f"| {horizon} | {said} | {_cell('; '.join(why))} | {newest.run_id} |"
 
 
@@ -170,7 +173,7 @@ def _section(run: Run) -> list[str]:
     lines += [
         f"- Code: commit `{run.commit or 'unknown'}`, package `{run.code_version[:16]}`",
         f"- Libraries: {versions}",
-        f"- Settings: features {run.settings.get('features')},"
+        f"- Settings: years {run.years or 'not said'}, features {run.settings.get('features')},"
         f" most_stocks {run.settings.get('most_stocks')}, seed {run.settings.get('seed')}."
         " All of them are in the run's record.",
     ]

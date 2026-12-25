@@ -49,6 +49,7 @@ def _jobs(services: Services) -> Mapping[str, IntegrationJob]:
         services.provider_factory,
         env.forecast_dir,
         wanted=env.sample_models and services.provider.synthetic,
+        commit=env.code_version,
     )
     made = ModelJobs(
         queue,
