@@ -959,7 +959,8 @@ async def test_a_plan_starts_nothing_and_names_steps_gaps_and_cost(store: SqlRun
 
     plan = (await registry.run("plan_research", {"symbol": "zelqora"})).data["plan"]
 
-    assert [s["name"] for s in plan["steps"]] == ["price", "market", "company", "news", "risk"]
+    # Whoever is left out of the plan could not be chosen, and would be left out of the run.
+    assert [s["name"] for s in plan["steps"]] == [s.name for s in SPECIALISTS]
     assert [s["name"] for s in plan["steps"] if not s["optional"]] == ["price", "risk"]
     assert plan["cost"].startswith("Free") and any("No AI model" in g for g in plan["gaps"])
     assert not await store.list_recent()
@@ -975,8 +976,23 @@ async def test_only_the_chosen_researchers_run_and_price_and_risk_always_do(
 
     assert done and done.status is RunStatus.DONE and done.report
     assert {c.agent for c in done.report.claims} == {"price", "news", "risk"}
-    assert "Left out of this run, as you chose: market, company." in done.report.warnings
+    left_out = "Left out of this run, as you chose: market, company, strategy, forecast."
+    assert left_out in done.report.warnings
     assert not any("did not finish" in w for w in done.report.warnings)
+
+
+async def test_a_plan_approved_as_it_stands_runs_every_researcher(store: SqlRunStore) -> None:
+    research = service(store, None)
+    registry = ToolRegistry([AnalystConnector(research, Tools().run)])
+    plan = (await registry.run("plan_research", {"symbol": SYMBOL})).data["plan"]
+
+    ticked = [step["name"] for step in plan["steps"]]
+    await registry.run("start_research", {"symbol": SYMBOL, "researchers": ticked})
+    assert await research.run_one("worker-1")
+
+    (done,) = await store.list_recent()
+    assert done.report and {c.agent for c in done.report.claims} == AGENTS
+    assert not any("Left out" in w for w in done.report.warnings)
 
 
 def test_asking_for_a_plan_starts_nothing() -> None:

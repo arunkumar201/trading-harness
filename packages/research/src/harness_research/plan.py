@@ -33,6 +33,18 @@ _STEPS = {
         "Headlines are not checked facts.",
     ),
     "risk": _Step("Risk", "What weighs against it: falls and weak spells", ("Daily prices",)),
+    "strategy": _Step(
+        "Strategy",
+        "What one simple rule made on the stock and its peers, after costs",
+        ("Daily prices", "A quick backtest, which counts as one of yours"),
+        "One backtest of the past is not proof of what comes next.",
+    ),
+    "forecast": _Step(
+        "Forecast",
+        "What the saved forecasts say, and how far to trust them",
+        ("Saved forecasts",),
+        "A forecast can come from a model that is not proven yet. The report then says so.",
+    ),
 }
 ALWAYS = frozenset({"price", "risk"})
 
@@ -40,6 +52,8 @@ ALWAYS = frozenset({"price", "risk"})
 def research_plan(
     names: tuple[str, ...], limits: Limits, *, has_model: bool, sample_news: bool
 ) -> dict[str, Any]:
+    # A researcher without a step here is an error, not one that the person never hears of.
+    chosen = [(name, _STEPS[name]) for name in names]
     steps = [
         {
             "name": name,
@@ -48,10 +62,9 @@ def research_plan(
             "sources": list(step.sources),
             "optional": name not in ALWAYS,
         }
-        for name in names
-        if (step := _STEPS.get(name))
+        for name, step in chosen
     ]
-    gaps = [step.gap for name in names if (step := _STEPS.get(name)) and step.gap]
+    gaps = [step.gap for _, step in chosen if step.gap]
     if sample_news:
         gaps.append("No news service is connected, so the headlines are made-up samples.")
     if not has_model:
