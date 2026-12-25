@@ -76,6 +76,35 @@ test("runs two backtests and compares them", async ({ page }) => {
   await expect(result.getByRole("note", { name: "Different tests" })).toContainText("slippage");
 });
 
+test("reads the daily leads, opens one on the chart and looks back at past ones", async ({
+  page,
+}) => {
+  await open(page);
+  await page
+    .getByRole("complementary", { name: "Workspace navigation" })
+    .getByRole("button", { name: "Daily Leads" })
+    .click();
+  const leads = page.getByRole("tabpanel", { name: "Leads" });
+  await expect(leads).toContainText(/Prices of \d{1,2} \w{3} \d{4}/);
+  await expect(leads).toContainText("Sample");
+  const card = leads.getByRole("article").nth(1);
+  await expect(card.getByRole("list", { name: "Reasons" })).toBeVisible();
+  await expect(card.getByRole("list", { name: "What speaks against it" })).toBeVisible();
+  await expect(card).toContainText(/A price under ₹/);
+  await expect(card.getByRole("list", { name: "Sources" })).toContainText("Sample daily prices");
+  const stock = (await card.getAttribute("aria-label")) ?? "";
+  await card.getByRole("button", { name: `Open chart of ${stock}` }).click();
+  await expect(page.getByRole("region", { name: "Chart" }).getByRole("heading")).toContainText(
+    stock,
+  );
+  await leads.getByRole("button", { name: "Evening brief" }).click();
+  await expect(leads.getByRole("list", { name: "Researched leads" })).toContainText(
+    "What speaks against the lead",
+  );
+  await leads.getByRole("button", { name: "Past leads" }).click();
+  await expect(leads.getByRole("table", { name: "Past leads" })).toContainText(stock);
+});
+
 test("draws every timeframe and keeps the choice after a reload", async ({ page }) => {
   await open(page);
   for (const name of ["1m", "5m", "15m", "1h", "1W"]) {
