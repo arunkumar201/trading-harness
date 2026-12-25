@@ -1,6 +1,6 @@
 # trading-harness
 
-A research and paper-trading app for NSE and BSE: a web workspace, a FastAPI backend with a chat agent, and Python packages for market data, backtests, research, forecasts and alerts. It places no real orders.
+A research and paper-trading app for NSE and BSE: a web workspace, a FastAPI backend with a chat agent, and Python packages for market data, backtests, research, forecasts and alerts. It places no real orders unless the operator turns that on for the brokers people connect, and then only ones a person confirms. See `docs/brokers.md`.
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/arunkumar201/trading-harness?quickstart=1)
 

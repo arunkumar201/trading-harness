@@ -239,6 +239,16 @@ class PaperService:
         now, reason = _trading(state)
         return now, reason, self.books
 
+    async def gate(self, session: AsyncSession) -> tuple[TradingState, RiskLimits]:
+        """The trading state and the limits as ``session`` sees them, for an order that goes to a
+        broker. Call ``look`` first, outside the transaction: that checks the books."""
+        if self.books.status in ("pending", "unreadable"):
+            return "HALTED", RiskLimits()
+        _, state = await self._load(session)
+        if state is None:
+            return "ACTIVE", RiskLimits()
+        return _trading(state)[0], RiskLimits.model_validate(state["limits"])
+
     # --- using the account ----------------------------------------------------------------------
 
     async def snapshot(self) -> AccountSnapshot:

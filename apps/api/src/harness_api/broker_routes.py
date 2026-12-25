@@ -10,6 +10,7 @@ from starlette.types import Receive, Scope, Send
 from harness_api import schemas
 from harness_api.http import json_response
 from harness_api.routes import (
+    CONFIRM_ERRORS,
     CONFLICT,
     FRESH,
     TRADER,
@@ -26,6 +27,19 @@ BROKERS, KEYS = "brokers", "assistant keys"
 
 @api.get("/brokers", response_model=schemas.BrokerList, dependencies=[VIEWER], tags=[BROKERS])
 async def brokers(app: App) -> Response:
+    return json_response(await app.brokers.view())
+
+
+@api.put(
+    "/brokers/{broker}/keys",
+    response_model=schemas.BrokerList,
+    responses=CONFLICT,
+    dependencies=[TRADER, FRESH],
+    tags=[BROKERS],
+)
+async def save_broker_keys(app: App, broker: Id, body: schemas.BrokerKeysRequest) -> Response:
+    """Kept encrypted and never shown again. It ends the login made with the keys before."""
+    await app.brokers.save_keys(broker, body.keys)
     return json_response(await app.brokers.view())
 
 
@@ -63,7 +77,7 @@ async def finish_broker_login(
     tags=[BROKERS],
 )
 async def disconnect_broker(app: App, broker: Id) -> Response:
-    """Forgets the token and ends the broker session."""
+    """Forgets the keys and the token, and ends the broker session."""
     await app.brokers.disconnect(broker)
     return json_response(await app.brokers.view())
 
@@ -78,6 +92,56 @@ async def disconnect_broker(app: App, broker: Id) -> Response:
 async def broker_portfolio(app: App, broker: Id) -> Response:
     """Read from the broker now, and not stored. 409 when a login is needed first."""
     return json_response(await app.brokers.portfolio(broker))
+
+
+@api.get(
+    "/brokers/{broker}/orders",
+    response_model=schemas.BrokerOrderList,
+    responses=CONFLICT,
+    dependencies=[VIEWER],
+    tags=[BROKERS],
+)
+async def broker_orders(app: App, broker: Id) -> Response:
+    """The caller's own orders made here, newest first, as the broker has them now."""
+    return json_response(await app.broker_orders.orders(broker))
+
+
+@api.post(
+    "/brokers/{broker}/orders/preview",
+    status_code=201,
+    response_model=schemas.BrokerOrderView,
+    responses=CONFLICT,
+    dependencies=[TRADER],
+    tags=[BROKERS],
+)
+async def preview_broker_order(app: App, broker: Id, body: schemas.BrokerOrderRequest) -> Response:
+    """Runs every check and keeps a draft for 5 minutes. Nothing is sent to the broker."""
+    return json_response(await app.broker_orders.preview(broker, body), 201)
+
+
+@api.post(
+    "/brokers/{broker}/orders/{order_id}/confirm",
+    response_model=schemas.BrokerOrderView,
+    responses=CONFIRM_ERRORS,
+    dependencies=[TRADER, FRESH],
+    tags=[BROKERS],
+)
+async def confirm_broker_order(app: App, broker: Id, order_id: Id) -> Response:
+    """Runs every check again and sends the order, once. A repeat returns the same order. Read
+    `status`: the broker may have rejected it, or it may be `unknown`."""
+    return json_response(await app.broker_orders.confirm(broker, order_id))
+
+
+@api.delete(
+    "/brokers/{broker}/orders/{order_id}",
+    response_model=schemas.BrokerOrderView,
+    responses=CONFLICT,
+    dependencies=[TRADER],
+    tags=[BROKERS],
+)
+async def cancel_broker_order(app: App, broker: Id, order_id: Id) -> Response:
+    """Throws a draft away, or asks the broker to cancel. Works while trading is stopped."""
+    return json_response(await app.broker_orders.cancel(broker, order_id))
 
 
 # Seeing and removing your own is for every role: whoever is made a viewer must be able to.

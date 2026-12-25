@@ -22,6 +22,7 @@ from harness_api.db import (
     AssistantSettingsRow,
     AssistantSkillRow,
     BrokerConnectionRow,
+    BrokerOrderRow,
     CompanyIdentityRow,
     GoalRow,
     GuideRow,
@@ -308,6 +309,7 @@ class Users:
             await session.execute(
                 delete(BrokerConnectionRow).where(BrokerConnectionRow.owner_id == user.id)
             )
+            await session.execute(delete(BrokerOrderRow).where(BrokerOrderRow.owner_id == user.id))
             await session.execute(
                 delete(CompanyIdentityRow).where(CompanyIdentityRow.user_id == user.id)
             )

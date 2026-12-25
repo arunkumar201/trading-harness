@@ -609,8 +609,39 @@ class BrokerConnectionRow(Tenant, Base):
     state_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
     account_label: Mapped[str | None] = mapped_column(String(64))
     sealed: Mapped[str | None] = mapped_column(Text)  # the broker's token, encrypted
+    sealed_keys: Mapped[str | None] = mapped_column(Text)  # what the person gave to log in with
     expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
     connected_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class BrokerOrderRow(Tenant, Base):
+    """An order that a person sends to their own broker. See ``harness_api.broker_orders``."""
+
+    __tablename__ = "broker_orders"
+    __table_args__ = (
+        Index("ix_broker_orders_owner", "owner_id", "broker", "created_at"),
+        Index("ix_broker_orders_sent", "organisation_id", "sent_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(32))
+    broker: Mapped[str] = mapped_column(String(32))
+    demo: Mapped[bool]
+    client_order_id: Mapped[str] = mapped_column(String(20), unique=True)  # ours, at the broker
+    symbol: Mapped[str] = mapped_column(String(32))
+    exchange: Mapped[str] = mapped_column(String(8))
+    side: Mapped[str] = mapped_column(String(4))
+    quantity: Mapped[int]
+    price: Mapped[Decimal] = mapped_column(Amount)
+    currency: Mapped[str] = mapped_column(String(3))
+    # draft, sending, open, filled, cancelled, rejected or unknown
+    status: Mapped[str] = mapped_column(String(16))
+    filled_quantity: Mapped[int]
+    broker_order_id: Mapped[str | None] = mapped_column(String(64))
+    message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)  # as a draft
+    sent_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class McpKeyRow(Tenant, Base):

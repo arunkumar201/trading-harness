@@ -6,9 +6,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 
+from harness.brokers.trading import Exchange
 from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
 from harness.money import Rupees
+from harness.orders import Side
 from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
@@ -80,7 +82,7 @@ class ServiceView(ConnectorStatus):
 class ServicesView(BaseModel):
     services: list[ServiceView]
     chat: ChatMode
-    live_trading: Literal[False]
+    live_trading: bool = Field(description="People may send real orders to their own brokers.")
     trading: TradingView
 
 
@@ -1546,10 +1548,20 @@ class PlanRequest(_Body):
     plan: PlanKey
 
 
+class BrokerKey(BaseModel):
+    name: str
+    label: str
+    secret: bool = Field(description="Hide it while it is typed. It is never sent back.")
+
+
 class BrokerView(BaseModel):
     id: str
     title: str
     sample: bool = Field(description="A practice broker inside this app, with made-up figures.")
+    demo: bool = Field(description="A demo account of the broker's own: no real money.")
+    can_order: bool = Field(description="This server's settings let orders be sent to it.")
+    keys: list[BrokerKey] = Field(description="What to copy from the broker and save first.")
+    keys_saved: bool
     markets: list[str]
     currencies: list[str]
     notice: str = Field(description="What to read before connecting.")
@@ -1574,7 +1586,58 @@ class BrokerLogin(BaseModel):
 
 class BrokerCallbackRequest(_Body):
     state: str = Field(min_length=1, max_length=200)
-    code: str = Field(min_length=1, max_length=1024)
+    code: str = Field(
+        default="", max_length=1024, description="Empty where the login needs only the keys."
+    )
+
+
+class BrokerKeysRequest(_Body):
+    keys: dict[str, SecretStr] = Field(
+        max_length=10, description="One value for each name in the broker's `keys`."
+    )
+
+
+class BrokerOrderRequest(_Body):
+    """A limit order for whole shares, for delivery, good for the day."""
+
+    symbol: str = Field(min_length=1, max_length=32, pattern=r"^[A-Z0-9][A-Z0-9&.-]*$")
+    exchange: Exchange
+    side: Side
+    quantity: int = Field(ge=1, le=100_000, strict=True)
+    price: Decimal = Field(
+        gt=0, max_digits=12, decimal_places=2, description="In rupees, or US dollars for `US`."
+    )
+
+
+class BrokerOrderView(BaseModel):
+    id: str
+    broker: str
+    demo: bool
+    symbol: str
+    exchange: Exchange
+    side: Side
+    quantity: int
+    price: str
+    currency: str
+    value: str = Field(description="Quantity times price, before the broker's charges.")
+    status: Literal["draft", "sending", "open", "filled", "cancelled", "rejected", "unknown"] = (
+        Field(description="`unknown`: the broker may have it. Look there, never send it again.")
+    )
+    filled_quantity: int
+    client_order_id: str = Field(description="Ours. The broker has it too.")
+    broker_order_id: str | None
+    message: str | None = Field(description="Why it was rejected, or isn't known.")
+    created_at: datetime
+    expires_at: datetime = Field(description="Until when a draft can be confirmed.")
+    sent_at: datetime | None
+
+
+class BrokerOrderList(BaseModel):
+    """The newest 100."""
+
+    orders: list[BrokerOrderView]
+    up_to_date: bool = Field(description="False when the broker could not be asked just now.")
+    note: str | None = Field(description="Why not.")
 
 
 class McpKeyView(BaseModel):

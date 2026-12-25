@@ -21,7 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 sys.path.insert(0, str(Path(__file__).parent))  # tests run in importlib mode
 
 from api_support import PROVIDER, Client, Connect, make_provider
+from broker_support import Connectors
 from core_support import PERSON, ReplayedCore, empty
+from harness.brokers import real_connectors
 from harness.testing import SessionClock
 from harness_api.app import create_app
 from harness_api.context import Caller, set_caller
@@ -332,6 +334,10 @@ def no_mail(*_: Any) -> None:
     raise AssertionError("this test sends no e-mail")
 
 
+def no_broker(request: httpx.Request) -> httpx.Response:
+    raise AssertionError(f"no test reaches a real broker, but {request.url.host} was asked")
+
+
 @pytest.fixture(scope="session")
 def migrated(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """An empty SQLite database at the newest migration. A copy takes no time, and the thirty
@@ -365,6 +371,7 @@ def connect(database_url: str, migrated: Path) -> Connect:
         core: httpx.AsyncBaseTransport | None = None,
         company: httpx.AsyncBaseTransport | None = None,
         mail: SmtpSend = no_mail,
+        connectors: Connectors = real_connectors,
         **settings: Any,
     ) -> AsyncIterator[Client]:
         if worldmonitor is not None:
@@ -378,7 +385,11 @@ def connect(database_url: str, migrated: Path) -> Connect:
                 provider_factory=make_provider,
                 clock=SessionClock(PROVIDER),
                 chat_model=model,
-                transports={"worldmonitor": worldmonitor} if worldmonitor else {},
+                transports={
+                    "brokers": httpx.MockTransport(no_broker),
+                    **({"worldmonitor": worldmonitor} if worldmonitor else {}),
+                },
+                connectors=connectors,
                 core_transport=core,
                 company_transport=company,
                 send_mail=mail,

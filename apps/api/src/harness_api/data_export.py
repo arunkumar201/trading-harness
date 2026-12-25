@@ -5,7 +5,8 @@ the public prices, news and forecasts that every organisation sees.
 
 Two more rules decide what goes in. A secret never does: no password hash, authenticator secret,
 recovery code or session key. And nobody gets another person's private work: chats, backtests,
-research, goals and order drafts are only in the download of whoever made them, for an admin too.
+research, goals, order drafts and orders at a broker of one's own are only in the download of
+whoever made them, for an admin too.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from harness_api.db import (
     BacktestRow,
     Base,
     BrokerConnectionRow,
+    BrokerOrderRow,
     ChatAttachmentRow,
     ConversationRow,
     CustomerLimitRow,
@@ -119,7 +121,8 @@ factor_tests.json   your tests in the factor lab and their results
 research.json       your research runs and their reports
 order_drafts.json   orders that the chat prepared for you
 goals.json          the goals you set, with the report of every run
-brokers.json        the brokers you connected, without their login tokens
+brokers.json        the brokers you connected, without your keys and their login tokens
+broker_orders.json  the orders you made here for your own brokers, as this app last saw them
 assistant_keys.json the keys you made for your own assistant, without the keys themselves
 activity.json       what the activity log says about you: sign-ins, orders and changes
 
@@ -157,8 +160,9 @@ server with several customers the numbers have gaps, where the entries are anoth
 
 Not in here:
 - passwords, two-step sign-in secrets and sessions
-- chats, backtests, research, goals and order drafts. They are private to whoever made them, for an
-  admin too. Each person downloads their own under Account, Your data
+- chats, backtests, research, goals, order drafts and orders at people's own brokers. They
+  are private to whoever made them, for an admin too. Each person downloads
+  their own under Account, Your data
 - market prices, which belong to the exchange or the supplier they came from
 
 This is a copy to read or to move elsewhere. It is not a backup: it can't be loaded back.
@@ -305,6 +309,13 @@ class DataExport:
             ),
         )
         await archive.rows(
+            "broker_orders.json",
+            self._read(
+                select(BrokerOrderRow).where(BrokerOrderRow.owner_id == who.owner),
+                lambda row: _all_columns(row, without=("owner_id", "organisation_id")),
+            ),
+        )
+        await archive.rows(
             "assistant_keys.json",
             self._read(
                 select(McpKeyRow).where(McpKeyRow.owner_id == who.owner),
@@ -417,6 +428,7 @@ class DataExport:
                 ("backtests", BacktestRow.owner_id),
                 ("order_drafts", OrderDraftRow.owner_id),
                 ("goals", GoalRow.owner_id),
+                ("broker_orders", BrokerOrderRow.owner_id),
                 ("research", research.c.requested_by),
             ):
                 counted = select(owner, func.count()).group_by(owner)

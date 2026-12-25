@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
@@ -86,8 +87,14 @@ class Settings(BaseSettings):
     # Encrypts where the alerts of each organisation go: webhooks and bot tokens. Without it none
     # can be set up in the app.
     alert_targets_secret: SecretStr | None = None
-    # Encrypts the login tokens of people's brokers. Without it only the practice broker connects.
+    # Encrypts the keys and login tokens of people's brokers. Without it only the practice ones
+    # connect.
     broker_tokens_secret: SecretStr | None = None
+    # Which orders a person may send to their own broker: none, only those to a broker's demo
+    # account, or all. A person confirms each one.
+    broker_orders: Literal["off", "demo", "live"] = "off"
+    # The most that one order in US dollars may be worth. Orders in rupees have the risk limits.
+    broker_max_order_usd: Decimal = Field(default=Decimal(1000), gt=0)
     # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
     two_step_secret: SecretStr | None = None
     # Where people open the app, such as https://trade.example.com. It goes in e-mails and to a

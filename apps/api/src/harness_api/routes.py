@@ -94,7 +94,7 @@ api = APIRouter(
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
 _LISTING = re.compile(rf"(BSE:)?{_SYMBOL.pattern}")
 _SYMBOLS = rf"^{_SYMBOL.pattern}(,{_SYMBOL.pattern})*$"  # RELIANCE,TCS
-_CONFIRM_ERRORS = _errors(409, 410)
+CONFIRM_ERRORS = _errors(409, 410)
 _FIRST_DAY, _LAST_DAY = date(2000, 1, 1), date(2100, 1, 1)
 # /readyz is open to everyone, so it never gives the reason of a stop: a person may have typed it.
 _BOOKS_DETAIL = {
@@ -264,7 +264,7 @@ async def services(app: App, who: Who) -> Response:
                 "mode": "gemini" if app.chat_model_name else "commands",
                 "model": app.chat_model_name,
             },
-            "live_trading": False,
+            "live_trading": app.settings.broker_orders == "live",
             "trading": await trading_now(app),
         }
     )
@@ -920,7 +920,7 @@ async def list_drafts(app: App) -> Response:
 @api.post(
     "/paper/drafts/{draft_id}/confirm",
     response_model=OrderView,
-    responses=_CONFIRM_ERRORS,
+    responses=CONFIRM_ERRORS,
     tags=["paper"],
     dependencies=[TRADER],
 )
@@ -934,7 +934,7 @@ async def confirm_draft(app: App, draft_id: Id, body: schemas.ConfirmDraftReques
 @api.delete(
     "/paper/drafts/{draft_id}",
     status_code=204,
-    responses=_CONFIRM_ERRORS,
+    responses=CONFIRM_ERRORS,
     tags=["paper"],
     dependencies=[TRADER],
 )

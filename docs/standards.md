@@ -28,7 +28,9 @@ The rules every person and every agent follows in this repo. CI enforces the one
 
 ## Rules that protect money
 
-1. Live trading is off. No code path sends an order to a real broker.
+1. Live trading is off unless the operator sets `BROKER_ORDERS`. A real broker is reached only through `harness.brokers`,
+   and an order only through `harness_api/broker_orders.py`: a limit order for whole shares that a person confirms, checked
+   against the kill switch and the limits, sent once and never again. No agent, tool or goal can reach it.
 2. Every paper order passes the risk limits in code. An AI model can ask for an order, never skip a limit.
 3. Prices, money and quantities in orders and ledgers use `Decimal` or whole paise, never `float`.
 4. Times carry a timezone. Store UTC, show IST, and take trading days from the exchange calendar.

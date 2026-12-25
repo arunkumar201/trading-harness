@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from api_support import Client, Connect
+from broker_support import Fakes
 from harness_api.context import Caller, Role, acting_as
 from harness_api.db import IntegrationRow
 from test_organisations import BETA, ORDER, OTHER_PASSWORD, two
@@ -35,7 +36,9 @@ NOT_HERE = re.compile(
 # Several kinds of things are called ``run_id``. Any other path means a backtest.
 RUNS = {"/research/runs/": "research_run", "/factor-runs/": "factor_run"}
 # Off by default, and off they would refuse everything.
-SWITCHED_ON = ("vibe_factors", "live_analysis", "ai_research")
+SWITCHED_ON = ("vibe_factors", "live_analysis", "ai_research", "alpaca")
+BROKER = "brokers/alpaca-paper"
+BROKER_ORDER = {"symbol": "AAPL", "exchange": "US", "side": "BUY", "quantity": 1, "price": "1.00"}
 BODIES: dict[str, dict[str, Any]] = {
     "PATCH /users/{name}": {"role": "viewer"},
     "PATCH /chat/conversations/{conversation_id}": {"title": "Mine now"},
@@ -53,6 +56,9 @@ BODIES: dict[str, dict[str, Any]] = {
         "weekdays": [],
         "ends_on": "2099-01-01",
     },
+    "PUT /brokers/{broker}/keys": {"keys": {"api_key": "x", "api_secret": "x"}},
+    "POST /brokers/{broker}/orders/preview": BROKER_ORDER,
+    "POST /brokers/{broker}/orders/{order_id}/confirm": {},
     "PATCH /goals/{goal_id}": {"paused": True},
     "PATCH /paper/orders/{order_id}": {"quantity": 1},
     "PUT /assistant/skills/{skill_id}": {"name": "x", "description": "x", "body": "x"},
@@ -117,8 +123,11 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     bot = {"bot_token": f"99999:{MARK}{'x' * 30}", "chat_id": f"@{MARK}"}
     assert (await client.put(f"{V1}/alert-targets/telegram", json=bot)).is_success
     key = await post("/mcp-keys", {"name": MARK})
-    login = await post("/brokers/practice/connect", {})
-    await post("/brokers/practice/callback", {"state": login["state"], "code": "practice"})
+    keys = {"api_key": f"{MARK}-key", "api_secret": f"{MARK}-secret"}
+    assert (await client.put(f"{V1}/{BROKER}/keys", json={"keys": keys})).is_success
+    login = await post(f"/{BROKER}/connect", {})
+    await post(f"/{BROKER}/callback", {"state": login["state"]})
+    at_broker = await post(f"/{BROKER}/orders/preview", BROKER_ORDER)
     today = client.services.goals._clock().date().isoformat()
     goal = {"text": f"{MARK} my watchlist", "at": "18:00", "weekdays": [], "ends_on": today}
     goals = (await post("/goals", goal))["goals"]
@@ -143,7 +152,8 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "skill_id": skills[0]["id"],
         "fact_id": facts[0]["id"],
         "attachment_id": attachment["id"],
-        "broker": "practice",
+        "broker": "alpaca-paper",
+        "broker_order": at_broker["id"],
         "key_id": key["id"],
     }
     tools = {
@@ -157,7 +167,14 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
 async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect) -> None:
     secret = "k" * 40
     # Without live prices an alert can't be made.
-    async with two(connect, alert_targets_secret=secret, live_sample_ticks_per_second=1) as (
+    async with two(
+        connect,
+        alert_targets_secret=secret,
+        live_sample_ticks_per_second=1,
+        connectors=Fakes(),
+        broker_tokens_secret=secret,
+        broker_orders="demo",
+    ) as (
         first,
         other,
     ):
@@ -173,6 +190,7 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
                 *("paper/orders", "users", "invitations", "chat/conversations", "audit"),
                 *("alert-targets", "factor-runs", "admin/ai-usage"),
                 *("goals", "brokers", "mcp-keys", "assistant/skills", "assistant/memory"),
+                f"{BROKER}/orders",
             )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 
@@ -192,8 +210,11 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
             names = set(re.findall(r"\{(\w+)\}", path)) - {"symbol", "id"}
             assert names <= addresses.keys(), f"{path} needs an id in their_ids"
             run = next((kind for part, kind in RUNS.items() if part in path), "run_id")
+            order = "broker_order" if "/brokers/" in path else "order_id"
             address = path.format(
-                **addresses | {"run_id": addresses[run]}, symbol="ZELQORA", id="brent"
+                **addresses | {"run_id": addresses[run], "order_id": addresses[order]},
+                symbol="ZELQORA",
+                id="brent",
             )
             for method in map(str.upper, methods):
                 key = f"{method} {path.removeprefix(V1)}"

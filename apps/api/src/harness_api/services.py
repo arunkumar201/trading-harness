@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
-from collections.abc import Coroutine, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from functools import partial
@@ -12,7 +12,9 @@ from typing import Any
 
 import httpx
 import structlog
-from harness.brokers import all_brokers
+from harness.brokers import Broker, all_brokers, real_connectors
+from harness.brokers.trading import Trader
+from harness.brokers.wire import new_client
 from harness.connectors import MarketConnector
 from harness.market import MarketDataProvider, listings, market_overview
 from harness.paper import Clock, utc_now
@@ -49,6 +51,7 @@ from harness_api.billing import Billing, Meter, SampleBilling
 from harness_api.billing.ai import AiMeter
 from harness_api.billing.alerts import MeteredAlerts
 from harness_api.broker_connections import BrokerConnections, BrokerTools
+from harness_api.broker_orders import BrokerOrders
 from harness_api.bus import RedisBus
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
@@ -81,6 +84,7 @@ from harness_api.goals import Goals
 from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.ideas import IdeaStore
+from harness_api.integrations.broker import SWITCH_OF
 from harness_api.integrations.parts import Connectors
 from harness_api.integrations.switches import Switches
 from harness_api.intraday import fill_orders, sample_trades
@@ -123,9 +127,13 @@ class Overrides:
     clock: Clock = utc_now
     warm_up: bool = True
     chat_model: BaseChatModel | None = None
-    # In place of the network, by the id of an integration.
+    # In place of the network, by the id of an integration. All brokers share "brokers".
     transports: Mapping[str, httpx.AsyncBaseTransport] = field(default_factory=dict)
     company_transport: httpx.AsyncBaseTransport | None = None  # the internet, for company sign-in
+    # The real and demo brokers: what reads, and apart from it what sends orders.
+    connectors: Callable[[httpx.AsyncClient, Clock], tuple[list[Broker], list[Trader]]] = (
+        real_connectors
+    )
     send_mail: SmtpSend = smtp_send
     core_transport: httpx.AsyncBaseTransport | None = None
 
@@ -162,6 +170,8 @@ class Services:
     registry: ToolRegistry
     runner: ToolRunner
     brokers: BrokerConnections
+    broker_orders: BrokerOrders
+    broker_client: httpx.AsyncClient
     goals: Goals
     leads: LeadStore
     ideas: IdeaStore
@@ -227,6 +237,8 @@ class Services:
         await self.pool.close()
         if self.relay is not None:
             await self.relay.close()
+        await self.broker_orders.close()
+        await self.broker_client.aclose()
         await self.integrations.close()
         await self.worldmonitor.close()
         await self.mail.close()
@@ -411,11 +423,30 @@ async def build_services(
     registry.register(ScreenConnector(provider))
     leads = LeadStore(sessions)
     registry.register(LeadConnector(leads, provider, overrides.clock))
+    broker_client = new_client(overrides.transports.get("brokers"))
+    real, traders = overrides.connectors(broker_client, overrides.clock)
+    demo_only = settings.broker_orders == "demo"
     brokers = BrokerConnections(
         sessions,
         audit,
-        all_brokers(provider, overrides.clock),
+        [*all_brokers(provider, overrides.clock), *real],
         settings.broker_tokens_secret,
+        switched_on=lambda broker: broker in SWITCH_OF and integrations.is_on(SWITCH_OF[broker]),
+        can_order=frozenset(
+            trader.id
+            for trader in traders
+            if settings.broker_orders != "off" and (trader.demo or not demo_only)
+        ),
+        clock=overrides.clock,
+    )
+    # Only this gets what can send an order. A worker has nobody at the screen, so it gets none.
+    broker_orders = BrokerOrders(
+        sessions,
+        audit,
+        brokers,
+        traders if trading else (),
+        papers.ours,
+        settings,
         clock=overrides.clock,
     )
     registry.register(BrokerTools(brokers))
@@ -583,6 +614,8 @@ async def build_services(
         registry=registry,
         runner=runner,
         brokers=brokers,
+        broker_orders=broker_orders,
+        broker_client=broker_client,
         goals=Goals(sessions, audit, clock=overrides.clock),
         leads=leads,
         ideas=IdeaStore(sessions),

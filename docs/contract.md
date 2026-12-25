@@ -67,7 +67,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /healthz` | `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books,"accounts":Books},"detail":str\|null}`. `accounts` is the worst of the books of every other organisation, looked at every 10 seconds at most. No login, so `detail` is a fixed sentence about the books that names nobody. The reason of a stop is in `/services` |
 | `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total` the `monitoring_*` numbers of the alerts, and those of the process, such as its memory. No login; nginx hides it |
-| `GET /api/v1/services` | `{"services":[ConnectorStatus and "setup":str\|null], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}`. `setup` names the settings and commands that switch a service on, for an admin only; `detail` never does |
+| `GET /api/v1/services` | `{"services":[ConnectorStatus and "setup":str\|null], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": bool, "trading":{"state","reason","books":Books,"differences":[str]}}`. `setup` names the settings and commands that switch a service on, for an admin only; `detail` never does. `live_trading` is true only with `BROKER_ORDERS=live`: then people may send real orders to their own brokers |
 | `GET /api/v1/status` | `StatusView` below: each part of the app and the age of its data, in words for a customer. It names no setting |
 | `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
 | `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
@@ -843,7 +843,7 @@ Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, be
 organisation; another gets 429.
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
-- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research, order drafts and what the activity log says about you.
+- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research, order drafts, orders at your brokers and what the activity log says about you.
 - The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
@@ -892,21 +892,45 @@ screen says "Price not set". No call takes a card.
 
 ## Your brokers and your own assistant
 
-A person connects their own broker to see what they hold. It reads only: no address here places, changes or cancels
-an order. The only brokers are practice ones inside the app (`practice` for India, `practice-global`,
-`practice-currency`), so no real account is reached. A connection is its owner's alone, also inside an organisation.
+A person connects their own broker to see what they hold and, where this server allows it, to send orders that they confirm
+one by one. The practice brokers inside the app (`practice` for India, `practice-global`, `practice-currency`) are always
+there and take no orders. The others are `zerodha`, `groww`, `upstox`, `dhan`, `dhan-sandbox`, `alpaca-paper` and `alpaca`.
+Each is listed only while an operator has its integration on (`dhan` and `alpaca` each switch two), and every address of one
+that is off is 404. A connection and its orders are their owner's alone, also inside an organisation. See `docs/brokers.md`.
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /api/v1/brokers` | | `Brokers = {"brokers":[{"id","title","sample":bool,"markets":[str],"currencies":[str],"notice","state":"not_connected\|waiting\|connected\|login_needed","account_label":str\|null,"connected_at","expires_at"}]}` |
-| `POST /api/v1/brokers/{broker}/connect` | | `{"state","login_url":str\|null}`. Trader, a person, signed in a few minutes ago. With no `login_url` the app shows the login itself and the code is `practice` |
-| `POST /api/v1/brokers/{broker}/callback` | `{"state","code"}` | `Brokers`; 409 when `state` ran out (10 minutes) or was used |
-| `DELETE /api/v1/brokers/{broker}` | | `Brokers`; 404 when it isn't connected |
-| `GET /api/v1/brokers/{broker}/portfolio` | | `{"holdings":[{"symbol","market","asset_type":"equity\|etf\|currency_future","currency","quantity","multiplier","average_price","last_price","value","profit"}],"cash":[{"currency","amount"}],"as_of"}`. Amounts are text and stay in their own currency. 409 when a login is needed: each day's ends at 06:00 India time |
+| `GET /api/v1/brokers` | | `Brokers = {"brokers":[{"id","title","sample":bool,"demo":bool,"can_order":bool,"keys":[{"name","label","secret":bool}],"keys_saved":bool,"markets":[str],"currencies":[str],"notice","state":"not_connected\|waiting\|connected\|login_needed","account_label":str\|null,"connected_at","expires_at"}]}` |
+| `PUT /api/v1/brokers/{broker}/keys` | `{"keys":{name:text}}`, exactly the names in the broker's `keys` | `Brokers`. Trader, a person, signed in a few minutes ago. Kept encrypted, never in an answer, a log or the activity log. Ends the login made with the keys before. 422 when a name or value is missing, 409 for a broker that takes none |
+| `POST /api/v1/brokers/{broker}/connect` | | `{"state","login_url":str\|null}`. Trader, a person, signed in a few minutes ago. 409 while its keys aren't saved. With no `login_url` there is no page to open: send `state` straight back, with the code `practice` for a practice broker and none for the others |
+| `POST /api/v1/brokers/{broker}/callback` | `{"state","code"}`, `code` may be left out or empty | `Brokers`; 409 when `state` ran out (10 minutes), was used, or the keys changed meanwhile |
+| `DELETE /api/v1/brokers/{broker}` | | `Brokers`; 404 when it isn't connected. Deletes the keys and the token. Works for a broker that was switched off too |
+| `GET /api/v1/brokers/{broker}/portfolio` | | `{"holdings":[{"symbol","market","asset_type":"equity\|etf\|currency_future","currency","quantity","multiplier","average_price","last_price","value","profit"}],"cash":[{"currency","amount"}],"as_of","positions":[as in holdings]}`. Amounts are text and stay in their own currency. `last_price`, `value` and `profit` are null where the broker gives no price. `positions` are today's, where the broker keeps them apart. 409 when a login is needed: `expires_at` says when it ends |
+| `GET /api/v1/brokers/{broker}/orders` | | `{"orders":[BrokerOrder],"up_to_date":bool,"note":str\|null}`: the newest 100 made here, after asking the broker about those that aren't over. When it can't be asked, what was saved, and `note` says why |
+| `POST /api/v1/brokers/{broker}/orders/preview` | `{"symbol","exchange":"NSE\|BSE\|US","side":"BUY\|SELL","quantity":int,"price"}` | 201 `BrokerOrder` with status `draft`, which can be confirmed for 5 minutes. Trader. Runs every check below and sends nothing |
+| `POST /api/v1/brokers/{broker}/orders/{order_id}/confirm` | | `BrokerOrder`. Trader, signed in a few minutes ago. Runs every check again and sends the order once. Read `status`: an order that the broker rejected is a 200 too. 410 `draft_expired`. A repeat returns the same order |
+| `DELETE /api/v1/brokers/{broker}/orders/{order_id}` | | `BrokerOrder`. Trader. Throws a draft away or asks the broker to cancel, also while trading is stopped. 409 when it is over |
 | `GET /api/v1/mcp-keys` | | `Keys = {"path":"/api/v1/mcp","keys":[{"id","name","created_at","expires_at","last_used_at"}]}` |
 | `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days. A password change, a forced sign-out or turning the account off removes them |
 | `DELETE /api/v1/mcp-keys/{id}` | | `Keys` |
 | `POST /api/v1/mcp` | MCP (JSON-RPC, streamable HTTP, stateless) | Opens with `Authorization: Bearer <key>` and nothing else. Offers the tools that only read, `get_broker_holdings` among them, as its maker. At most 60 tool calls a minute |
+
+`BrokerOrder = {"id","broker","demo":bool,"symbol","exchange","side","quantity":int,"price","currency","value","status":"draft|sending|open|filled|cancelled|rejected|unknown","filled_quantity":int,"client_order_id","broker_order_id":str|null,"message":str|null,"created_at","expires_at","sent_at"}`
+
+- Only one kind exists: a limit order for whole shares, for delivery, good for the day. `price` and `value` are text, in rupees
+  or, for `US`, in US dollars.
+- The four order addresses are for a person who is signed in. The API token, a key for an assistant, the chat and goals are
+  refused (401 or 403), and no tool can place an order.
+- `unknown`: the broker may or may not have the order, because no clear answer came. It is looked up at each read and never sent
+  again. An order that was still `sending` when the app stopped becomes `unknown` after a minute.
+- Every check fails closed, with 409 and a sentence, or 400 when the broker can't be read: `BROKER_ORDERS` allows this broker;
+  trading isn't stopped in the organisation (while `REDUCING`, only sells); `max_quantity`; `max_order_value` for rupees and
+  `BROKER_MAX_ORDER_USD` for dollars; the exchange; a sell only up to what the broker lists as held, less what was sold today and
+  the sells that wait; a buy only up to the cash the broker reports in that currency. A confirm also counts the organisation's
+  orders of the last second against `max_orders_per_second`, and answers 429.
+- The activity log has `broker.keys` and `order.broker_preview`, `order.broker_confirm`, `order.broker_outcome`,
+  `order.broker_cancel` and `order.broker_refused`, with the order and never the account. `GET /audit` shows them without the
+  order. A person's own data export has `broker_orders.json`.
 
 ## Goals: reports that the assistant writes by itself
 

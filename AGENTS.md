@@ -41,7 +41,9 @@ What this repo changes in them:
 
 ## Limits
 
-- No live orders. Add no code that can reach a real broker, and no way around the risk limits or the kill switch.
+- Real brokers are reached only through `packages/harness/src/harness/brokers`. Their orders are off unless the operator sets
+  `BROKER_ORDERS`, go only through `harness_api/broker_orders.py` after a person confirms each one, and are never placed by an
+  agent, a tool, a goal or a test. Add no way around the risk limits or the kill switch.
 - Change only the folders your issue names. If you need more, say so in the pull request.
 - Never commit a secret, weaken or skip a test, or bypass the commit hook.
 - The app must start with no keys. A new outside service needs a sample-data version and an entry in `.env.example`.

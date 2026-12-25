@@ -160,6 +160,7 @@ PERMISSIONS: tuple[Permission, ...] = (
         (
             "GET /brokers",
             "GET /brokers/{broker}/portfolio",
+            "GET /brokers/{broker}/orders",
             "DELETE /brokers/{broker}",
             "GET /mcp-keys",
             "DELETE /mcp-keys/{key_id}",
@@ -171,7 +172,25 @@ PERMISSIONS: tuple[Permission, ...] = (
         "Your brokers and assistants",
         "Connect a broker of your own, and make a key for your own assistant",
         _T,
-        ("POST /brokers/{broker}/connect", "POST /mcp-keys"),
+        ("PUT /brokers/{broker}/keys", "POST /brokers/{broker}/connect", "POST /mcp-keys"),
+        recent_login=True,
+    ),
+    Permission(
+        "broker.order",
+        "Your brokers and assistants",
+        "Prepare an order for a broker of your own, and cancel one",
+        _T,
+        (
+            "POST /brokers/{broker}/orders/preview",
+            "DELETE /brokers/{broker}/orders/{order_id}",
+        ),
+    ),
+    Permission(
+        "broker.confirm",
+        "Your brokers and assistants",
+        "Send an order to a broker of your own, where this server allows it",
+        _T,
+        ("POST /brokers/{broker}/orders/{order_id}/confirm",),
         recent_login=True,
     ),
     Permission(

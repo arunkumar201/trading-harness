@@ -258,7 +258,9 @@ def test_what_needs_a_recent_login() -> None:
         "POST /api/v1/platform/organisations",
         "PATCH /api/v1/platform/organisations/{slug}",
         "POST /api/v1/platform/organisations/{slug}/invitation",
+        "PUT /api/v1/brokers/{broker}/keys",
         "POST /api/v1/brokers/{broker}/connect",
+        "POST /api/v1/brokers/{broker}/orders/{order_id}/confirm",
         "POST /api/v1/mcp-keys",
     }
 
