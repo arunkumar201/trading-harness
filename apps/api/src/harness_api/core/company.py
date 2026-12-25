@@ -140,6 +140,21 @@ async def rules(
     )
 
 
+async def may_use_shared(session: AsyncSession, now: CompanyRules | None) -> None:
+    """Refuse a change of the shared account by someone who got an account of their own while their
+    request was on its way."""
+    row, user = TraderAccountRow, caller().user_id
+    if now is None or now.totals is None or not user:
+        return
+    own = select(row.id).where(row.owner_id == user, row.closed_at.is_(None))
+    if await session.scalar(own) is not None:
+        raise ApiError(
+            409,
+            "conflict",
+            "You have a practice account of your own since just now. Nothing was changed.",
+        )
+
+
 def figures(use: AccountUse) -> dict[str, date | int]:
     """The columns of ``paper_accounts`` that the total is made of."""
     return {"day": use.day, "at_stake": paise(use.at_stake), "day_loss": paise(use.loss)}

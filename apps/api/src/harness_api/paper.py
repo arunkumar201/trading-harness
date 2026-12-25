@@ -527,6 +527,8 @@ class PaperService:
                         if first is not None:
                             await first(session)
                         company_rules = await self._company_rules(session)
+                        if not self._own and action not in _LOOKS | _FOR_THE_COMPANY:
+                            await company.may_use_shared(session, company_rules)
                         version, before = await self._load(session)
                         outcome, after, events, use = await asyncio.to_thread(
                             self._work, before, change, company_rules

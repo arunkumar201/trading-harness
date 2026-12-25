@@ -623,7 +623,8 @@ sends `"own_accounts":true`. Then:
 
 - **Who trades where.** Each trader and admin with a login of their own has an account of their own, new, with the usual starting cash.
   Everyone else uses the shared one, which stays as it was: viewers, the token, and the nameless login. The account comes from who is
-  signed in. No request names one, and a trader whose account can't be found gets 503, never the shared one.
+  signed in. No request names one, and a trader whose account can't be found gets 503, never the shared one. An order that was sent just
+  before the change gets 409.
 - **What a colleague sees.** Nothing of it, an admin neither: every `/paper` route, tool, goal and MCP key works on the caller's own
   account, and an order or draft of somebody else is 404. The activity log leaves out what was done in a colleague's account, except
   for an admin. The status page tells of the daily check of the caller's account.

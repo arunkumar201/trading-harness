@@ -718,6 +718,26 @@ async def test_someone_who_leaves_keeps_a_closed_account_for_the_records(opened:
         assert waiting["id"] in everything.read("paper/order_history.json").decode()
 
 
+async def test_an_order_on_its_way_stays_out_of_the_shared_account(opened: Open) -> None:
+    """It was sent while everyone shared one account, and arrives when that is over."""
+    async with opened() as company:
+        ravi = await company.client.services.logins.users.find("ravi")
+        assert ravi is not None
+        sender = Sender(kind="session", role=Role.TRADER, user="ravi", user_id=ravi.id)
+        ticket = OrderTicket(symbol=STOCK, side="BUY", quantity=1, client_order_id="k")
+        with acting_as(sender.caller()):
+            found = await company.client.services.papers.mine()
+            await company.give_own_accounts()
+            with pytest.raises(ApiError, match="account of your own") as refused:
+                if company.core is None:
+                    await found.place(ticket)
+                else:
+                    request = Request(command=PlaceOrder(ticket=ticket), sender=sender)
+                    await company.core.fleet.first.commands.submit(request)
+        assert refused.value.status == 409
+        assert (await account(company["vik"]))["orders"] == []
+
+
 async def test_core_takes_the_account_from_its_rows(
     connect: Connect, logins: dict[str, str], tmp_path: Path
 ) -> None:
