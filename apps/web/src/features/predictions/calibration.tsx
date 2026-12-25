@@ -67,7 +67,8 @@ export function Calibration({ model, horizon }: { model: ForecastModel; horizon:
               <th scope="col" className="num">
                 It said
               </th>
-              <th scope="col" className="num">
+              {/* On two lines where a narrow panel has no room for one. */}
+              <th scope="col" className="num whitespace-normal">
                 Gain followed
               </th>
               <th scope="col" className="num hidden @md:table-cell">

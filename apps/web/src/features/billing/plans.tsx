@@ -16,6 +16,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 import { cn } from "@/lib/utils";
@@ -36,11 +45,11 @@ export function Plans({ billing }: { billing: Billing }) {
         ref={said}
         tabIndex={-1}
         role="status"
-        className={done ? "font-medium outline-none" : "sr-only"}
+        className={done ? "font-medium text-foreground outline-none" : "sr-only"}
       >
         {done}
       </p>
-      <ul className="grid gap-4 lg:grid-cols-3">
+      <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {billing.plans.map((plan) => (
           <PlanCard
             key={plan.key}
@@ -85,44 +94,54 @@ function PlanCard({
   onChoose: () => void;
 }) {
   return (
-    <li
-      aria-label={plan.name}
-      className={cn(
-        "flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4",
-        current && "border-primary",
-      )}
-    >
-      <div className="grid gap-1">
-        <div className="flex min-h-6 items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">{plan.name}</h2>
-          {current && <Badge variant="secondary">Your plan</Badge>}
-        </div>
-        <p className="text-muted-foreground">{plan.about}</p>
-        <p className="font-medium">
-          {priceOf(plan)}
-          {plan.trial_days !== null && `. Lasts ${plan.trial_days} days.`}
-        </p>
-      </div>
-      <Allowances plan={plan} />
-      {!current && plan.trial_days === null && (
-        <Button variant="outline" className="mt-auto" onClick={onChoose}>
-          Choose {plan.name}
-        </Button>
-      )}
-      {!current && plan.trial_days !== null && (
-        <p className="mt-auto text-muted-foreground">Only for new customers.</p>
-      )}
+    <li aria-label={plan.name} className="flex min-w-0">
+      <Card
+        className={cn(
+          "flex w-full min-w-0 flex-col gap-4 py-5",
+          current && "border-primary ring-1 ring-primary/20",
+        )}
+      >
+        <CardHeader>
+          <CardTitle>
+            <h2 className="text-base font-semibold tracking-tight">{plan.name}</h2>
+          </CardTitle>
+          {current && (
+            <CardAction>
+              <Badge variant="secondary">Your plan</Badge>
+            </CardAction>
+          )}
+          <CardDescription>{plan.about}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid flex-1 content-start gap-4">
+          <p className="text-sm font-medium text-foreground tabular-nums">
+            {priceOf(plan)}
+            {plan.trial_days !== null && `. Lasts ${plan.trial_days} days.`}
+          </p>
+          <Allowances plan={plan} />
+        </CardContent>
+        <CardFooter className="mt-auto">
+          {!current && plan.trial_days === null ? (
+            <Button variant="outline" className="w-full" onClick={onChoose}>
+              Choose {plan.name}
+            </Button>
+          ) : !current && plan.trial_days !== null ? (
+            <p className="text-xs text-muted-foreground">Only for new customers.</p>
+          ) : null}
+        </CardFooter>
+      </Card>
     </li>
   );
 }
 
 function Allowances({ plan }: { plan: Plan }) {
   return (
-    <dl className="grid gap-1.5">
+    <dl className="grid gap-2 border-t border-border pt-3 text-sm">
       {METERS.map((meter) => (
         <div key={meter} className="flex justify-between gap-3">
           <dt className="text-muted-foreground">{METER_NAME[meter]}</dt>
-          <dd className="text-right tabular-nums">{allowance(meter, plan.limits[meter])}</dd>
+          <dd className="text-right font-medium text-foreground tabular-nums">
+            {allowance(meter, plan.limits[meter])}
+          </dd>
         </div>
       ))}
     </dl>

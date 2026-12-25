@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { AlertTriangleIcon, CheckCircle2Icon, KeyRoundIcon, ShieldCheckIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { ApiError } from "@/api/client";
@@ -6,8 +7,10 @@ import { useApi } from "@/api/context";
 import { keys, useOwnAccount, useSession } from "@/api/queries";
 import type { OwnAccount } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PasswordForm } from "@/features/auth/password-form";
 import { RecoveryCodes, TwoStepSetupFlow } from "@/features/auth/two-step-setup";
 import { ActionResult } from "@/features/session/action-result";
@@ -15,7 +18,7 @@ import { useAdminAction } from "@/features/session/use-admin-action";
 import { formatDate } from "@/lib/format";
 import { navigate, setupAddress, signInOf } from "@/lib/route";
 
-import { Section } from "./section";
+import { Section } from "@/components/section";
 
 export function SecurityPage() {
   const { data, error, refetch } = useOwnAccount();
@@ -24,54 +27,82 @@ export function SecurityPage() {
       return <EmptyState title="No accounts here">{error.message}</EmptyState>;
     }
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
-    return <LoadingState label="Loading your account" />;
+    return <LoadingState label="Loading your account" variant="cards" />;
   }
   if (data.kind !== "user") return <NoAccount kind={data.kind} />;
   return (
-    <>
+    <div className="grid gap-5">
       <Who account={data} />
       <ChangePassword account={data} />
       <TwoStep account={data} />
-    </>
+    </div>
   );
 }
 
 function Who({ account }: { account: OwnAccount }) {
   const organisation = useSession().data?.organisation;
-  const facts = [
-    ["Name", account.name],
-    ["Role", account.role],
-    ["Added", account.created_at && formatDate(account.created_at)],
-    ["Password set", account.password_set_at ? formatDate(account.password_set_at) : "not known"],
-  ];
   const email = account.email ?? "none yet";
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border bg-card p-4 sm:grid-cols-4 sm:p-5">
-      {facts.map(([name, value]) => (
-        <div key={name}>
-          <dt className="text-xs text-muted-foreground">{name}</dt>
-          <dd className="font-medium break-all">{value}</dd>
-        </div>
-      ))}
-      <div className="col-span-2 sm:col-span-4">
-        <dt className="text-xs text-muted-foreground">E-mail address</dt>
-        <dd className="font-medium break-all">{email}</dd>
-        <dd className="text-muted-foreground">
-          For links and notices about your sign-in. An admin can change it.
-        </dd>
-      </div>
-      {organisation && (
-        <div className="col-span-2 sm:col-span-4">
-          <dt className="text-xs text-muted-foreground">Where you sign in</dt>
-          <dd className="font-medium break-all">{location.origin + signInOf(organisation.slug)}</dd>
-          {organisation.slug !== "default" && (
-            <dd className="text-muted-foreground">
-              The address of {organisation.name}. Keep it as a bookmark: your name only works there.
+    <Card className="gap-4 py-5">
+      <CardHeader className="border-b border-border pb-4">
+        <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <KeyRoundIcon aria-hidden className="size-4 text-primary" />
+            <span>Profile</span>
+          </span>
+          <Badge variant="secondary" className="capitalize">
+            {account.role}
+          </Badge>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+          <div>
+            <dt className="text-xs text-muted-foreground">Name</dt>
+            <dd className="mt-0.5 font-medium break-all text-foreground">{account.name}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Role</dt>
+            <dd className="mt-0.5 font-medium text-foreground capitalize">{account.role}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Added</dt>
+            <dd className="mt-0.5 font-medium text-foreground tabular-nums">
+              {account.created_at ? formatDate(account.created_at) : "not known"}
             </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Password set</dt>
+            <dd className="mt-0.5 font-medium text-foreground tabular-nums">
+              {account.password_set_at ? formatDate(account.password_set_at) : "not known"}
+            </dd>
+          </div>
+        </dl>
+        <dl className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+          <div>
+            <dt className="text-xs text-muted-foreground">E-mail address</dt>
+            <dd className="mt-0.5 font-medium break-all text-foreground">{email}</dd>
+            <dd className="mt-0.5 text-xs text-muted-foreground">
+              For links and notices about your sign-in. An admin can change it.
+            </dd>
+          </div>
+          {organisation && (
+            <div>
+              <dt className="text-xs text-muted-foreground">Where you sign in</dt>
+              <dd className="mt-0.5 font-mono text-xs font-medium break-all text-foreground">
+                {location.origin + signInOf(organisation.slug)}
+              </dd>
+              {organisation.slug !== "default" && (
+                <dd className="mt-0.5 text-xs text-muted-foreground">
+                  The address of {organisation.name}. Keep it as a bookmark: your name only works
+                  there.
+                </dd>
+              )}
+            </div>
           )}
-        </div>
-      )}
-    </dl>
+        </dl>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -123,17 +154,24 @@ function ChangePassword({ account }: { account: OwnAccount }) {
         )
       }
     >
-      <p role="status" className={done ? undefined : "sr-only"}>
-        {done && "Your password was changed. Every other session of yours has ended."}
-      </p>
+      <div role="status" className={done ? undefined : "sr-only"}>
+        {done && (
+          <Alert variant="info">
+            <CheckCircle2Icon aria-hidden />
+            <AlertDescription>
+              Your password was changed. Every other session of yours has ended.
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
       {company && (
-        <p className="max-w-prose text-muted-foreground">
+        <p className="max-w-prose text-sm text-muted-foreground">
           You came in through your company’s sign-in. If you never chose a password here, you have
           none to change: ask an admin for a link to choose one.
         </p>
       )}
       {open && (
-        <div className="grid gap-2">
+        <div className="grid gap-3">
           {/* So that a password manager knows whose password this is. */}
           <input type="hidden" autoComplete="username" value={account.name ?? ""} readOnly />
           <PasswordForm
@@ -173,7 +211,7 @@ function TwoStep({ account }: { account: OwnAccount }) {
       <Section
         title="Two-step sign-in"
         about="Ask for a code from your phone on top of the password, so that a stolen password alone opens nothing."
-        aside={<Badge variant={saving ? "default" : "outline"}>{saving ? "On" : "Off"}</Badge>}
+        aside={<Badge variant={saving ? "up" : "outline"}>{saving ? "On" : "Off"}</Badge>}
       >
         <TwoStepSetupFlow
           onTurnedOn={() => setSaving(true)}
@@ -189,7 +227,7 @@ function TwoStep({ account }: { account: OwnAccount }) {
     <Section
       title="Two-step sign-in"
       about="A sign-in asks for the code from your authenticator app."
-      aside={<Badge>On</Badge>}
+      aside={<Badge variant="up">On</Badge>}
     >
       <TwoStepOn account={account} onChanged={() => void refresh()} />
     </Section>
@@ -216,12 +254,18 @@ function TwoStepOn({ account, onChanged }: { account: OwnAccount; onChanged: () 
     );
   }
   const left = account.recovery_codes_left;
+  const low = left < 3;
   return (
     <div className="grid gap-3">
-      <p className={left < 3 ? "text-destructive" : undefined}>
-        {left === 0 ? "No recovery codes are left." : `${left} of 10 recovery codes are left.`}
-        {left < 3 && " Make new ones before you need them."}
-      </p>
+      <Alert variant={low ? "destructive" : "default"}>
+        {low ? <AlertTriangleIcon aria-hidden /> : <ShieldCheckIcon aria-hidden />}
+        <AlertDescription className={low ? "text-destructive" : "text-foreground"}>
+          <span className="tabular-nums">
+            {left === 0 ? "No recovery codes are left." : `${left} of 10 recovery codes are left.`}
+            {low && " Make new ones before you need them."}
+          </span>
+        </AlertDescription>
+      </Alert>
       <div className="flex flex-wrap items-center gap-2">
         <Button
           ref={more}
@@ -238,7 +282,7 @@ function TwoStepOn({ account, onChanged }: { account: OwnAccount; onChanged: () 
         <Button
           ref={off}
           size="sm"
-          variant="outline"
+          variant={sure ? "destructive" : "outline"}
           disabled={action.busy}
           onClick={() => {
             if (!sure) return setSure(true);
@@ -248,11 +292,6 @@ function TwoStepOn({ account, onChanged }: { account: OwnAccount; onChanged: () 
               onChanged();
             });
           }}
-          className={
-            sure
-              ? "border-destructive! bg-destructive! text-background! hover:bg-destructive/90!"
-              : undefined
-          }
         >
           {sure ? "Yes, turn it off" : "Turn off"}
         </Button>
@@ -262,7 +301,7 @@ function TwoStepOn({ account, onChanged }: { account: OwnAccount; onChanged: () 
           </Button>
         )}
       </div>
-      <p className="text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {account.two_step_required
           ? "Your workspace asks everyone with your role for this. If you turn it off, to move to another phone, you set it up again at once."
           : "New codes replace the old ones. To move to another phone, turn it off and set it up again."}

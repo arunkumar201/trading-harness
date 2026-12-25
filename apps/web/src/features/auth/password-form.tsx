@@ -1,14 +1,90 @@
 import { CheckIcon, LoaderCircle, MinusIcon } from "lucide-react";
-import { type SubmitEvent, useEffect, useRef, useState } from "react";
+import { type ReactNode, type SubmitEvent, useEffect, useRef, useState } from "react";
 
 import { ApiError, errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { PasswordField } from "@/components/password-field";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 
 export const MIN_PASSWORD = 12;
 /** By character, as the backend counts. */
 export const isLongEnough = (password: string): boolean => [...password].length >= MIN_PASSWORD;
+
+export interface PasswordCheck {
+  hasInput: boolean;
+  long: boolean;
+  strong: boolean;
+  same: boolean;
+}
+
+export const EMPTY_PASSWORD_CHECK: PasswordCheck = {
+  hasInput: false,
+  long: false,
+  strong: false,
+  same: false,
+};
+
+/** Evaluates non-secret boolean qualities from DOM refs so the password never enters React state. */
+export function checkPasswordPair(chosen: string, repeated: string): PasswordCheck {
+  const count = [...chosen].length;
+  const words = chosen.trim().split(/\s+/).filter(Boolean).length;
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^a-zA-Z0-9\s]/].filter((re) => re.test(chosen)).length;
+  const long = count >= MIN_PASSWORD;
+  const strong = long && (count >= 16 || words >= 4 || classes >= 3);
+  return {
+    hasInput: count > 0,
+    long,
+    strong,
+    same: chosen !== "" && chosen === repeated,
+  };
+}
+
+export function PasswordGuidance({
+  check,
+  showMatch = true,
+}: {
+  check: PasswordCheck;
+  showMatch?: boolean;
+}) {
+  const progress = !check.hasInput ? 0 : !check.long ? 35 : check.strong ? 100 : 70;
+  const label = !check.hasInput
+    ? "Not entered"
+    : !check.long
+      ? "Needs 12+ characters"
+      : check.strong
+        ? "Strong passphrase"
+        : "Acceptable length";
+  const indicatorClassName = !check.hasInput
+    ? "bg-muted-foreground"
+    : !check.long
+      ? "bg-warning"
+      : check.strong
+        ? "bg-up"
+        : "bg-primary";
+
+  return (
+    <div className="grid gap-2">
+      <div className="grid gap-1">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Strength</span>
+          <span className="font-medium text-foreground">{label}</span>
+        </div>
+        <Progress
+          value={progress}
+          aria-label="Password strength"
+          indicatorClassName={indicatorClassName}
+        />
+      </div>
+      <ul className="grid gap-1 text-xs text-muted-foreground">
+        <Rule met={check.long}>
+          {MIN_PASSWORD} characters or more. Four random words work well.
+        </Rule>
+        {showMatch && <Rule met={check.same}>The same password twice</Rule>}
+      </ul>
+    </div>
+  );
+}
 
 interface Props {
   currentLabel: string;
@@ -24,18 +100,14 @@ export function PasswordForm({ currentLabel, focus = false, onChanged }: Props) 
   const again = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<{ in: "current" | "next" | "again"; text: string }>();
   // Only what is true of them, never the passwords.
-  const [long, setLong] = useState(false);
-  const [same, setSame] = useState(false);
+  const [check, setCheck] = useState<PasswordCheck>(EMPTY_PASSWORD_CHECK);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (focus) current.current?.focus();
   }, [focus]);
 
-  const look = () => {
-    const chosen = next.current?.value ?? "";
-    setLong(isLongEnough(chosen));
-    setSame(chosen !== "" && chosen === again.current?.value);
-  };
+  const look = () =>
+    setCheck(checkPasswordPair(next.current?.value ?? "", again.current?.value ?? ""));
   const fail = (where: "current" | "next" | "again", text: string) => {
     setProblem({ in: where, text });
     ({ current, next, again })[where].current?.focus();
@@ -98,10 +170,7 @@ export function PasswordForm({ currentLabel, focus = false, onChanged }: Props) 
         error={errorIn("again")}
         onInput={look}
       />
-      <ul className="grid gap-1 text-muted-foreground">
-        <Rule met={long}>{MIN_PASSWORD} characters or more. Four random words work well.</Rule>
-        <Rule met={same}>The same password twice</Rule>
-      </ul>
+      <PasswordGuidance check={check} />
       <Button type="submit" disabled={busy} className="w-fit">
         {busy && <LoaderCircle className="animate-spin" aria-hidden />}
         {busy ? "Saving" : "Change password"}
@@ -110,7 +179,7 @@ export function PasswordForm({ currentLabel, focus = false, onChanged }: Props) 
   );
 }
 
-function Rule({ met, children }: { met: boolean; children: React.ReactNode }) {
+function Rule({ met, children }: { met: boolean; children: ReactNode }) {
   const Icon = met ? CheckIcon : MinusIcon;
   return (
     <li className="flex items-center gap-1.5">

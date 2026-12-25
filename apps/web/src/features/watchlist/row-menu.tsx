@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { labelOf } from "@/lib/instrument";
+import { openDrawer } from "@/workspace/drawer-store";
 
 export type RowAction = "buy" | "sell" | "up" | "down" | "remove";
 
@@ -49,6 +50,10 @@ export function RowMenu({ symbol, tabbable, onAction }: Props) {
           acted.current = false;
         }}
       >
+        <DropdownMenuItem onSelect={() => openDrawer("symbol", symbol)}>
+          Inspect details
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <Item label="Buy" keys="B" onSelect={() => act("buy")} />
         <Item label="Sell" keys="S" onSelect={() => act("sell")} />
         <DropdownMenuSeparator />

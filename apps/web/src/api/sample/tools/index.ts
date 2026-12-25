@@ -3,6 +3,7 @@ import type { ToolResult } from "../../types";
 import { SampleAnalysis } from "./analysis";
 import type { SampleMonitoring } from "./monitoring";
 import type { SampleResearch } from "./research";
+import { sampleWorldMarkets } from "./world-markets";
 
 type Run = (args: never) => ToolResult;
 
@@ -12,6 +13,7 @@ export function sampleTools(monitoring: SampleMonitoring, research: SampleResear
   const tools: Record<string, Run> = {
     get_live_analysis: (args) => analysis.one(args),
     get_analysis_events: (args) => analysis.events(args),
+    plan_research: (args) => research.plan(args),
     start_research: (args) => research.start(args),
     list_research_runs: (args) => research.list(args),
     get_research_report: (args) => research.report(args),
@@ -21,6 +23,7 @@ export function sampleTools(monitoring: SampleMonitoring, research: SampleResear
     set_alert_enabled: (args) => monitoring.setEnabled(args),
     delete_alert: (args) => monitoring.delete(args),
     list_notifications: () => monitoring.notifications(),
+    get_world_market_data: () => sampleWorldMarkets(),
     mark_notifications_read: (args) => monitoring.markRead(args),
   };
   return (name: string, args: object): ToolResult => {

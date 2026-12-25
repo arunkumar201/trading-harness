@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -37,6 +38,35 @@ async def confirm(client: Client, made: dict[str, Any], **how: Any) -> httpx.Res
 
 async def account(client: Client) -> dict[str, Any]:
     return dict((await client.get("/api/v1/paper/account")).json())
+
+
+async def test_the_list_has_only_what_still_waits_for_a_person(client: Client) -> None:
+    async def listed() -> list[dict[str, Any]]:
+        reply = await client.get(DRAFTS)
+        assert reply.status_code == 200 and reply.json()["synthetic"] is True, reply.text
+        return list(reply.json()["drafts"])
+
+    assert await listed() == []
+    late, placed, unwanted = [await draft(client, quantity=n) for n in (1, 2, 3)]
+    waiting = await draft(client, order_type="LIMIT", price=105)
+    async with client.services.sessions.begin() as session:
+        expired = datetime.now(UTC) - timedelta(seconds=1)
+        row = OrderDraftRow.id == late["id"]
+        await session.execute(update(OrderDraftRow).where(row).values(expires_at=expired))
+    assert (await confirm(client, placed)).status_code == 200
+    assert (await client.delete(f"{DRAFTS}/{unwanted['id']}")).status_code == 204
+
+    [shown] = await listed()
+    assert set(shown) == set(waiting)
+    assert (shown["id"], shown["draft_hash"]) == (waiting["id"], waiting["draft_hash"])
+    assert shown["ticket"] == waiting["ticket"]
+    for money in ("estimated_value", "estimated_charges"):
+        assert Decimal(shown[money]) == Decimal(waiting[money])
+    ends = [datetime.fromisoformat(d["expires_at"]) for d in (shown, waiting)]
+    assert ends[0] == ends[1]
+    # What the list shows is enough to confirm it, and nothing more is needed.
+    assert (await confirm(client, shown)).status_code == 200
+    assert await listed() == []
 
 
 async def test_many_confirms_place_one_order(client: Client) -> None:

@@ -5,9 +5,12 @@ import { useApi } from "@/api/context";
 import { useLimits } from "@/api/queries";
 import type { LimitSet } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { labelOf } from "@/lib/instrument";
+import { cn } from "@/lib/utils";
 
 import { ActionResult } from "@/features/session/action-result";
 import {
@@ -25,8 +28,13 @@ export function LimitsSection() {
   const { data, error, refetch } = useLimits();
   return (
     <section aria-label="Risk limits" className="@container @3xl:overflow-y-auto">
-      <div className="flex min-h-9 items-center border-b px-3 py-1">
-        <h3 className="font-medium">Risk limits</h3>
+      <div className="flex min-h-11 items-center justify-between gap-2 border-b border-border px-4 py-2">
+        <h3 className="text-sm font-semibold text-foreground">Risk limits</h3>
+        {data && (
+          <Badge variant="outline" className="tabular-nums">
+            Version {data.version}
+          </Badge>
+        )}
       </div>
       {data ? (
         <LimitsForm start={data} reload={async () => (await refetch()).data} />
@@ -103,8 +111,8 @@ function LimitsForm({ start, reload }: FormProps) {
   const exceptions = Object.keys(base.instrument_rules);
   const reasonMissing = checked && !reason.trim();
   return (
-    <div className="grid gap-3 p-3">
-      <p className="text-xs text-muted-foreground">
+    <div className="grid gap-3.5 p-4">
+      <p className="text-xs text-muted-foreground tabular-nums">
         Version {base.version}. Every paper order is checked against these.
         {exceptions.length > 0 &&
           ` These stocks have rules of their own, which stay as they are: ${exceptions.map(labelOf).join(", ")}.`}
@@ -115,9 +123,9 @@ function LimitsForm({ start, reload }: FormProps) {
         aria-label="Change risk limits"
         aria-busy={action.busy}
         onSubmit={(event) => void submit(event)}
-        className="grid gap-3"
+        className="grid gap-3.5"
       >
-        <div className="grid items-start gap-x-3 gap-y-2 @sm:grid-cols-2">
+        <div className="grid items-start gap-x-4 gap-y-2.5 @sm:grid-cols-2">
           {LIMIT_FIELDS.map((field) => {
             const problem = checked ? problemOf(field) : null;
             const isChanged = changed.includes(field);
@@ -127,14 +135,17 @@ function LimitsForm({ start, reload }: FormProps) {
             ].filter(Boolean);
             return (
               <div key={field} className="grid gap-1">
-                <label htmlFor={`${id}-${field}`} className="text-xs text-muted-foreground">
+                <Label htmlFor={`${id}-${field}`} className="text-xs text-muted-foreground">
                   {limitLabel(field)}
-                </label>
+                </Label>
                 <Input
                   id={`${id}-${field}`}
                   inputMode="decimal"
                   autoComplete="off"
-                  className="h-8 px-2"
+                  className={cn(
+                    "h-8 px-2.5 font-mono text-xs tabular-nums",
+                    isChanged && "border-primary/60",
+                  )}
                   readOnly={action.busy}
                   value={texts[field]}
                   onChange={(event) => setTexts({ ...texts, [field]: event.target.value })}
@@ -142,7 +153,10 @@ function LimitsForm({ start, reload }: FormProps) {
                   aria-describedby={notes.join(" ") || undefined}
                 />
                 {isChanged && (
-                  <p id={`${id}-${field}-before`} className="text-xs font-medium">
+                  <p
+                    id={`${id}-${field}-before`}
+                    className="text-xs font-medium text-link tabular-nums"
+                  >
                     Changed, was {before[field]}
                   </p>
                 )}
@@ -156,14 +170,14 @@ function LimitsForm({ start, reload }: FormProps) {
           })}
         </div>
         <div className="grid gap-1">
-          <label htmlFor={`${id}-reason`} className="text-xs text-muted-foreground">
+          <Label htmlFor={`${id}-reason`} className="text-xs text-muted-foreground">
             Reason, kept in the audit log
-          </label>
+          </Label>
           <Input
             id={`${id}-reason`}
             autoComplete="off"
             maxLength={200}
-            className="h-8 px-2"
+            className="h-8 px-2.5 text-xs"
             readOnly={action.busy}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
@@ -177,16 +191,16 @@ function LimitsForm({ start, reload }: FormProps) {
           )}
         </div>
         {/* Above the button, since the panel often ends right under it. */}
-        <p role="status" className={done ? "font-medium" : "sr-only"}>
+        <p role="status" className={done ? "text-xs font-medium text-foreground" : "sr-only"}>
           {done}
         </p>
-        <Button ref={button} type="submit" size="sm" disabled={action.busy}>
+        <Button ref={button} type="submit" size="sm" disabled={action.busy} className="w-fit">
           {action.busy ? "Saving" : "Save limits"}
         </Button>
       </form>
       <ActionResult action={action} button={button} />
       {outdated && (
-        <Button size="sm" variant="outline" onClick={() => void loadNew()}>
+        <Button size="sm" variant="outline" className="w-fit" onClick={() => void loadNew()}>
           Load the new limits
         </Button>
       )}

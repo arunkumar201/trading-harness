@@ -1,6 +1,6 @@
 """The bus on Redis Streams: one stream per topic, one consumer group per kind of process.
 
-Needs Redis 8.2 or newer, for ``XADD ... ACKED``.
+Uses only commands that Redis has had since 6.2 and that Valkey has too.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from typing import Any, Self
 import structlog
 from harness.events import EventEnvelope
 from redis.asyncio import Redis
-from redis.exceptions import ResponseError
+from redis.exceptions import RedisError, ResponseError
 
 from harness_api.bus.interface import DeadLetter, Message, Topic
 
@@ -27,11 +27,18 @@ def _dead(topic: Topic) -> str:
     return f"{_PREFIX}{topic}.dead"
 
 
+def _place(id_: bytes | str) -> tuple[int, int]:
+    milliseconds, _, number = (id_.decode() if isinstance(id_, bytes) else id_).partition("-")
+    return int(milliseconds), int(number or 0)
+
+
 class RedisBus:
     def __init__(self, redis: Redis, *, keep: int = 100_000) -> None:
         """``keep`` is about how many finished messages stay in a topic."""
         self._redis = redis
         self._keep = keep
+        self._trim_every = max(1, keep // 100)
+        self._until_trim: dict[Topic, int] = {}
 
     @classmethod
     def from_url(cls, url: str) -> Self:
@@ -39,11 +46,41 @@ class RedisBus:
         return cls(Redis.from_url(url, socket_timeout=5, socket_connect_timeout=5))
 
     async def publish(self, topic: Topic, event: EventEnvelope[Any]) -> None:
-        await self._add(self._redis, topic, event.model_dump_json().encode())
+        await self._redis.xadd(_stream(topic), {"data": event.model_dump_json().encode()})
+        left = self._until_trim.get(topic, 0) - 1
+        if left < 0:
+            left = self._trim_every - 1
+            try:
+                await self._trim(topic)
+            except RedisError as error:
+                # The event is stored, so ``publish`` must not fail. The next trim makes up.
+                log.warning("bus_not_trimmed", topic=topic, error=type(error).__name__)
+        self._until_trim[topic] = left
 
-    async def _add(self, redis: Redis, topic: Topic, data: bytes) -> None:
-        # ACKED: a consumer that fell behind makes the stream longer. It never loses a message.
-        await redis.xadd(_stream(topic), {"data": data}, maxlen=self._keep, ref_policy="ACKED")
+    async def _trim(self, topic: Topic) -> None:
+        """Drop the oldest messages over ``keep``, but none that a consumer still needs. So one
+        that fell behind makes the stream longer, and never loses a message."""
+        stream = _stream(topic)
+        too_many = await self._redis.xlen(stream) - self._keep
+        if too_many <= 0:
+            return
+        needed = []
+        groups: Any = await self._redis.xinfo_groups(stream)
+        for group in groups:
+            # Whatever a group is handed after this look is newer than its last one.
+            first = group["last-delivered-id"]
+            if group["pending"]:
+                waiting: Any = await self._redis.xpending(stream, group["name"])
+                first = waiting["min"] or first
+            needed.append(_place(first))
+        if not groups:  # nobody has joined yet, so nobody misses the oldest
+            await self._redis.xtrim(stream, maxlen=self._keep)
+            return
+        milliseconds, number = min(needed)
+        # In whole blocks of messages, which costs Redis almost nothing.
+        await self._redis.xtrim(
+            stream, minid=f"{milliseconds}-{number}", approximate=True, limit=too_many
+        )
 
     async def join(self, topic: Topic, consumer: str) -> None:
         try:
@@ -125,7 +162,7 @@ class RedisBus:
 
     async def replay(self, topic: Topic, letter: DeadLetter) -> None:
         async with self._redis.pipeline(transaction=True) as pipe:
-            await self._add(pipe, topic, letter.data)
+            pipe.xadd(_stream(topic), {"data": letter.data})
             pipe.xdel(_dead(topic), letter.id)
             await pipe.execute()
 

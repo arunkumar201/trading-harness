@@ -1,0 +1,6 @@
+# Only these. Each is Apache-2.0 from this version on. The 4.x line of OpenBB (openbb-core 1.x),
+# openbb-yfinance and openbb-econdb are AGPL-3.0: never add them, and never go back to them.
+openbb-core==2.0.1
+openbb-platform-api==2.0.1
+openbb-economy==2.0.0
+openbb-fred==2.0.0

@@ -19,6 +19,7 @@ from harness_api.db import (
     UserRow,
     WatchlistRow,
 )
+from harness_research.store import events as research_steps
 from sqlalchemy import func, select, update
 from test_organisations import two
 
@@ -242,6 +243,35 @@ async def test_a_run_at_work_holds_the_account_open(connect: Connect) -> None:
         assert (await ravi.post(f"{API}/account/close", json={"name": "ravi"})).status_code == 204
         async with client.services.sessions() as session:
             assert await session.scalar(select(func.count()).select_from(JobRow)) == 0
+
+
+async def test_factor_tests_and_research_steps_are_private_too(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        owner = await sign_in(client, None)
+        await person(owner, "asha", "admin")
+        ravi = await person(owner, "ravi", "trader")
+        switch = {"revision": 0, "enabled": True}
+        turned = await owner.patch(f"{API}/integrations/vibe_factors", json=switch)
+        assert turned.status_code == 200, turned.text
+        factor = (await ravi.get(f"{API}/factors")).json()["factors"][0]["id"]
+        run = (await ravi.post(f"{API}/factor-runs", json={"factor": factor})).json()["id"]
+        mine = files(await ravi.post(f"{API}/account/export", json={}))
+        assert [test["asked"]["factor"] for test in mine["factor_tests.json"]] == [factor]
+        assert files(await owner.post(f"{API}/account/export", json={}))["factor_tests.json"] == []
+
+        body = {"arguments": {"symbol": "ZELQORA"}}
+        asked = (await ravi.post(f"{API}/tools/start_research", json=body)).json()["data"]
+        await ravi.get(f"{API}/research/runs/{asked['run_id']}/events")  # until it is done
+        close = f"{API}/account/close"
+        refused = await ravi.post(close, json={"name": "ravi"})
+        assert refused.status_code == 409 and "still at work" in refused.text
+        await ravi.post(f"{API}/factor-runs/{run}/cancel")
+        async with client.services.sessions() as session:
+            assert await session.scalar(select(func.count()).select_from(research_steps))
+        assert (await ravi.post(close, json={"name": "ravi"})).status_code == 204
+        async with client.services.sessions() as session:
+            assert await session.scalar(select(func.count()).select_from(JobRow)) == 0
+            assert await session.scalar(select(func.count()).select_from(research_steps)) == 0
 
 
 async def test_the_status_page(connect: Connect) -> None:

@@ -1,9 +1,11 @@
+import { CircleAlertIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { LoadingState } from "@/components/panel-states";
 import { PlaceLink } from "@/components/place-link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { signInOf } from "@/lib/route";
 
 import { AuthFrame } from "./auth-frame";
@@ -48,7 +50,11 @@ export function CompanyReturn({ organisation, onSignedIn, onCode }: Props) {
 
   if (problem === null) return <LoadingState label="Signing you in" />;
   return (
-    <AuthFrame title="You aren’t signed in" lead={<p role="alert">{problem}</p>}>
+    <AuthFrame title="You aren’t signed in">
+      <Alert variant="destructive" role="alert">
+        <CircleAlertIcon aria-hidden />
+        <AlertDescription>{problem}</AlertDescription>
+      </Alert>
       <p>
         <PlaceLink to={signInOf(organisation)}>Go to the sign-in</PlaceLink>
       </p>

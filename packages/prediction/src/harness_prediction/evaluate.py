@@ -16,6 +16,7 @@ from pydantic import Field
 
 from .baselines import RULES
 from .costs import CostSettings, round_trip_cost
+from .feature_sets import CORE, FeatureSet
 from .labels import LABEL_COLUMNS
 from .models import (
     LABEL_OF,
@@ -59,6 +60,13 @@ class TrainSettings(Record):
     policy: RankingPolicy = RankingPolicy(allow_experimental=True)
     bootstrap_rounds: int = Field(default=1000, ge=100)
     seed: int = 7
+    features: FeatureSet = Field(default=CORE, description="Which set of ``feature_sets``")
+    most_stocks: int | None = Field(
+        default=None,
+        ge=2,
+        description="The data held this many of the most traded stocks, see ``universe``. "
+        "Forecasts need the same choice. None is every stock",
+    )
 
 
 def head_factories(settings: TrainSettings, threads: int) -> dict[str, Any]:

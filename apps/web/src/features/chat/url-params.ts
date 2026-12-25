@@ -1,4 +1,4 @@
-import { createParser, parseAsStringLiteral, useQueryState } from "nuqs";
+import { createParser, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useCallback } from "react";
 
 /**
@@ -10,14 +10,28 @@ export const CHAT_PARAM = createParser({
   serialize: String,
 });
 
-const VIEW_PARAM = parseAsStringLiteral(["assistant"]);
+/** Shares `view` with the goals, so only one of them has the window. */
+const VIEW_PARAMS = {
+  view: parseAsStringLiteral(["assistant"]),
+  page: parseAsStringLiteral(["instructions", "tools", "skills", "memory", "approvals"]),
+};
 
-/** Whether the assistant has the whole window, and how to open and close it. A step in the history. */
+/** Whether the assistant has the whole window, and which of its pages. A step in the history. */
 export function useAssistantView() {
-  const [view, setView] = useQueryState("view", VIEW_PARAM.withOptions({ history: "push" }));
+  const [{ view, page }, set] = useQueryStates(VIEW_PARAMS, { history: "push" });
+  const isOpen = view === "assistant";
   return {
-    isOpen: view === "assistant",
-    open: useCallback(() => void setView("assistant"), [setView]),
-    close: useCallback(() => void setView(null), [setView]),
+    isOpen,
+    page: isOpen ? page : null,
+    open: useCallback(() => void set({ view: "assistant", page: null }), [set]),
+    openInstructions: useCallback(
+      () => void set({ view: "assistant", page: "instructions" }),
+      [set],
+    ),
+    openTools: useCallback(() => void set({ view: "assistant", page: "tools" }), [set]),
+    openSkills: useCallback(() => void set({ view: "assistant", page: "skills" }), [set]),
+    openMemory: useCallback(() => void set({ view: "assistant", page: "memory" }), [set]),
+    openApprovals: useCallback(() => void set({ view: "assistant", page: "approvals" }), [set]),
+    close: useCallback(() => void set({ view: null, page: null }), [set]),
   };
 }

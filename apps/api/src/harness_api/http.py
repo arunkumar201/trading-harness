@@ -52,11 +52,12 @@ _SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
 _HSTS = "max-age=31536000"
+FILE_UPLOAD = "/api/v1/chat/attachments"
 # A null character in a JSON body, unless its backslash is escaped itself and the text is about one.
 _NULL_IN_JSON = re.compile(rb"(?<!\\)(?:\\\\)*\\u0000")
 
@@ -128,17 +129,24 @@ def _has_null(scope: Scope, body: bytes) -> bool:
     return route_path(scope).startswith("/api/") and (
         "\x00" in scope["path"]
         or b"%00" in scope.get("query_string", b"")
-        or (b"\\u0000" in body and _NULL_IN_JSON.search(body) is not None)
+        or (
+            route_path(scope) != FILE_UPLOAD  # a file's bytes, not JSON
+            and b"\\u0000" in body
+            and _NULL_IN_JSON.search(body) is not None
+        )
     )
 
 
 class RequestMiddleware:
     """One pure ASGI layer, so the per-request cost stays in microseconds."""
 
-    def __init__(self, app: ASGIApp, *, check: Check, max_body_bytes: int) -> None:
+    def __init__(
+        self, app: ASGIApp, *, check: Check, max_body_bytes: int, max_file_bytes: int
+    ) -> None:
         self.app = app
         self._check = check
         self._max_body = max_body_bytes
+        self._max_file = max_file_bytes
 
     async def _refusal(self, scope: Scope, headers: Headers) -> Response | None:
         who = Caller("anonymous", trace_id=trace_id())
@@ -157,8 +165,8 @@ class RequestMiddleware:
         if checked:
             scope.setdefault("state", {})["caller"] = who
         length = headers.get("content-length")
-        if length is not None and (not length.isdigit() or int(length) > self._max_body):
-            return self._too_large()
+        if length is not None and (not length.isdigit() or int(length) > self._limit(scope)):
+            return self._too_large(scope)
         return None
 
     async def _socket(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -174,9 +182,14 @@ class RequestMiddleware:
                 return
             await self.app(scope, receive, send)
 
-    def _too_large(self) -> Response:
+    def _limit(self, scope: Scope) -> int:
+        """Uploading a file is the one request that may be large."""
+        upload = scope.get("method") == "POST" and route_path(scope) == FILE_UPLOAD
+        return max(self._max_body, self._max_file) if upload else self._max_body
+
+    def _too_large(self, scope: Scope) -> Response:
         return error_response(
-            413, "payload_too_large", f"The request body is over {self._max_body} bytes."
+            413, "payload_too_large", f"The request body is over {self._limit(scope)} bytes."
         )
 
     async def _read_body(self, scope: Scope, receive: Receive) -> bytes | None:
@@ -189,7 +202,7 @@ class RequestMiddleware:
             if message["type"] != "http.request":
                 return bytes(body)
             body += message.get("body", b"")
-            if len(body) > self._max_body:
+            if len(body) > self._limit(scope):
                 return None
             if not message.get("more_body", False):
                 return bytes(body)
@@ -234,7 +247,7 @@ class RequestMiddleware:
             refused = await self._refusal(scope, headers)
             body = None if refused is not None else await self._read_body(scope, receive)
             if refused is None and body is None:
-                refused = self._too_large()
+                refused = self._too_large(scope)
             elif body is not None and _has_null(scope, body):
                 refused = error_response(
                     422, "invalid_request", "The request has a null character in it."

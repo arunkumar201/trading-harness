@@ -52,6 +52,7 @@ export function useAdminAction(): AdminAction {
         keys.account,
         keys.risk,
         keys.audit,
+        keys.integrations,
       ]) {
         void queries.invalidateQueries({ queryKey });
       }

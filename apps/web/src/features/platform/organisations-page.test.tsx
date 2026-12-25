@@ -128,6 +128,7 @@ it("takes the address from the name, then offers the link for the first admin", 
       idle_seconds_left: 3600,
     }),
     listOrganisations: async () => ({ organisations: [], why_no_more: null }),
+    listPlatformActivity: async () => ({ entries: [], next: null }),
     addOrganisation,
     inviteAdmin,
   });

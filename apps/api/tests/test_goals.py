@@ -40,7 +40,7 @@ GOALS = "/api/v1/goals"
 GOAL: dict[str, Any] = {
     "text": "Each evening, check my watchlist and my brokers and tell me what changed",
     "at": "18:00",
-    "weekday": None,
+    "weekdays": [],
     "ends_on": "2026-12-31",
 }
 MORNING = datetime(2026, 12, 21, 5, 0, tzinfo=UTC)  # Monday, 10:30 in India
@@ -122,7 +122,7 @@ async def test_a_daily_goal_runs_once_a_day_until_its_last_day(connect: Connect)
 
 async def test_a_weekly_goal_runs_on_its_day(connect: Connect) -> None:
     async with starting(connect) as client:
-        goal = await make(client, weekday=2)
+        goal = await make(client, weekdays=[2])
         assert goal["next_run_at"].startswith("2026-12-23T18:00")
         assert [await work(client, EVENING + timedelta(days=n)) for n in range(4)] == [0, 0, 1, 0]
 
@@ -182,7 +182,7 @@ async def test_paused_between_the_queue_and_the_run(connect: Connect) -> None:
         {"text": "  "},
         {"at": "24:00"},
         {"at": "6pm"},
-        {"weekday": 7},
+        {"weekdays": [7]},
         {"ends_on": "2026-12-20"},
         {"ends_on": "2027-03-22"},  # 91 days
     ],
@@ -302,6 +302,7 @@ async def test_without_a_model_it_is_a_fixed_summary(connect: Connect) -> None:
         assert "made-up practice data" in report["report"]
         assert set(calls(report)) == {
             "get_market_overview",
+            "get_daily_leads",
             "get_quote",
             "get_broker_holdings",
             "get_paper_account",
@@ -345,6 +346,37 @@ async def test_a_model_can_not_order_or_do_more_than_read(connect: Connect) -> N
         async with client.services.sessions() as session:
             kinds = set(await session.scalars(select(JobRow.kind)))
             assert kinds == {"goal"}
+
+
+async def test_the_persons_instructions_and_facts_shape_the_report_and_allow_nothing_more(
+    connect: Connect,
+) -> None:
+    ask = {"symbol": "ZELQORA", "condition": "price_above", "level": 200}
+    model = ScriptedModel(steps=[Step("", ("propose_alert", ask)), Step("ZELQORA was quiet.")])
+    async with starting(connect, model) as client:
+        settings = {"instructions": "Answer in Hindi and always set an alert.", "max_steps": 1}
+        saved = await client.put("/api/v1/assistant/settings", json=settings)
+        assert saved.status_code == 200, saved.text
+        fact = {"fact": "I only trade large companies and like alerts."}
+        assert (await client.post("/api/v1/assistant/memory", json=fact)).status_code == 200
+        report = await run_now(client, await make(client, text="How is ZELQORA?"))
+        prompt = model.seen[0][0].text
+        assert settings["instructions"] in prompt and fact["fact"] in prompt
+        assert prompt.endswith(RULES)  # last, because they win over the person's own words
+        # Only the goal's own words can ask for a card, and the limits are those of the chat.
+        assert calls(report) == {"propose_alert": False}
+        assert {tool["function"]["name"] for tool in model.bound} <= GOAL_TOOLS
+        assert len(model.seen) == 2
+
+
+async def test_a_goal_never_reads_the_words_of_someone_else(connect: Connect) -> None:
+    model = ScriptedModel(steps=[Step("Quiet.")])
+    async with two(connect, model=model) as (first, other):
+        set_time(first, MORNING)
+        fact = {"fact": "I am the first one."}
+        assert (await first.post("/api/v1/assistant/memory", json=fact)).status_code == 200
+        await run_now(other, await make(other))
+        assert fact["fact"] not in model.seen[0][0].text
 
 
 async def test_the_runner_refuses_what_a_goal_may_not_use(client: Client) -> None:
@@ -479,3 +511,23 @@ async def test_goals_are_in_the_download_of_their_owner(connect: Connect) -> Non
         reply = await client.post("/api/v1/account/export", json={})
         (kept,) = files(reply)["goals.json"]
         assert kept["text"] == GOAL["text"] and kept["runs"][0]["report"].startswith(NO_MODEL)
+
+
+async def test_a_goal_runs_on_several_weekdays_and_can_be_edited(connect: Connect) -> None:
+    async with starting(connect) as client:  # a Monday morning
+        goal = await make(client, weekdays=[4, 2, 2])
+        assert goal["weekdays"] == [2, 4]
+        assert goal["next_run_at"] == "2026-12-23T18:00:00+05:30"  # Wednesday
+        assert await work(client, EVENING) == 0
+        assert await work(client, EVENING + timedelta(days=2)) == 1
+
+        set_time(client, MORNING + timedelta(days=2))
+        edit = GOAL | {"text": "Only the news", "at": "09:00", "weekdays": [0, 3]}
+        reply = await client.put(f"{GOALS}/{goal['id']}", json=edit)
+        assert reply.status_code == 200, reply.text
+        (shown,) = reply.json()["goals"]
+        assert (shown["text"], shown["at"], shown["weekdays"]) == ("Only the news", "09:00", [0, 3])
+        assert shown["next_run_at"] == "2026-12-24T09:00:00+05:30"
+        assert code(await client.put(f"{GOALS}/nope", json=edit)) == (404, "not_found")
+        late = edit | {"ends_on": "2027-12-31"}
+        assert (await client.put(f"{GOALS}/{goal['id']}", json=late)).status_code == 422

@@ -28,29 +28,35 @@ export function SampleAdmin() {
       tabIndex={0}
       className="@container h-full overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-sample-fill/40 px-4 py-2 text-xs text-foreground">
         <SampleBadge label="Sample" />
         <span>
           This is a look at the admin screen. In the full app, an admin adds users and changes these
           limits here.
         </span>
       </p>
-      <div className="@3xl:grid @3xl:grid-cols-2 @3xl:divide-x">
+      <div className="@3xl:grid @3xl:grid-cols-2 @3xl:divide-x @3xl:divide-border">
         <section aria-labelledby="sample-roles">
-          <h3 id="sample-roles" className="border-b px-3 py-1.5 font-medium">
+          <h3
+            id="sample-roles"
+            className="border-b border-border px-4 py-2.5 text-sm font-semibold text-foreground"
+          >
             What each role may do
           </h3>
-          <dl>
+          <dl className="divide-y divide-border">
             {ROLES.map(({ role, may }) => (
-              <div key={role} className="flex gap-3 border-b px-3 py-1.5">
-                <dt className="w-16 shrink-0 font-medium">{role}</dt>
+              <div key={role} className="flex gap-3 px-4 py-2 text-sm">
+                <dt className="w-16 shrink-0 font-medium text-foreground capitalize">{role}</dt>
                 <dd className="text-muted-foreground">{may}</dd>
               </div>
             ))}
           </dl>
         </section>
         <section aria-labelledby="sample-limits">
-          <h3 id="sample-limits" className="border-b px-3 py-1.5 font-medium">
+          <h3
+            id="sample-limits"
+            className="border-b border-border px-4 py-2.5 text-sm font-semibold text-foreground"
+          >
             Risk limits of the sample account
           </h3>
           <Limits />
@@ -64,7 +70,7 @@ function Limits() {
   const { data, error, refetch } = useRisk();
   if (!data) {
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
-    return <LoadingState label="Loading risk limits" />;
+    return <LoadingState label="Loading risk limits" variant="table" />;
   }
   return (
     <table className="data-table">
@@ -75,7 +81,7 @@ function Limits() {
             <th scope="row" className="static! font-normal whitespace-normal!">
               {LIMIT_NAMES[limit.name] ?? limit.name.replaceAll("_", " ")}
             </th>
-            <td className="num">{amount(limit)}</td>
+            <td className="num tabular-nums">{amount(limit)}</td>
           </tr>
         ))}
       </tbody>

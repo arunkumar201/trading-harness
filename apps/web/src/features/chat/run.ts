@@ -1,9 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { ApiError, errorMessage, isAbort, type HarnessApi } from "@/api/client";
+import { ApiError, errorMessage, isAbort, type ChatQuestion, type HarnessApi } from "@/api/client";
 import { keys, refreshBacktests } from "@/api/queries";
-import type { ChatEvent } from "@/api/types";
+import type { ChatAttachment, ChatEvent } from "@/api/types";
 
+import { clearFiles, restoreFiles } from "./files";
 import {
   EMPTY_CHAT,
   fromSaved,
@@ -30,7 +31,7 @@ export interface Backend {
 interface Run {
   controller: AbortController;
   answerId: string;
-  queries: QueryClient;
+  backend: Backend;
   /** Text that has arrived and is not drawn yet. */
   buffer: string;
   cancelFlush: (() => void) | null;
@@ -43,7 +44,12 @@ let current: Run | null = null;
 let loading = 0;
 
 /** Sends a message. Returns false when there is nothing to send or an answer is still coming. */
-export function sendMessage(backend: Backend, input: string, retry = false): boolean {
+export function sendMessage(
+  backend: Backend,
+  input: string,
+  again: Pick<ChatQuestion, "retry" | "replaces"> = {},
+  attachments: ChatAttachment[] = [],
+): boolean {
   const text = input.trim();
   if (!text || current) return false;
   loading += 1;
@@ -51,18 +57,48 @@ export function sendMessage(backend: Backend, input: string, retry = false): boo
   const run: Run = {
     controller: new AbortController(),
     answerId: answer.id,
-    queries: backend.queries,
+    backend,
     buffer: "",
     cancelFlush: null,
   };
   current = run;
   useChatStore.setState(({ messages }) => ({
-    messages: [...messages, newMessage("user", text, "done"), answer],
+    messages: [...messages, { ...newMessage("user", text, "done"), attachments }, answer],
     running: true,
     announcement: "",
   }));
-  void consume(run, backend.api, text, retry);
+  const ids = attachments.map(({ id }) => id);
+  void consume(run, backend.api, text, again, ids);
   return true;
+}
+
+const MOST_QUEUED = 5;
+
+/** Keeps a question until the answer that is coming has ended. False when there is no room. */
+export function queueMessage(input: string, files: ChatAttachment[] = []): boolean {
+  const text = input.trim();
+  const { queued } = useChatStore.getState();
+  if (!text || queued.length >= MOST_QUEUED) return false;
+  useChatStore.setState({ queued: [...queued, { id: localId(), text, files }] });
+  return true;
+}
+
+/**
+ * Sends the next one after an answer that went well. After one that failed or was stopped, they go
+ * back to the box, so that nothing is sent that the person may no longer want.
+ */
+function sendQueued(backend: Backend, state: "done" | "stopped" | "failed"): void {
+  const { queued, draft } = useChatStore.getState();
+  const [next, ...rest] = queued;
+  if (!next) return;
+  if (state === "done") {
+    useChatStore.setState({ queued: rest });
+    sendMessage(backend, next.text, {}, next.files);
+  } else {
+    const texts = [...queued.map((item) => item.text), draft].filter(Boolean);
+    useChatStore.setState({ queued: [], draft: texts.join("\n") });
+    restoreFiles(queued.flatMap((item) => item.files ?? []));
+  }
 }
 
 export function stopAnswer(): void {
@@ -80,7 +116,19 @@ export function retryAnswer(backend: Backend, answerId: string): void {
   const question = messages[at - 1];
   if (question?.role !== "user") return;
   useChatStore.setState({ messages: messages.toSpliced(at - 1, 2) });
-  sendMessage(backend, question.content, true);
+  sendMessage(backend, question.content, { retry: true }, question.attachments);
+}
+
+/** Sends the last question again with other words. It and its answer take the place of the first. */
+export function editQuestion(backend: Backend, questionId: string, input: string): void {
+  const text = input.trim();
+  if (current || !text) return;
+  const { messages } = useChatStore.getState();
+  const at = messages.findIndex((message) => message.id === questionId);
+  const question = messages[at];
+  if (question?.role !== "user") return;
+  useChatStore.setState({ messages: messages.slice(0, at) });
+  sendMessage(backend, text, { replaces: question.content }, question.attachments);
 }
 
 /**
@@ -90,6 +138,7 @@ export function retryAnswer(backend: Backend, answerId: string): void {
 export function clearChatForSignIn(): void {
   stopAnswer();
   loading += 1;
+  clearFiles();
   useChatStore.setState({ ...EMPTY_CHAT, draft: "" });
 }
 
@@ -143,21 +192,35 @@ function newMessage(
   content: string,
   state: MessageView["state"],
 ): MessageView {
-  return { id: localId(), role, content, tools: [], state, error: null, mayHaveTraded: false };
+  return {
+    id: localId(),
+    role,
+    content,
+    tools: [],
+    attachments: [],
+    state,
+    error: null,
+    mayHaveTraded: false,
+  };
 }
 
 async function consume(
   run: Run,
   api: HarnessApi,
   message: string,
-  isRetry: boolean,
+  again: Pick<ChatQuestion, "retry" | "replaces">,
+  ids: string[],
 ): Promise<void> {
   try {
     const { conversationId: conversation_id } = useChatStore.getState();
     const { signal } = run.controller;
     // With no chat yet, the first try never reached the backend.
-    const retry = isRetry && conversation_id !== null ? { retry: true } : {};
-    const question = { conversation_id, message, ...retry };
+    const question = {
+      conversation_id,
+      message,
+      ...(conversation_id === null ? {} : again),
+      ...(ids.length ? { attachment_ids: ids } : {}),
+    };
     for await (const event of api.streamChat(question, { signal })) {
       if (current !== run) return;
       if (event.type === "done") return finish(run, "done", null);
@@ -207,7 +270,7 @@ function apply(run: Run, event: Exclude<ChatEvent, { type: "done" | "error" }>):
         tool.call_id === event.call_id ? { ...tool, ...end } : tool,
       ),
     }));
-    refresh(run.queries, event.name);
+    refresh(run.backend.queries, event.name);
   }
 }
 
@@ -246,10 +309,11 @@ function finish(run: Run, state: "done" | "stopped" | "failed", error: string | 
   const answer = useChatStore.getState().messages.find(({ id }) => id === run.answerId);
   // The server may have finished these all the same.
   for (const tool of answer?.tools ?? []) {
-    if (tool.state === "stopped") refresh(run.queries, tool.name);
+    if (tool.state === "stopped") refresh(run.backend.queries, tool.name);
   }
   useChatStore.setState({ running: false, announcement: announce(answer) });
-  void run.queries.invalidateQueries({ queryKey: keys.conversations });
+  void run.backend.queries.invalidateQueries({ queryKey: keys.conversations });
+  sendQueued(run.backend, state);
 }
 
 function announce(answer: MessageView | undefined): string {

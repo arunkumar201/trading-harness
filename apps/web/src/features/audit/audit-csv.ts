@@ -10,6 +10,7 @@ export const AUDIT_COLUMNS: readonly Column<AuditEntry>[] = [
   { title: "Who", value: ({ actor }) => actorWords(actor) },
   { title: "What", value: ({ action }) => actionWords(action) },
   { title: "About user", value: userWords },
+  { title: "Integration", value: ({ integration }) => integration },
   { title: "Orders", value: ({ orders }) => orders.map(orderName).join("; ") },
   { title: "Reason", value: ({ reason }) => reason },
   { title: "Limits version", value: ({ limits_version }) => limits_version },

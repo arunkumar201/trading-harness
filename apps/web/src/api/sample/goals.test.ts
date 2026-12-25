@@ -8,7 +8,7 @@ const HOUR = 3_600_000;
 const goal = (more: Partial<NewGoal> = {}): NewGoal => ({
   text: "Tell me how the market did",
   at: "18:00",
-  weekday: null,
+  weekdays: [],
   ends_on: "2026-12-31",
   ...more,
 });
@@ -35,7 +35,7 @@ it("runs once a day by the clock, when somebody looks", async () => {
 it("keeps to its weekday, its pause and its last day", async () => {
   const clock = testClock();
   const api = testApi({ now: clock.now });
-  const wednesday = await make(api, { weekday: 2 });
+  const wednesday = await make(api, { weekdays: [2] });
   expect(wednesday.next_run_at).toBe("2026-12-23T12:30:00.000Z");
   const paused = await make(api);
   await api.pauseGoal(paused.id, true);
@@ -77,5 +77,16 @@ it("has room for five at once, and forgets a deleted one", async () => {
   await expect(api.listGoalRuns(last.id)).rejects.toMatchObject({ status: 404 });
   await expect(api.createGoal(goal({ ends_on: "2027-03-23" }))).rejects.toMatchObject({
     status: 422,
+  });
+});
+
+it("changes a goal, and keeps to its new days", async () => {
+  const clock = testClock(); // a Tuesday
+  const api = testApi({ now: clock.now });
+  const { id } = await make(api);
+  const { goals } = await api.updateGoal(id, goal({ at: "09:00", weekdays: [4, 3] }));
+  expect(goals[0]).toMatchObject({
+    weekdays: [3, 4],
+    next_run_at: "2026-12-24T03:30:00.000Z",
   });
 });

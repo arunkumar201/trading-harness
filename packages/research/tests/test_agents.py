@@ -14,15 +14,15 @@ from typing import Any
 
 import harness_research
 import pytest
-from harness.connectors import MarketConnector
 from harness.market import DataMeta, Instrument, SyntheticProvider
-from harness.tools import ToolRegistry, ToolResult
+from harness.tools import ToolResult
 from harness_research import Reply, ResearchService, SampleNews, SqlRunStore, metadata
 from harness_research.agents import SPECIALISTS
 from harness_research.agents.base import READ_TOOLS, Desk
 from harness_research.checkpoint import Findings
 from harness_research.guard import gives_advice
 from harness_research.types import Report, RunStatus
+from research_tools import app_tools
 from sqlalchemy.ext.asyncio import create_async_engine
 
 SYMBOL = "ZELQORA"
@@ -70,9 +70,7 @@ async def report_on(
     run_tool: Any = None,
     **options: Any,
 ) -> Report:
-    registry = ToolRegistry(
-        [MarketConnector(provider or SyntheticProvider(end=date(2026, 12, 18)))]
-    )
+    registry = app_tools(provider)
     news = SampleNews(today=date(2026, 12, 22))
     research = ResearchService(store, run_tool or registry.run, news, model, **options)
     run, _ = await research.start(SYMBOL)
@@ -181,8 +179,9 @@ async def test_confidence_can_only_be_lowered(
         lambda _: {"verdict": verdict, "confidence": confidence},
     )
     report = await report_on(store, model)
-    assert {c.confidence for c in report.claims if c.agent != "news"} == {end}
-    assert {c.confidence for c in report.claims if c.agent == "news"} == {"low"}
+    weak = {"news", "forecast"}  # headlines, and a model that is not proven
+    assert {c.confidence for c in report.claims if c.agent not in weak} == {end}
+    assert {c.confidence for c in report.claims if c.agent in weak} == {"low"}
 
 
 # --- one researcher fails ---------------------------------------------------------------------
@@ -197,13 +196,13 @@ async def test_a_slow_researcher_is_stopped_alone(store: SqlRunStore) -> None:
         replace(s, gather=slow, max_seconds=0.1) if s.name == "company" else s for s in SPECIALISTS
     ]
     report = await report_on(store, Scripted(), specialists=team)
-    assert {c.agent for c in report.claims} == {"price", "market", "news", "risk"}
+    assert {c.agent for c in report.claims} == {s.name for s in SPECIALISTS} - {"company"}
     assert "Missing from this report: company." in report.points_to_weigh
     assert any("company researcher did not finish. It took longer" in w for w in report.warnings)
 
 
 async def test_a_tool_that_breaks_costs_one_part_of_the_report(store: SqlRunStore) -> None:
-    registry = ToolRegistry([MarketConnector(SyntheticProvider(end=date(2026, 12, 18)))])
+    registry = app_tools()
 
     async def broken(name: str, arguments: dict[str, Any]) -> ToolResult:
         if name == "get_market_overview":
@@ -235,7 +234,8 @@ async def test_a_stock_with_no_sector_says_so(store: SqlRunStore) -> None:
             return [Instrument(symbol=i.symbol, name="", sector="") for i in super().instruments()]
 
     report = await report_on(store, None, provider=NoSectors(end=date(2026, 12, 18)))
-    assert {s.id for s in report.sources if s.id.startswith("company")} == {"company-1"}
+    # With no name there is no identity line, and with no sector nothing else to say.
+    assert not [s for s in report.sources if s.id.startswith("company")]
     assert any(gap.startswith("The sector of ZELQORA") for gap in report.unknown)
 
 
@@ -254,7 +254,12 @@ async def test_unadjusted_prices_make_no_case_of_falls(store: SqlRunStore) -> No
 # To change a prompt, copy it to the next version and point its agent there. A stored report names
 # the version it used, so the text behind that name must stay as it was.
 PINNED = {
+    "bear.v1": "6f779a7c7513e85b",  # pragma: allowlist secret
+    "bull.v1": "5cdb2d6efa197d31",  # pragma: allowlist secret
+    "debate.v1": "b666db0bda114592",  # pragma: allowlist secret
+    "risk_review.v1": "7727cf5584ce109e",  # pragma: allowlist secret
     "company.v1": "9aa14544e6858024",  # pragma: allowlist secret
+    "forecast.v1": "af3c3cf65c2bfea6",  # pragma: allowlist secret
     "market.v1": "80e4f073603c3a70",  # pragma: allowlist secret
     "news.v1": "d20321919965ddb5",  # pragma: allowlist secret
     "news.v2": "2edae051b0ea8ea0",  # pragma: allowlist secret
@@ -263,7 +268,9 @@ PINNED = {
     "reviewer.v1": "f6b7e865144a0428",  # pragma: allowlist secret
     "risk.v1": "791c0dca15123799",  # pragma: allowlist secret
     "rules.v1": "ae5c5d804521f5db",  # pragma: allowlist secret
+    "strategy.v1": "8f3499c0a6671cd7",  # pragma: allowlist secret
 }
+COMMITTEE = {"bull.v1", "bear.v1", "debate.v1", "risk_review.v1"}
 
 
 async def test_a_prompt_file_never_changes_once_it_has_a_version() -> None:
@@ -273,7 +280,9 @@ async def test_a_prompt_file_never_changes_once_it_has_a_version() -> None:
 
 async def test_a_report_names_the_prompts_it_used(store: SqlRunStore) -> None:
     report = await report_on(store, Scripted())
-    assert report.prompts == sorted(PINNED.keys() - {"news.v1"})  # news.v2 took its place
+    assert report.prompts == sorted(
+        PINNED.keys() - {"news.v1"} - COMMITTEE
+    )  # news.v2 took its place
 
 
 async def test_a_report_stored_before_sides_were_kept_still_loads(store: SqlRunStore) -> None:
@@ -285,3 +294,32 @@ async def test_a_report_stored_before_sides_were_kept_still_loads(store: SqlRunS
     report = Report.model_validate(old)
     assert {(c.side, c.confidence) for c in report.claims} == {("neutral", "low")}
     assert report.points_to_weigh == []
+
+
+# --- report quality ---------------------------------------------------------------------------
+
+
+async def test_a_stock_with_no_real_name_gets_no_identity_line(store: SqlRunStore) -> None:
+    class SymbolOnly(SyntheticProvider):
+        def instruments(self) -> list[Instrument]:
+            return [
+                Instrument(symbol=i.symbol, name=i.symbol, sector="") for i in super().instruments()
+            ]
+
+    report = await report_on(store, None, provider=SymbolOnly(end=date(2026, 12, 18)))
+    assert not any("ZELQORA is ZELQORA" in s.text for s in report.sources)
+    assert not any(c.agent == "company" for c in report.claims)
+
+
+async def test_news_about_the_whole_market_is_left_out(store: SqlRunStore) -> None:
+    report = await report_on(store, None)
+    titles = [s.title for s in report.sources if s.id.startswith("news-")]
+    assert any("Zelqora" in t for t in titles)
+    assert not any("Sensex" in t for t in titles)
+
+
+async def test_headlines_are_never_findings(store: SqlRunStore) -> None:
+    report = await report_on(store, None)
+    headlines = [c for c in report.claims if all(i.startswith("news-") for i in c.sources)]
+    assert headlines and all(c.side == "neutral" and c.opinion for c in headlines)
+    assert not any(c.text in point for c in headlines for point in report.points_to_weigh)

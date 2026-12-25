@@ -12,7 +12,8 @@ from harness.tools import Tool, ToolError, ToolResult
 from harness_backtest.engine import run_backtest
 from harness_backtest.replay import sessions
 from harness_backtest.report import build_report
-from harness_backtest.strategy import RankedStrategy
+from harness_backtest.spec_run import STRATEGIES
+from harness_backtest.version_check import check_version
 
 
 def replay_tool(provider: MarketDataProvider) -> Tool:
@@ -40,15 +41,17 @@ def _replay(provider: MarketDataProvider, spec: StrategySpec) -> ToolResult:
     days = sessions(provider, spec.start, spec.end)
     if len(days) < 2:
         raise ToolError("There are too few sessions of prices in that date range.")
+    strategy = STRATEGIES.get(spec.strategy)
     result = run_backtest(
         provider,
-        RankedStrategy(BacktestSpec(**spec.model_dump())),
+        strategy.make(BacktestSpec(**spec.model_dump())),
         start=spec.start,
         end=spec.end,
         starting_cash=spec.initial_capital,
         slippage_bps=spec.slippage_bps,
     )
-    report = build_report(result)
+    # Other calls may be reading the same prices in another thread.
+    report = build_report(result, lookahead=check_version(provider, strategy, shared=True))
     # The chat cuts long data off at the end, so the daily values go last.
     equity = report.pop("equity")
     warnings = report.pop("warnings")
@@ -64,7 +67,7 @@ def _replay(provider: MarketDataProvider, spec: StrategySpec) -> ToolResult:
         summary=_summary(spec, report, metrics),
         data=data,
         source=result.source,
-        as_of=report["to"],
+        as_of=days[-1].isoformat(),
         synthetic=result.synthetic,
     )
 
@@ -80,6 +83,11 @@ def _summary(spec: StrategySpec, report: dict[str, Any], metrics: dict[str, Any]
     )
     if report["stopped_on"] is not None:
         text += f" A risk limit stopped trading on {report['stopped_on']}."
+    if (whole := report["whole_period"]) is not None:
+        text += (
+            f" Up to {whole['to']}, with what was still held, it returned "
+            f"{_percent(whole['metrics']['total_return'])}."
+        )
     return text
 
 

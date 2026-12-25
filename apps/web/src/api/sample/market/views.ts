@@ -3,10 +3,12 @@ import { rsi, sma } from "@/lib/indicators";
 import { at, toRupees } from "../money";
 import { sampleMeta } from "../meta";
 import type { SampleMarket } from "./market";
+import { createRandom } from "./random";
 import { regimeOf } from "./regime";
 import { isoDate } from "./session";
 
 const YEAR = 252;
+const USUAL_SESSIONS = 20;
 const MOVERS = 5;
 const SPARK = 24;
 
@@ -44,12 +46,20 @@ export class MarketViews {
           last: quote.last,
           change_pct: changePct(quote.last, quote.prev_close),
           volume: quote.volume,
+          volume_ratio:
+            quote.volume /
+            mean(Array.from(this.market.daily(symbol).volume.slice(-USUAL_SESSIONS))),
+          delivery_pct: this.madeUp(`delivery ${symbol}`, 20, 80),
           rsi_14: rsi(closes, 14).at(-1) ?? null,
           sma_50: sma(closes.slice(-50), 50).at(-1) ?? null,
           high_52w: Math.max(past.high, quote.high),
           low_52w: Math.min(past.low, quote.low),
         } satisfies ScreenerRow;
       }),
+      flows: {
+        fii_net_cr: this.madeUp("fii", -4000, 4000),
+        dii_net_cr: this.madeUp("dii", -4000, 4000),
+      },
       meta: sampleMeta(this.market.session),
     }));
   }
@@ -126,6 +136,11 @@ export class MarketViews {
       ),
     );
     return [...past, { date: isoDate(this.market.session), value: 1000 * now }];
+  }
+
+  /** The same for a name all session long. */
+  private madeUp(name: string, low: number, high: number): number {
+    return low + (high - low) * createRandom(name, this.market.session).next();
   }
 
   private yearOf(symbol: string): { closes: number[]; high: number; low: number } {

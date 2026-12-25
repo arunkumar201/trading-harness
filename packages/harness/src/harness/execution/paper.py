@@ -7,9 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
-from oq_core.calendar import NSE_CLOSE, NSE_OPEN
-
-from harness.calendar import IST, SessionCalendar
+from harness.calendar import IST, SessionCalendar, close_of, open_of
 from harness.domain import Clock, InstrumentId, Price, Quality, Quantity, Quote, as_utc
 from harness.execution.adapter import (
     BlockedFill,
@@ -92,6 +90,8 @@ class PaperExecution:
         self._rules = rules
         self._blocked: list[BlockedFill] = []
         self._waiting: dict[str, _Waiting] = {}
+        # The same ones by stock, oldest first, so that a trade looks only at its own.
+        self._of_stock: dict[InstrumentId, dict[str, _Waiting]] = {}
         self._taken: dict[str, VenueOrder] = {}
         self._newest: dict[InstrumentId, tuple[datetime, int]] = {}
 
@@ -101,7 +101,7 @@ class PaperExecution:
         if order.state not in _TAKEN:
             raise ValueError(f"order {order.id} is {order.state} and can't be submitted")
         opens_at, expires_at = self._session_of(order.placed_at)
-        self._waiting[order.id] = _Waiting(
+        self._waiting[order.id] = waiting = _Waiting(
             order_id=order.id,
             instrument_id=InstrumentId.of(order.symbol),
             side=order.side,
@@ -114,17 +114,26 @@ class PaperExecution:
             opens_at=opens_at,
             expires_at=expires_at,
         )
+        self._of_stock.setdefault(waiting.instrument_id, {})[order.id] = waiting
         partly = OrderState.PARTIALLY_FILLED if order.filled_quantity else OrderState.ACCEPTED
         self._taken[order.id] = VenueOrder(state=partly)
 
     def cancel(self, order_id: str) -> None:
-        if self._waiting.pop(order_id, None) is None:
+        if order_id not in self._waiting:
             raise LookupError(f"no order {order_id} is waiting")
+        self._drop(order_id)
         self._note(order_id, OrderState.CANCELED)
 
     def find(self, order_id: str) -> VenueOrder | None:
         """Like the rest of this class, it forgets everything when the process ends."""
         return self._taken.get(order_id)
+
+    def _drop(self, order_id: str) -> None:
+        waiting = self._waiting.pop(order_id)
+        others = self._of_stock[waiting.instrument_id]
+        del others[order_id]
+        if not others:
+            del self._of_stock[waiting.instrument_id]
 
     def _note(self, order_id: str, state: OrderState, *fills: OrderFilled) -> None:
         before = self._taken[order_id].fills
@@ -144,7 +153,7 @@ class PaperExecution:
         now = as_utc(self._clock())
         over = [w for w in self._waiting.values() if w.expires_at <= now]
         for waiting in over:
-            del self._waiting[waiting.order_id]
+            self._drop(waiting.order_id)
             self._note(waiting.order_id, OrderState.EXPIRED)
         return [OrderExpired(order_id=w.order_id, at=w.expires_at) for w in over]
 
@@ -161,12 +170,8 @@ class PaperExecution:
             self._rules.traded(quote.instrument_id, known_at, quantity)
         events: list[ExecutionEvent] = []
         left = quantity
-        for w in list(self._waiting.values()):
-            if (
-                w.instrument_id != quote.instrument_id
-                or known_at <= w.accepted_at
-                or not w.opens_at <= known_at < w.expires_at
-            ):
+        for w in list(self._of_stock.get(quote.instrument_id, {}).values()):
+            if known_at <= w.accepted_at or not w.opens_at <= known_at < w.expires_at:
                 continue
             buying = w.side == "BUY"
             if w.trigger is not None:
@@ -210,17 +215,16 @@ class PaperExecution:
             if left is not None:
                 left = Quantity(left - shares)
             if done:
-                del self._waiting[w.order_id]
+                self._drop(w.order_id)
         return events
 
     def _session_of(self, placed_at: datetime) -> tuple[datetime, datetime]:
         """Opening and closing time of the session an order placed then is for, in UTC."""
-        local = as_utc(placed_at).astimezone(IST)
-        day = local.date()
-        if local.time() >= NSE_CLOSE or not self._calendar.is_session(day):
+        placed_at = as_utc(placed_at)
+        day = placed_at.astimezone(IST).date()
+        if not self._calendar.is_session(day) or placed_at >= close_of(day):
             day = self._calendar.next_session(day)
-        opens, closes = (datetime.combine(day, at, IST) for at in (NSE_OPEN, NSE_CLOSE))
-        return as_utc(opens), as_utc(closes)
+        return as_utc(open_of(day)), as_utc(close_of(day))
 
 
 def _plain(ask: Ask) -> Answer:

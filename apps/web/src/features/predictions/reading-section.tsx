@@ -83,7 +83,8 @@ function Reading({ analysis, technicals }: { analysis: LiveAnalysis; technicals:
           <span className="font-semibold">{SIGNAL_WORDS[signal]}</span>
         </p>
         <p className="text-xs text-muted-foreground">
-          A score of past prices by fixed rules. Not a forecast and not advice.
+          A score of past prices by fixed rules. Not a forecast and not advice. Not tested yet:
+          nobody has checked whether stocks with a high score do better.
         </p>
       </div>
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 @xs:grid-cols-4">

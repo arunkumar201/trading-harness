@@ -11,8 +11,7 @@ from datetime import date
 
 import numpy as np
 import pandas as pd
-
-from harness_backtest.charges import BROKERAGE, earliest_day, rates_on
+from harness.charges import BROKERAGE, earliest_day, rates_on
 
 REBALANCE = 21
 
