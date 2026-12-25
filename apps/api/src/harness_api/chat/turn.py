@@ -11,7 +11,7 @@ from harness.tools import ToolError, ToolResult
 
 from harness_api.auth.roles import refusal
 from harness_api.chat.attachments import Attached
-from harness_api.chat.chances import ChanceGate
+from harness_api.chat.chances import LEFT_OUT, ChanceGate
 from harness_api.chat.gate import TurnGate
 from harness_api.chat.plain import tidy
 from harness_api.context import caller
@@ -65,14 +65,25 @@ class Turn:
     async def run_all(self, calls: list[Call]) -> list[ToolResult | ToolError]:
         """Run the calls of one step side by side. The answers keep the order of the calls."""
         self.say_rest()
-        for call in calls:
+        shown = [self._shown(call.arguments) for call in calls]
+        for call, arguments in zip(calls, shown, strict=True):
             self.emit(
                 "tool_start",
-                {"call_id": call.call_id, "name": call.name, "arguments": call.arguments},
+                {"call_id": call.call_id, "name": call.name, "arguments": arguments},
             )
-        return await asyncio.gather(*(self._run(call) for call in calls))
+        return await asyncio.gather(*map(self._run, calls, shown))
 
-    async def _run(self, call: Call) -> ToolResult | ToolError:
+    def _shown(self, value: Any) -> Any:
+        """What a model wrote into a call, as it is sent and saved. The tool gets it unchanged."""
+        if isinstance(value, str):
+            return LEFT_OUT if self.chances and self.chances.invents(value) else value
+        if isinstance(value, dict):
+            return {name: self._shown(item) for name, item in value.items()}
+        if isinstance(value, list):
+            return [self._shown(item) for item in value]
+        return value
+
+    async def _run(self, call: Call, shown_arguments: dict[str, Any]) -> ToolResult | ToolError:
         outcome: ToolResult | ToolError
         give_back = None
         try:
@@ -96,7 +107,7 @@ class Turn:
             shown = outcome.model_copy(update={"summary": tidy(outcome.summary)})
             record |= {"ok": True, "result": shown.model_dump(mode="json")}
         else:
-            record |= {"ok": False, "error": str(outcome)}
-        self.tool_calls.append({**record, "arguments": call.arguments})
+            record |= {"ok": False, "error": self._shown(str(outcome))}  # may quote the call
+        self.tool_calls.append({**record, "arguments": shown_arguments})
         self.emit("tool_end", record)
         return outcome
