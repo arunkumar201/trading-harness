@@ -15,6 +15,7 @@ import secrets
 import signal
 import socket
 import uuid
+from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -54,6 +55,7 @@ from harness_api.core.commands import (
     SetTradingState,
     not_writer,
 )
+from harness_api.core.company import Company
 from harness_api.core.execution import Execution
 from harness_api.core.halt import BY_COMMAND, BY_SERVER, Halt
 from harness_api.core.india import indian_rules
@@ -72,12 +74,13 @@ from harness_api.db import (
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
 from harness_api.intraday import LOOK_SECONDS, heard_prices, sample_trades
 from harness_api.organisations import Organisations
-from harness_api.paper import PaperService, account_id_of
+from harness_api.paper import PaperService
 from harness_api.prices import price_provider
 from harness_api.runtime import settle
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
 from harness_api.tenancy import across
+from harness_api.trader_accounts import AccountKey, TraderAccounts, account_id_of
 
 log = structlog.get_logger("harness_api.core")
 
@@ -117,7 +120,7 @@ class Core:
         self.paper = paper
         self.organisation_id = paper.organisation_id
         self.stop_others: Callable[[str, str], Awaitable[None]] | None = None
-        """Set by ``Fleet``: stops the accounts of the other organisations."""
+        """Set by ``Fleet``: stops all the other accounts."""
         self._listens = listens
         self.refresh_every = refresh_every
         self.lease = lease
@@ -142,7 +145,7 @@ class Core:
         return "recovering" if self.limits_version is None else "ready"
 
     def _itself(self, trace_id: str = "", session: str = "") -> Caller:
-        """Core's own work, on the account of this one organisation."""
+        """Core's own work, on this one account."""
         return Caller(
             "system", trace_id=trace_id, session=session, organisation_id=self.organisation_id
         )
@@ -324,10 +327,10 @@ class Core:
 
         It counts until a person starts the first account again.
         """
-        if self.organisation_id == FIRST_ORGANISATION:
-            return None
         row, account = AuditRow, PaperAccountRow
         first = account_id_of(FIRST_ORGANISATION, self.paper.provider.name)
+        if self.paper.account_id == first:
+            return None
         with acting_as(Caller(organisation_id=FIRST_ORGANISATION)):
             async with self.paper.sessions() as session:
                 state = await session.scalar(select(account.state).where(account.id == first))
@@ -357,7 +360,7 @@ class Core:
         return None if decided_since is not None else last.reason
 
     async def _handle(self, request: Request) -> Any:
-        if request.sender.organisation_id != self.organisation_id:  # ``create_app`` picks by it
+        if request.sender.organisation_id != self.organisation_id:  # ``Fleet`` picks by the sender
             raise not_writer()
         await self.halt.check()
         command, who = request.command, request.sender.caller()
@@ -416,16 +419,17 @@ class Core:
 def create_app(
     core: Core,
     secret: str,
-    find: Callable[[str], Core | None] | None = None,
+    submit: Callable[[Request], Awaitable[Any]] | None = None,
     not_ready: Callable[[], int] = lambda: 0,
 ) -> FastAPI:
     """The internal port: ``POST /commands``, and health checks without the secret.
 
-    ``find`` gives the ``Core`` of an organisation. Whether this process is ready is up to the first
-    one, because another customer's account must not get it restarted. ``not_ready`` counts the
-    others that take no commands or whose books don't match, and the readiness answer says how many.
+    ``submit`` runs a command on the right account; without it there is only ``core``. Whether this
+    process is ready is up to the first account, because another one must not get it restarted.
+    ``not_ready`` counts the others that take no commands or whose books don't match, and the
+    readiness answer says how many.
     """
-    ours = find or (lambda organisation: core if organisation == core.organisation_id else None)
+    run = submit or core.commands.submit
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     expected = f"Bearer {secret}".encode()
 
@@ -463,10 +467,7 @@ def create_app(
             request = _keyed(
                 Request.model_validate_json(bytes(body)), http.headers.get("idempotency-key")
             )
-            writer = ours(request.sender.organisation_id)
-            if writer is None:  # new, suspended, or not checked yet
-                raise not_writer()
-            return json_response(await writer.commands.submit(request))
+            return json_response(await run(request))
         except ValidationError:
             return error_response(422, "invalid_request", "The command isn't valid.")
         except ApiError as error:
@@ -556,7 +557,9 @@ async def serve(
         trades = sample_trades(provider, settings, feed, clock)
         holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
-        def open_account(organisation: str) -> Core:
+        gates: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+        def open_account(key: AccountKey) -> Core:
             paper = PaperService(
                 sessions,
                 provider,
@@ -564,8 +567,9 @@ async def serve(
                 clock=clock,
                 on_commit=relay.wake if relay is not None else lambda: None,
                 rules=rules,
-                organisation=organisation,
+                **key._asdict(),
                 trades=trades,
+                gate=gates[key.organisation],
             )
             return Core(
                 paper,
@@ -573,12 +577,15 @@ async def serve(
                 settings.core_run_dir,
                 None if execution is None else execution(paper),
                 price_wait=price_wait,
-                listens=organisation == FIRST_ORGANISATION,
+                listens=key == first,
             )
 
-        core = open_account(FIRST_ORGANISATION)
-        fleet = Fleet(core, open_account, Organisations(sessions).active)
-        app = create_app(core, settings.core_secret.get_secret_value(), fleet.find, fleet.not_ready)
+        first = AccountKey(FIRST_ORGANISATION)
+        core = open_account(first)
+        fleet = Fleet(core, open_account, TraderAccounts(sessions), Company(sessions, audit))
+        app = create_app(
+            core, settings.core_secret.get_secret_value(), fleet.submit, fleet.not_ready
+        )
         extend(app, core)
         server = _Server(
             uvicorn.Config(

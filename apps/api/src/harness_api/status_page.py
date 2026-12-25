@@ -146,7 +146,8 @@ async def _work(app: Services, now: datetime) -> StatusPart:
 async def _account_check(app: Services, now: datetime) -> list[StatusPart]:
     try:
         async with asyncio.timeout(2):
-            return [await account_checks.status_part(app.sessions, now)]
+            mine = await app.papers.known.mine()
+            return [await account_checks.status_part(app.sessions, now, mine.own)]
     except (SQLAlchemyError, OSError, TimeoutError):
         return []  # the database has a line of its own
 

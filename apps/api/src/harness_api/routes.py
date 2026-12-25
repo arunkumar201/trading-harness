@@ -45,6 +45,7 @@ from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.integrations.catalogue import catalogue
 from harness_api.listings.search import stored_bse
 from harness_api.listings.yahoo import backup_bars
+from harness_api.paper import PaperService
 from harness_api.quotes import MAX_SYMBOLS, LivePrices
 from harness_api.services import Services
 from harness_api.setup_hints import setup_hint
@@ -112,10 +113,18 @@ _OTHERS_DETAIL = {
 }
 
 
+async def _my_account(app: App) -> PaperService:
+    """The one of whoever is signed in. No route takes an account from the request."""
+    return await app.papers.mine()
+
+
+Paper = Annotated[PaperService, Depends(_my_account)]
+
+
 async def trading_now(app: Services) -> dict[str, Any]:
     try:
         async with asyncio.timeout(2):
-            state, reason, books = await app.paper.look()
+            state, reason, books = await (await app.papers.mine()).look()
     except (SQLAlchemyError, OSError, TimeoutError) as error:
         if isinstance(error, SQLAlchemyError) and not is_database_down(error):
             raise
@@ -718,20 +727,20 @@ async def cancel_backtest(app: App, run_id: Id) -> Response:
 
 
 @api.get("/paper/account", response_model=AccountSnapshot, tags=["paper"], dependencies=[VIEWER])
-async def paper_account(app: App) -> Response:
-    return json_response(await app.paper.snapshot())
+async def paper_account(paper: Paper) -> Response:
+    return json_response(await paper.snapshot())
 
 
 @api.get("/paper/risk", response_model=RiskView, tags=["paper"], dependencies=[VIEWER])
-async def paper_risk(app: App) -> Response:
-    return json_response(await app.paper.risk())
+async def paper_risk(paper: Paper) -> Response:
+    return json_response(await paper.risk())
 
 
 @api.get(
     "/paper/performance", response_model=PaperPerformance, tags=["paper"], dependencies=[VIEWER]
 )
-async def paper_performance(app: App) -> Response:
-    return json_response(await app.paper.performance())
+async def paper_performance(paper: Paper) -> Response:
+    return json_response(await paper.performance())
 
 
 def _integration_of(row: AuditRow) -> str | None:
@@ -794,12 +803,12 @@ async def audit_log(
 
 @api.get("/paper/orders", response_model=schemas.OrderList, tags=["paper"], dependencies=[VIEWER])
 async def list_orders(
-    app: App,
+    paper: Paper,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query(max_length=64)] = None,
 ) -> Response:
     """Newest first."""
-    found, following = await app.paper.orders(limit, cursor)
+    found, following = await paper.orders(limit, cursor)
     return json_response(schemas.OrderList(orders=found, next_cursor=following))
 
 
@@ -810,9 +819,9 @@ async def list_orders(
     tags=["paper"],
     dependencies=[TRADER],
 )
-async def place_order(app: App, ticket: schemas.PlaceOrderRequest) -> Response:
+async def place_order(paper: Paper, ticket: schemas.PlaceOrderRequest) -> Response:
     try:
-        return json_response(await app.paper.place(ticket))
+        return json_response(await paper.place(ticket))
     except UnknownSymbol as error:
         raise ApiError(404, "unknown_symbol", str(error)) from error
 
@@ -824,11 +833,11 @@ async def place_order(app: App, ticket: schemas.PlaceOrderRequest) -> Response:
     tags=["paper"],
     dependencies=[TRADER],
 )
-async def cancel_order(app: App, order_id: Id) -> Response:
-    if not await app.paper.has_order(order_id):
+async def cancel_order(paper: Paper, order_id: Id) -> Response:
+    if not await paper.has_order(order_id):
         raise ApiError(404, "not_found", "There is no paper order with that id.")
     try:
-        return json_response(await app.paper.cancel(order_id))
+        return json_response(await paper.cancel(order_id))
     except ToolError as error:
         raise ApiError(409, "conflict", str(error)) from error
 
@@ -840,11 +849,11 @@ async def cancel_order(app: App, order_id: Id) -> Response:
     tags=["paper"],
     dependencies=[TRADER],
 )
-async def modify_order(app: App, order_id: Id, body: schemas.ModifyOrderRequest) -> Response:
-    if not await app.paper.has_order(order_id):
+async def modify_order(paper: Paper, order_id: Id, body: schemas.ModifyOrderRequest) -> Response:
+    if not await paper.has_order(order_id):
         raise ApiError(404, "not_found", "There is no paper order with that id.")
     try:
-        changed = await app.paper.modify(
+        changed = await paper.modify(
             order_id, quantity=body.quantity, price=body.price, trigger_price=body.trigger_price
         )
     except ToolError as error:
@@ -859,10 +868,10 @@ async def modify_order(app: App, order_id: Id, body: schemas.ModifyOrderRequest)
     tags=["paper"],
     dependencies=[ADMIN, FRESH],
 )
-async def reset_account(app: App, body: schemas.ResetAccountRequest) -> Response:
+async def reset_account(paper: Paper, body: schemas.ResetAccountRequest) -> Response:
     """Start the practice account again. Its history stays, for the audit log."""
     try:
-        return json_response(await app.paper.reset(body.starting_cash, body.reason))
+        return json_response(await paper.reset(body.starting_cash, body.reason))
     except ToolError as error:
         raise ApiError(409, "conflict", str(error)) from error
 
@@ -898,20 +907,21 @@ async def trading_state(app: App, body: schemas.TradingStateRequest) -> Response
     dependencies=[ADMIN, FRESH],
 )
 async def set_limits(app: App, body: schemas.LimitsRequest) -> Response:
-    return json_response(await app.paper.set_limits(body.limits, body.reason))
+    """For every account of the organisation."""
+    return json_response(await app.papers.set_limits(body.limits, body.reason))
 
 
 async def _set_state(app: Services, state: TradingState, reason: str) -> Response:
     try:
-        return json_response(await app.paper.set_trading_state(state, reason))
+        return json_response(await app.papers.set_trading_state(state, reason))
     except ToolError as error:  # such as a loss limit that is still broken
         raise ApiError(409, "conflict", str(error)) from error
 
 
 @api.get("/paper/drafts", response_model=schemas.DraftList, tags=["paper"], dependencies=[VIEWER])
-async def list_drafts(app: App) -> Response:
-    drafts = await app.paper.drafts.waiting()
-    synthetic = app.paper.provider.meta().synthetic
+async def list_drafts(paper: Paper) -> Response:
+    drafts = await paper.drafts.waiting()
+    synthetic = paper.provider.meta().synthetic
     return json_response(
         schemas.DraftList.model_validate({"drafts": drafts, "synthetic": synthetic})
     )
@@ -924,9 +934,9 @@ async def list_drafts(app: App) -> Response:
     tags=["paper"],
     dependencies=[TRADER],
 )
-async def confirm_draft(app: App, draft_id: Id, body: schemas.ConfirmDraftRequest) -> Response:
+async def confirm_draft(paper: Paper, draft_id: Id, body: schemas.ConfirmDraftRequest) -> Response:
     try:
-        return json_response(await app.paper.confirm(draft_id, body.draft_hash))
+        return json_response(await paper.confirm(draft_id, body.draft_hash))
     except UnknownSymbol as error:
         raise ApiError(404, "unknown_symbol", str(error)) from error
 
@@ -938,8 +948,8 @@ async def confirm_draft(app: App, draft_id: Id, body: schemas.ConfirmDraftReques
     tags=["paper"],
     dependencies=[TRADER],
 )
-async def dismiss_draft(app: App, draft_id: Id) -> Response:
-    await app.paper.drafts.dismiss(draft_id)
+async def dismiss_draft(paper: Paper, draft_id: Id) -> Response:
+    await paper.drafts.dismiss(draft_id)
     return Response(status_code=204)
 
 

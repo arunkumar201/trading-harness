@@ -27,7 +27,15 @@ from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column, with
 from harness_api.context import FIRST_ORGANISATION, caller
 
 Purpose = Literal[
-    "sign_in", "jobs", "research", "outbox", "audit", "invitation", "goals", "lead_messages"
+    "sign_in",
+    "jobs",
+    "research",
+    "outbox",
+    "audit",
+    "invitation",
+    "goals",
+    "lead_messages",
+    "paper",
 ]
 """Why a piece of work may see more than one organisation."""
 
@@ -47,6 +55,8 @@ OPENS: dict[Purpose, frozenset[str]] = {
     "goals": frozenset({"goals"}),
     # The app finds out who wants the evening's leads, and then works as each organisation.
     "lead_messages": frozenset({"lead_message_choices"}),
+    # Whoever runs the paper accounts finds out which there are, and then works as each of them.
+    "paper": frozenset({"company_paper", "trader_accounts"}),
 }
 
 SHARED = frozenset(

@@ -18,14 +18,15 @@ from harness_api.audit import Audit
 from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as
 from harness_api.core import fleet as fleet_module
 from harness_api.core.commands import CoreClient, PlaceOrder, SetTradingState
+from harness_api.core.company import Company
 from harness_api.core.fleet import Fleet
 from harness_api.core.halt import ask, main, write_file
 from harness_api.core.lease import Lease
 from harness_api.core.service import Core, create_app
 from harness_api.db import OrganisationRow, create_engine, create_sessions, migrate
 from harness_api.http import ApiError
-from harness_api.organisations import Organisations
 from harness_api.paper import Books, PaperService
+from harness_api.trader_accounts import AccountKey, TraderAccounts
 from sqlalchemy import insert, text, update
 
 pytestmark = pytest.mark.integration
@@ -45,6 +46,9 @@ class Setup:
     def __init__(self, fleet: Fleet, client: CoreClient, sessions: Any, folder: Path) -> None:
         self.fleet, self.client, self.sessions, self.folder = fleet, client, sessions, folder
 
+    def shared(self, organisation: str) -> Core | None:
+        return self.fleet.find(AccountKey(organisation))
+
     async def order(self, organisation: str) -> dict[str, Any]:
         key = f"{organisation}-{asyncio.get_running_loop().time()}"
         ticket = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1, client_order_id=key)
@@ -53,7 +57,7 @@ class Setup:
         return placed
 
     async def state(self, organisation: str) -> str:
-        core = self.fleet.find(organisation)
+        core = self.shared(organisation)
         assert core is not None
         with acting_as(person(organisation)):
             return (await core.paper.look())[0]
@@ -87,24 +91,27 @@ async def running(url: str, folder: Path) -> AsyncIterator[Setup]:
             )
         )
 
-    def open_account(organisation: str) -> Core:
+    def open_account(key: AccountKey) -> Core:
         paper = PaperService(
             sessions,
             PROVIDER,
-            Audit("test"),
+            audit,
             clock=SessionClock(PROVIDER),  # by the real one, its prices are too old for an order
-            organisation=organisation,
+            **key._asdict(),
         )
         lease = Lease(sessions, paper.account_id, "test")
-        return Core(paper, lease, folder, listens=organisation == FIRST_ORGANISATION)
+        return Core(paper, lease, folder, listens=key == AccountKey(FIRST_ORGANISATION))
 
-    first, stop = open_account(FIRST_ORGANISATION), asyncio.Event()
-    fleet = Fleet(first, open_account, Organisations(sessions).active, look_every=0.05)
-    app = create_app(first, SECRET, fleet.find)
+    audit = Audit("test")
+    first, stop = open_account(AccountKey(FIRST_ORGANISATION)), asyncio.Event()
+    fleet = Fleet(
+        first, open_account, TraderAccounts(sessions), Company(sessions, audit), look_every=0.05
+    )
+    app = create_app(first, SECRET, fleet.submit)
     client = CoreClient("http://core", SECRET, transport=httpx.ASGITransport(app=app))
     task = asyncio.create_task(fleet.run(stop))
     try:
-        await until(lambda: (beta := fleet.find(BETA)) is not None and beta.ready())
+        await until(lambda: (beta := fleet.find(AccountKey(BETA))) is not None and beta.ready())
         yield Setup(fleet, client, sessions, folder)
     finally:
         stop.set()
@@ -129,7 +136,7 @@ async def test_two_organisations_trade_at_once(url: str, folder: Path) -> None:
         assert len({order["id"] for order in orders}) == 6
         assert {order["status"] for order in orders} == {"OPEN"}
         for organisation in (FIRST_ORGANISATION, BETA):
-            one = core.fleet.find(organisation)
+            one = core.shared(organisation)
             assert one is not None
             with acting_as(person(organisation)):
                 assert len((await one.paper.snapshot()).orders) == 3
@@ -175,12 +182,12 @@ async def test_the_stop_holds_for_an_account_that_waits_to_be_tried_again(
             )
         with pytest.raises(ApiError):
             await core.order(BETA)
-        await until(lambda: core.fleet.find(BETA) is None)
+        await until(lambda: core.shared(BETA) is None)
         assert await asyncio.to_thread(main, ["Stop everything"]) == 3
         assert "Halted." not in capsys.readouterr().out
         assert (folder / "HALT").exists()
         assert await core.state(FIRST_ORGANISATION) == "HALTED"
-        await until(lambda: (beta := core.fleet.find(BETA)) is not None and beta.ready())
+        await until(lambda: (beta := core.shared(BETA)) is not None and beta.ready())
         assert await core.state(BETA) == "HALTED"
         assert (await core.order(BETA))["status"] == "REJECTED"
 
@@ -190,15 +197,15 @@ async def test_the_stop_holds_for_an_account_that_opens_later(url: str, folder: 
 
         async def reopen() -> None:
             await core.suspend(datetime.now(UTC))
-            await until(lambda: core.fleet.find(BETA) is None)
+            await until(lambda: core.shared(BETA) is None)
             await core.suspend(None)
-            await until(lambda: (beta := core.fleet.find(BETA)) is not None and beta.ready())
+            await until(lambda: (beta := core.shared(BETA)) is not None and beta.ready())
 
         await core.suspend(datetime.now(UTC))
-        await until(lambda: core.fleet.find(BETA) is None)
+        await until(lambda: core.shared(BETA) is None)
         assert await asyncio.to_thread(ask, folder, "All of it")  # nobody else may trade now
         await core.suspend(None)
-        await until(lambda: (beta := core.fleet.find(BETA)) is not None and beta.ready())
+        await until(lambda: (beta := core.shared(BETA)) is not None and beta.ready())
         assert await core.state(BETA) == "HALTED"
 
         await core.set_state(BETA, "ACTIVE")  # a person decided, so a restart changes nothing
@@ -215,14 +222,14 @@ async def test_the_stop_holds_for_an_account_that_opens_later(url: str, folder: 
                     id=GAMMA, slug="gamma", name="Gamma", created_at=datetime.now(UTC)
                 )
             )
-        await until(lambda: (gamma := core.fleet.find(GAMMA)) is not None and gamma.ready())
+        await until(lambda: (gamma := core.shared(GAMMA)) is not None and gamma.ready())
         assert await core.state(GAMMA) == "ACTIVE"
 
 
 async def test_the_readiness_answer_counts_the_others(url: str, folder: Path) -> None:
     async with running(url, folder) as core:
         await until(lambda: core.fleet.not_ready() == 0 and bool(core.fleet._wanted))
-        beta = core.fleet.find(BETA)
+        beta = core.shared(BETA)
         assert beta is not None
         beta.paper.books = Books("differences", "They differ.", ("one",))
         assert core.fleet.not_ready() == 1
@@ -234,11 +241,11 @@ async def test_the_readiness_answer_counts_the_others(url: str, folder: Path) ->
 async def test_a_suspended_organisation_takes_no_orders(url: str, folder: Path) -> None:
     async with running(url, folder) as core:
         await core.suspend(datetime.now(UTC))
-        await until(lambda: core.fleet.find(BETA) is None)
+        await until(lambda: core.shared(BETA) is None)
         with pytest.raises(ApiError) as refused:
             await core.order(BETA)
         assert refused.value.code == "not_writer"
         assert (await core.order(FIRST_ORGANISATION))["status"] != "REJECTED"
         await core.suspend(None)
-        await until(lambda: (beta := core.fleet.find(BETA)) is not None and beta.ready())
+        await until(lambda: (beta := core.shared(BETA)) is not None and beta.ready())
         assert (await core.order(BETA))["status"] != "REJECTED"

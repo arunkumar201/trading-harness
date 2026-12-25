@@ -72,6 +72,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
 | `GET /api/v1/company-settings` | `CompanySettings` below: where the caller's organisation is and what it trades. Any role may |
 | `POST /api/v1/company-settings` body `{"country","home_market","currency","time_zone"}` | `CompanySettings`. An admin with a recent login. 422 for what isn't open, which is all but India and NSE for now, also with `US_SAMPLE_MARKET`; 409 for another currency once the organisation has traded. The activity log keeps the old and the new values |
+| `GET /api/v1/company-settings/paper-accounts` | `{"own_accounts":bool,"max_at_stake":str,"max_day_loss":str}`: see [Whose paper account](#whose-paper-account). Any role may |
+| `POST /api/v1/company-settings/paper-accounts` with the same body | the same, saved. An admin with a recent login. It changes nobody's account |
 | `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
 | `GET /api/v1/preferences/workspace` | `{"workspace":Workspace\|null,"version":0}`: how the caller arranged the app, with their other watchlists and saved screens. Null until one was saved |
 | `POST /api/v1/preferences/workspace` body `{"workspace":Workspace,"version":int}` | the saved one with its new `version`, by the same rule as the watchlist: 409 when `version` isn't the newest. Any role may |
@@ -119,9 +121,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order, and with a different order it gives 409 `conflict`. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
 | `PATCH /api/v1/paper/orders/{id}` body `{"quantity"?:int,"price"?:str,"trigger_price"?:str}` | `OrderView`: the same order, changed in one step. See [Change a waiting order](#change-a-waiting-order) |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
-| `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
-| `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
-| `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
+| `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot`. For every account of the organisation |
+| `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit of your account block it. For every account of the organisation |
+| `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest. For every account of the organisation |
 | `POST /api/v1/paper/reset` body `{"starting_cash":str,"reason":str}` | `AccountSnapshot`: the practice account started again. For an admin with a recent login; see [Reset the practice account](#reset-the-practice-account) |
 | `GET /api/v1/paper/drafts` | `{"drafts":[Draft],"synthetic":bool}`: the caller's own that still wait; see drafts below |
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
@@ -563,7 +565,7 @@ with the routes below. Alerts are tools, run with
   model or more than 14 days older. It fires at most once for each horizon and session, also after a restart. Each new forecast is looked at
   once: one that was looked at before the alert was made, or while it was off, never fires it, nor do those there at the very first look.
   A late forecast and one by a model that was not in use don't count; one that a limit left out does. It needs no live prices.
-- `daily_loss` alerts look at the organisation's own paper account every 30 seconds and fire once a session. The loss of a session counts until
+- `daily_loss` alerts look at the paper account that the organisation shares, never at a trader's own, every 30 seconds and fire once a session. The loss of a session counts until
   the next one opens, because with daily prices it is known only after the close.
 - On sample prices without the live feed, alerts that need a price are refused (400), and the `monitoring` service says `not_configured`, so
   the web app keeps price alerts in the browser.
@@ -614,9 +616,33 @@ stays; the stock, side and type never change.
 - 404 for an order that isn't there, 409 for one that no longer waits, 422 for a price that its type doesn't take.
 - After a change, the `client_order_id` with the first values gives 409 and places nothing.
 
+## Whose paper account
+
+An organisation has one paper account that everyone shares. That is the default, and nothing changes for an organisation until an admin
+sends `"own_accounts":true`. Then:
+
+- **Who trades where.** Each trader and admin with a login of their own has an account of their own, new, with the usual starting cash.
+  Everyone else uses the shared one, which stays as it was: viewers, the token, and the nameless login. The account comes from who is
+  signed in. No request names one, and a trader whose account can't be found gets 503, never the shared one.
+- **What a colleague sees.** Nothing of it, an admin neither: every `/paper` route, tool, goal and MCP key works on the caller's own
+  account, and an order or draft of somebody else is 404. The status page tells of the daily check of the caller's account.
+- **Limits** are one set for the organisation, copied to each account with their `version`. The shared account's are the first ones.
+- **The total.** Besides, all accounts together may hold `max_at_stake` (holdings and waiting buys, in INR; ₹1 crore unless an admin
+  sets it) and lose `max_day_loss` in a session (₹3 lakh). A buy over that is refused with `COMPANY_EXPOSURE` or `COMPANY_DAILY_LOSS`,
+  and a waiting one is checked again before it fills. Sells go on. The reason doesn't say what the others hold. Two orders at the same
+  moment can't both pass. An account counts with the prices it was last saved at.
+- **A stop** by anyone who may trade stops every account, also one that opens later. `ACTIVE` by an admin starts them all again, but not
+  one whose own loss limit or books stand in the way. `REDUCING` by a trader makes the others stricter, and never freer. A loss limit
+  stops only the account that reached it.
+- **Reset** is for the caller's own account.
+- **Someone who leaves** keeps a closed account: it is as it was at that moment, nothing in it can change or fill, and it is in
+  no total. Someone new with the same name gets a new one. A user who is turned off keeps theirs open.
+- **Back to one account** with `"own_accounts":false`: everyone uses the shared account again, and the others wait as they are. Limits
+  and stops go on holding for all.
+
 ## Reset the practice account
 
-`POST /api/v1/paper/reset` starts the account of the caller's organisation again with `starting_cash`, from `10000` to
+`POST /api/v1/paper/reset` starts the caller's account again with `starting_cash`, from `10000` to
 `100000000` rupees. It needs an admin who signed in a few minutes ago. The API token and the chat get 403.
 
 - Waiting orders are cancelled (`reason_code` `ACCOUNT_RESET`). Shares, profits and charges start at nothing. The day's
@@ -773,7 +799,8 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 - There are three kinds of owner: a user, by an id that a new user of the same name doesn't get; the app's owner, who is
   the nameless login or this machine without a login; and the token, one owner for all scripts.
 - What was made before owners were recorded is the app's owner's. Without `HARNESS_PASSWORD` nobody sees it once there are users.
-- Trading is shared within an organisation: everyone there sees its one paper account, its orders and the audit log.
+- Trading is shared within an organisation: everyone there sees its one paper account, its orders and the audit log. That ends when an
+  admin gives each trader an account of their own: see [Whose paper account](#whose-paper-account).
 
 - `HARNESS_PASSWORD` (12 characters or more) turns login on. Scripts use `Authorization: Bearer <HARNESS_API_TOKEN>`.
 - With neither set and no users, only this machine can use the API.
@@ -1073,13 +1100,15 @@ A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/o
 
 ## Core process (internal, port 8001)
 
-`python -m harness_api.core`, one process for the paper accounts of all organisations, on PostgreSQL only. It holds a row in
+`python -m harness_api.core`, one process for all paper accounts of all organisations, on PostgreSQL only. It holds a row in
 `account_leases` for each account and fences every write with its token. A second one waits.
 
-Each account has its own queue, limits and recovery. An order goes to the account of the sender's organisation, which the API
-takes from the session. A new organisation's account opens within a few seconds, and until then, or while the organisation is
-suspended, its commands get 503 `not_writer`. A stop in the app stops one account; `scripts/halt.sh` and the halt file stop all,
-also an account that opens later: see the [runbook](runbooks/kill-switch.md).
+Each account has its own queue and recovery. An order goes to the account of whoever sent it: the API says who that is, from the
+session, and the tables `company_paper` and `trader_accounts` say which account they trade in. A new account opens within a few seconds
+(a hundred at once in about ten), and until then, or while the organisation is suspended, its commands get 503 `not_writer`.
+`SetTradingState` and `SetLimits` are for every account of the sender's organisation, and the reply is about the sender's own. A stop
+is saved for the organisation first, so it holds for an account that isn't open. `scripts/halt.sh` and the halt file stop the accounts
+of all organisations, also one that opens later: see the [runbook](runbooks/kill-switch.md).
 `/readyz` is 200 or 503 for the first account, so that no customer's account gets the process restarted. `accounts_not_ready`, and the
 metric `core_accounts_not_ready`, count the others that take no orders or whose books differ.
 
@@ -1247,12 +1276,12 @@ Orders, fills and bars never go this way.
 `worker` asks WorldMonitor for news every five minutes, as the job `collect_events:<time>`, and stores what is new with
 the stocks it bears on. The API stores new events too when someone opens the news, so it also works without a worker.
 
-From 30 minutes after the close of each trading day it checks the paper account of every active organisation, as the job
-`paper_day:<day>:<organisation>`, and changes nothing in it: the books against the trades, and each fill since the check
+From 30 minutes after the close of each trading day it checks every paper account of every active organisation, as the job
+`paper_day:<day>:<organisation>`, or `paper_day:<day>:<account>` for a trader's own, and changes nothing in it: the books against the trades, and each fill since the check
 before against that day's prices. It waits until the day's prices are in and the account has reached the day, which
 without `core` takes someone using the account. The job's `progress` is the report: `{"account","checked_at","fills","ok",
 "difference_count","differences":[..50 at most]}`, where `fills` is how many fills it compared with the prices. A
-difference ends the job as `failed`. `GET /api/v1/status` shows the newest check. A day on which no worker ran has none,
+difference ends the job as `failed`. `GET /api/v1/status` shows the newest check of the caller's account. A day on which no worker ran has none,
 and is not checked later. `python -m harness_api.paper_run report` counts the clean days: [paper-run](validation/paper-run.md).
 
 | Method and path | Returns |

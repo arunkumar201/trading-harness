@@ -23,7 +23,8 @@ file first. In a [paper run](../validation/paper-run.md), explain the difference
 docker compose exec core python -m harness_api.core.reconcile --account default-synthetic
 ```
 
-With real prices the account is `default-bhavcopy`. It prints the expected and the stored value of each, and changes nothing.
+With real prices the account is `default-bhavcopy`. A trader's own starts with `org-`, the
+organisation's id and the `id` it has in the table `trader_accounts`; `SELECT id FROM paper_accounts` lists all. It prints the expected and the stored value of each, and changes nothing.
 
 ## Make it safe
 

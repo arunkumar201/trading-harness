@@ -38,6 +38,7 @@ from harness_api.db import (
 )
 from harness_api.http import ApiError
 from harness_api.tenancy import across, current_organisation
+from harness_api.trader_accounts import close_account_of, open_missing
 
 _LOOK_EVERY = 5.0
 KEEP: Any = object()
@@ -158,6 +159,7 @@ class Users:
                 await self._audit.add(session, "user.add", target=name, after=after)
                 values = {c.name: getattr(user, c.name) for c in UserRow.__table__.columns}
                 await session.execute(insert(UserRow).values(values))
+                await open_missing(session)
                 await self._keep_an_admin(session, "The first user must be an admin.")
                 if self._check_seats is not None:
                     await self._check_seats(session)
@@ -238,6 +240,7 @@ class Users:
             )
             if values:
                 await session.execute(update(UserRow).where(UserRow.id == before.id).values(values))
+                await open_missing(session)
             await self._keep_an_admin(session, _LAST_ADMIN)
             if self._check_seats is not None and after["disabled"] < shown["disabled"]:
                 await self._check_seats(session)
@@ -317,6 +320,7 @@ class Users:
             await session.execute(delete(GoalRow).where(GoalRow.owner_id == user.id))
             # Their brokers end with the login. The keys of their assistants went with the sessions.
             await self._drop_brokers(session, user.id)
+            await close_account_of(session, user.id)
             await session.execute(
                 delete(CompanyIdentityRow).where(CompanyIdentityRow.user_id == user.id)
             )

@@ -83,6 +83,8 @@ NO_PRICES = {
     "POST /api/v1/session/company/finish",
     "GET /api/v1/company-settings",  # a country and the names of markets
     "POST /api/v1/company-settings",
+    "GET /api/v1/company-settings/paper-accounts",  # who has an account, and limits a person set
+    "POST /api/v1/company-settings/paper-accounts",
     "GET /api/v1/company-sign-in",
     "POST /api/v1/company-sign-in",
     "DELETE /api/v1/company-sign-in",

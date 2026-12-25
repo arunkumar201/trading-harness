@@ -4,15 +4,15 @@
 scripts/halt.sh "why you stop"
 ```
 
-Use it when the web app or the API doesn't work and you want paper trading to stop now. When they do work, the stop button in the app does the same.
+Use it when the web app or the API doesn't work and you want paper trading to stop now. When they do work, the stop button in the app does the same for every account of one organisation.
 
 It needs only the `core` process and PostgreSQL. The web app, the API, Redis and the AI may all be down.
 
 ## What it does
 
-1. It asks `core` over a Unix socket. For the account of every organisation, `core` cancels the working orders, sets trading to `HALTED` and writes a row in the audit log with who, why and when. Commands that were waiting are refused.
+1. It asks `core` over a Unix socket. For every paper account of every organisation, `core` cancels the working orders, sets trading to `HALTED` and writes a row in the audit log with who, why and when. Commands that were waiting are refused.
 2. If `core` doesn't confirm within 2 seconds, or can't stop every account because one isn't open just then, the script leaves the file `HALT`. `core` looks for it when it starts, before each command, and once a second. While the file exists, trading stays stopped, whatever is in it.
-3. An organisation that is added, or no longer suspended, after the stop opens as `HALTED` too, until a person starts the first organisation's account again.
+3. An account that is added after the stop, or whose organisation is no longer suspended, opens as `HALTED` too, until a person starts the first organisation's account again.
 
 | Exit code | Meaning | What to do |
 |---|---|---|

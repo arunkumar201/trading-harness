@@ -1,7 +1,9 @@
-"""Each evening after the close, checks every organisation's paper account: books and fills.
+"""Each evening after the close, checks every paper account: books and fills.
 
-    paper_days:2026-12-21            queues one check for each organisation
+    paper_days:2026-12-21            queues one check for each account
     paper_day:2026-12-21:<its id>    makes the check, keeps the report and records the day
+
+The id is the organisation's for the account it shares, and a trader's account has one of its own.
 
 The books are worked out again from the fills (``core.reconcile``). Each fill since the last check
 must lie within what its stock traded at that day, in the exchange's daily file. A difference fails
@@ -26,15 +28,14 @@ from harness.money import exact, money
 from harness.tools import ToolError
 from sqlalchemy import select
 
-from harness_api.account_checks import KIND
+from harness_api.account_checks import KIND, OWN
 from harness_api.audit import Audit
 from harness_api.core.reconcile import Difference, Report, examine
 from harness_api.db import AuditRow, DomainEventRow, PaperAccountRow, Sessions
 from harness_api.money_code import fingerprint
-from harness_api.organisations import Organisations
-from harness_api.paper import account_id_of
 from harness_api.paper_run import CHECKED
 from harness_api.tenancy import current_organisation
+from harness_api.trader_accounts import TraderAccounts, account_id_of
 from harness_api.worker.queue import JobQueue, NewJob, utc_now
 from harness_api.worker.runner import Failed, JobFunction, NotYet, Run, in_thread
 
@@ -64,7 +65,7 @@ class PaperDays:
         self,
         queue: JobQueue,
         sessions: Sessions,
-        organisations: Organisations,
+        known: TraderAccounts,
         audit: Audit,
         provider: MarketDataProvider,
         *,
@@ -72,7 +73,7 @@ class PaperDays:
     ) -> None:
         self._queue = queue
         self._sessions = sessions
-        self._organisations = organisations
+        self._known = known
         self._audit = audit
         self._provider = provider
         self._clock = clock
@@ -82,11 +83,12 @@ class PaperDays:
         return {ALL: self._all, KIND: self._one}
 
     async def _all(self, run: Run) -> None:
-        day, active = run.payload["day"], await self._organisations.active()
-        for organisation in active:
-            key = f"{KIND}:{day}:{organisation}"
-            await self._queue.add(NewJob(key, KIND, {"day": day}, organisation_id=organisation))
-        await run.save({"accounts": len(active)})
+        day, accounts = run.payload["day"], await self._known.running()
+        for organisation, own, _ in accounts:
+            key = f"{KIND}:{day}:{own or organisation}"
+            asked = {"day": day, OWN: own} if own else {"day": day}
+            await self._queue.add(NewJob(key, KIND, asked, organisation_id=organisation))
+        await run.save({"accounts": len(accounts)})
 
     async def _one(self, run: Run) -> None:
         day = date.fromisoformat(run.payload["day"])
@@ -96,7 +98,8 @@ class PaperDays:
         # Without the day's prices its close fills aren't booked, and there is nothing to check.
         if await in_thread(self._provider.last_session) < day:
             raise NotYet(f"The prices of {day} are not there yet.", _LOOK_AGAIN)
-        account_id = account_id_of(current_organisation(), self._provider.name)
+        own = run.payload.get(OWN, "")
+        account_id = account_id_of(current_organisation(), self._provider.name, own)
         reached = await self._reached(account_id)
         if reached and reached < day:
             raise NotYet(f"The paper account has not reached {day} yet.", _LOOK_AGAIN)

@@ -1,10 +1,11 @@
-"""The paper account of an organisation, kept in the database and safe under concurrent use.
+"""A paper account of an organisation, kept in the database and safe under concurrent use.
 
 Every change runs the same way: load the newest saved state, apply the change, and save it only
 if nobody else saved in between. A lock keeps this process in order, and the version number keeps
 several processes in order. The account, its orders, its events, their outbox rows and the audit row
 are one transaction: if the save fails, the change never happened. ``core.document`` says how the
-finished orders are kept out of the saved document.
+finished orders are kept out of the saved document. ``trader_accounts`` says whose an account is,
+and ``core.company`` what holds for all accounts of an organisation.
 
 After a start nothing may trade until ``recover`` has compared the books. If they differ, the
 account is HALTED and says why.
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -29,7 +30,9 @@ from harness.market import MarketDataProvider
 from harness.orders import WORKING, Order, OrderState
 from harness.paper import (
     AccountSnapshot,
+    AccountUse,
     Clock,
+    CompanyRules,
     DayResult,
     DomainEvent,
     FinishedOrders,
@@ -43,6 +46,7 @@ from harness.paper import (
 )
 from harness.performance import PaperPerformance, paper_performance
 from harness.risk import RiskLimits
+from harness.risk.state import freer
 from harness.tools import Health, Tool, ToolError, ToolResult
 from pydantic import ValidationError
 from sqlalchemy import func, insert, select, tuple_, update
@@ -52,7 +56,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from harness_api.audit import Audit
 from harness_api.auth.roles import check_fresh_login, check_role
 from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as, caller
-from harness_api.core import document
+from harness_api.core import company, document
 from harness_api.core.points import reach
 from harness_api.core.repository import Repository
 from harness_api.db import (
@@ -67,6 +71,7 @@ from harness_api.db import (
 from harness_api.drafts import Drafts, DraftTaken
 from harness_api.http import DATABASE_DOWN, ApiError
 from harness_api.tenancy import current_organisation
+from harness_api.trader_accounts import AccountKey, TraderAccounts, account_id_of
 
 log = structlog.get_logger("harness_api.paper")
 
@@ -75,7 +80,12 @@ _TIMEOUT = 20.0
 _UNKNOWN_OUTCOME = (
     "We can't tell whether that was saved. Check the account before you try it again."
 )
-_FREEDOM = {"HALTED": 0, "REDUCING": 1, "ACTIVE": 2}
+_LOOKS = frozenset({"account.refresh", "order.fill"})
+"""Mostly these change nothing, so they take the lock of the company once they do."""
+_FOR_THE_COMPANY = frozenset(
+    {"limits.change", "trading.active", "trading.halted", "trading.reducing"}
+)
+"""What a colleague's change also does to an account that isn't theirs."""
 State = dict[str, Any]
 Touched = tuple[State | None, State]
 """A saved order before a change and after it. None: it is new."""
@@ -112,25 +122,9 @@ class _Unknown(Exception):
     """The commit started and didn't answer, so it may or may not have happened."""
 
 
-def account_id_of(organisation: str, prices: str) -> str:
-    """Demo and real prices never share an account, and neither do two organisations.
-
-    Ids of orders and events are worked out from it, so it never changes.
-    """
-    return (
-        f"default-{prices}"
-        if organisation == FIRST_ORGANISATION
-        else f"org-{organisation}-{prices}"
-    )
-
-
-def organisation_of(account_id: str) -> str:
-    kind, _, rest = account_id.partition("-")
-    return rest.partition("-")[0] if kind == "org" else FIRST_ORGANISATION
-
-
 class PaperService:
-    """The account of one organisation. It refuses to work for a caller of another."""
+    """One account of an organisation. It refuses to work for a caller of another one, and for a
+    colleague of the trader whose account it is."""
 
     def __init__(
         self,
@@ -143,19 +137,29 @@ class PaperService:
         on_commit: Callable[[], None] = lambda: None,
         rules: ExchangeRules | None = None,
         organisation: str = FIRST_ORGANISATION,
+        own: str = "",
+        owner: str = "",
         check_on_use: bool = False,
         trades: Trades | None = None,
+        gate: asyncio.Lock | None = None,
     ) -> None:
         """``rules`` is what the exchange has set for each day: ``core.india`` in the app.
 
+        ``own`` and ``owner`` as in ``AccountKey``: whose account it is, if not everyone's.
+
         ``trades`` fill orders during the day. Without them, orders fill at closes only.
+
+        ``gate`` is one for all accounts of the organisation in this process. They have to change
+        one after another, and this keeps those that wait from taking up the database connections.
 
         ``check_on_use``: nobody calls ``recover``, so the first use of the account does.
         """
         self._sessions = sessions
         self.provider = provider
         self.organisation_id = organisation
-        self.account_id = account_id_of(organisation, provider.name)
+        self.account_id = account_id_of(organisation, provider.name, own)
+        self._own = own
+        self._owner = owner
         self._check_on_use = check_on_use
         self._checking = asyncio.Lock()
         self.drafts = Drafts(sessions, audit, self.account_id, draft_minutes)
@@ -166,6 +170,7 @@ class PaperService:
         self.trades = trades
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
+        self._gate = gate or asyncio.Lock()
         self._saved: tuple[int, State] | None = None
         self._in_rows: dict[str, State] = {}
         """Finished orders that this process has read from their rows, or saved there."""
@@ -239,10 +244,12 @@ class PaperService:
         if self.books.status in ("pending", "unreadable"):
             return "HALTED", self.books.detail, self.books
         async with self._sessions() as session:
+            company_rules = await self._company_rules(session)
             _, state = await self._load(session)
-        if state is None:
-            return "ACTIVE", None, self.books
-        now, reason = _trading(state)
+        now, reason = ("ACTIVE", None) if state is None else _trading(state)
+        if company_rules is not None and freer(now, company_rules.state):
+            # It is saved with the next change of this account.
+            now, reason = company_rules.state, company_rules.state_reason
         return now, reason, self.books
 
     # --- using the account ----------------------------------------------------------------------
@@ -408,13 +415,9 @@ class PaperService:
         )
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
-        """Any trader but the chat can stop. Allowing more needs a person who just logged in, and
-        starting again needs an admin."""
+        """Of this account. ``core.company.check_may_set`` says who may."""
         who = caller()
-        if state == "ACTIVE":
-            check_role(who, Role.ADMIN)
-        if state != "HALTED":
-            check_fresh_login(who)
+        company.check_may_set(who, state)
         return await self.apply(
             lambda account: account.set_trading_state(state, actor=who.as_actor, reason=reason),
             f"trading.{state.lower()}",
@@ -431,12 +434,7 @@ class PaperService:
             now = account.limits.version
             if limits.model_copy(update={"version": now}) == account.limits:
                 return account.snapshot()  # a repeat changes nothing
-            if limits.version != now:
-                raise ApiError(
-                    409,
-                    "conflict",
-                    f"The limits changed meanwhile and are at version {now}. Load them again.",
-                )
+            company.check_newest(limits, account.limits)
             account.set_limits(limits, operator=who.actor, reason=reason)
             return account.snapshot()
 
@@ -492,6 +490,9 @@ class PaperService:
         account, so it must not have effects outside the account. ``first`` and ``last`` run in
         the same transaction, before and after it.
         """
+        who = caller().user_id
+        if self._owner and who not in ("", self._owner) and action not in _FOR_THE_COMPANY:
+            raise RuntimeError("This paper account belongs to another trader.")
         await self._checked()
         if self.books.status in ("pending", "unreadable"):
             raise ApiError(503, "unavailable", self.books.detail)
@@ -516,22 +517,33 @@ class PaperService:
         last: Callable[[AsyncSession, R], Awaitable[None]] | None = None,
     ) -> R:
         committing = False  # from here on, a failure no longer means nothing was saved
+        held = action not in _LOOKS
         try:
             async with asyncio.timeout(_TIMEOUT), self._lock:
                 for attempt in range(_ATTEMPTS):
-                    async with self._sessions() as session:
+                    async with self._gate if held else nullcontext(), self._sessions() as session:
+                        if held:
+                            await company.hold(session)
                         if first is not None:
                             await first(session)
+                        company_rules = await self._company_rules(session)
                         version, before = await self._load(session)
-                        outcome, after, events = await asyncio.to_thread(self._work, before, change)
+                        outcome, after, events, use = await asyncio.to_thread(
+                            self._work, before, change, company_rules
+                        )
                         changed = after != before
                         if not changed and first is None:
                             return outcome
-                        if not changed or await self._save(session, version, before, after):
+                        if not held:
+                            held = True  # and do it again, on what is there now
+                            continue
+                        if not changed or await self._save(session, version, before, after, use):
                             if changed:
                                 _only_a_person_loosens(before, after)
-                                _only_an_admin_changes_limits(before, after)
+                                _only_an_admin_changes_limits(before, after, company_rules)
                                 _only_an_admin_resets(before, after)
+                                if company_rules is not None and action == "trading.halted":
+                                    await company.stop_too(session, company_rules, reason)
                                 touched = _touched(before, after, events)
                                 ended = document.finished_in(after)
                                 await self._copy_orders(session, touched, ended)
@@ -567,11 +579,15 @@ class PaperService:
         raise ApiError(503, "unavailable", "The paper account is busy. Try again in a moment.")
 
     def _work[R](
-        self, before: State | None, change: Callable[[PaperAccount], R]
-    ) -> tuple[R, State, list[DomainEvent]]:
+        self,
+        before: State | None,
+        change: Callable[[PaperAccount], R],
+        company_rules: CompanyRules | None = None,
+    ) -> tuple[R, State, list[DomainEvent], AccountUse]:
         if before is None:
             account = PaperAccount(
                 self.provider,
+                limits=None if company_rules is None else company_rules.limits,
                 account_id=self.account_id,
                 clock=self._clock,
                 rules=self.rules,
@@ -593,10 +609,33 @@ class PaperService:
             self.prepare(account)
         if self.trades is not None:
             account.offer(self.trades.session())
+        if company_rules is not None:
+            account.follow(company_rules)
         outcome = change(account)
-        return outcome, account.to_state(), account.drain_events()
+        return outcome, account.to_state(), account.drain_events(), account.use()
 
     # --- storage --------------------------------------------------------------------------------
+
+    async def _company_rules(self, session: AsyncSession) -> CompanyRules | None:
+        return await company.rules(session, self.account_id, self._own, self.provider.name)
+
+    async def standing(self, session: AsyncSession) -> company.Standing:
+        """What a company takes over from its shared account. It also puts right what this account
+        adds to the total, for one that was last saved before there was a total."""
+        _, state = await self._load(session)
+        try:
+            limits, _, _, use = await asyncio.to_thread(
+                self._work, state, lambda account: account.limits
+            )
+        except _Unreadable as error:
+            raise ApiError(503, "unavailable", _UNREADABLE.detail) from error
+        await session.execute(
+            update(PaperAccountRow)
+            .where(PaperAccountRow.id == self.account_id)
+            .values(**company.figures(use))
+        )
+        now, reason = ("ACTIVE", None) if state is None else _trading(state)
+        return company.Standing(limits, now, reason or "")
 
     async def _load(self, session: AsyncSession) -> tuple[int, State | None]:
         self._must_be_ours()
@@ -629,15 +668,20 @@ class PaperService:
         return row.version, state
 
     async def _save(
-        self, session: AsyncSession, version: int, before: State | None, after: State
+        self,
+        session: AsyncSession,
+        version: int,
+        before: State | None,
+        after: State,
+        use: AccountUse,
     ) -> bool:
         """Save on top of ``version``. False when another process was first."""
-        now, saved = datetime.now(UTC), document.split(after)
+        now, saved, counts = datetime.now(UTC), document.split(after), company.figures(use)
         if before is None:
             try:
                 await session.execute(
                     insert(PaperAccountRow).values(
-                        id=self.account_id, version=1, state=saved, updated_at=now
+                        id=self.account_id, version=1, state=saved, updated_at=now, **counts
                     )
                 )
             except IntegrityError:
@@ -646,7 +690,7 @@ class PaperService:
         changed = await session.execute(
             update(PaperAccountRow)
             .where(PaperAccountRow.id == self.account_id, PaperAccountRow.version == version)
-            .values(version=version + 1, state=saved, updated_at=now)
+            .values(version=version + 1, state=saved, updated_at=now, **counts)
             .returning(PaperAccountRow.version)
         )
         return changed.first() is not None
@@ -823,12 +867,18 @@ def _only_a_person_loosens(before: State | None, after: State) -> None:
     """The last line of defence: whatever code ran, only a person can allow more trading."""
     if before is None or caller().is_person:
         return
-    if _FREEDOM[_trading(after)[0]] > _FREEDOM[_trading(before)[0]]:
+    if freer(_trading(after)[0], _trading(before)[0]):
         raise ApiError(403, "forbidden", "Only a person who is logged in can start trading again.")
 
 
-def _only_an_admin_changes_limits(before: State | None, after: State) -> None:
-    """The same for the limits, whatever code ran."""
+def _only_an_admin_changes_limits(
+    before: State | None, after: State, company_rules: CompanyRules | None
+) -> None:
+    """The same for the limits, whatever code ran. Those of a company are set in its row."""
+    if company_rules is not None:
+        if after["limits"] != company_rules.limits.to_state():
+            raise ApiError(409, "conflict", "The limits changed just now. Load them again.")
+        return
     if _limits_changed(before, after):
         check_role(caller(), Role.ADMIN)
         check_fresh_login(caller())
@@ -841,21 +891,63 @@ def _only_an_admin_resets(before: State | None, after: State) -> None:
 
 
 class PaperAccounts:
-    """One account for each organisation, opened when somebody of it first asks."""
+    """The accounts that this process has used, each opened when it is first needed."""
 
-    def __init__(self, first: PaperService, make: Callable[[str], PaperService]) -> None:
-        self._accounts = {first.organisation_id: first}
+    def __init__(
+        self,
+        first: PaperService,
+        make: Callable[[AccountKey], PaperService],
+        sessions: Sessions,
+        audit: Audit,
+        *,
+        writes: bool,
+    ) -> None:
+        """``writes``: this process changes the accounts itself, and no ``core`` does."""
+        self._accounts = {AccountKey(first.organisation_id): first}
         self._make = make
+        self._writes = writes
+        self.company = company.Company(sessions, audit)
+        self.known = TraderAccounts(sessions)
+
+    def open(self, key: AccountKey) -> PaperService:
+        if key not in self._accounts:
+            self._accounts[key] = self._make(key)
+        return self._accounts[key]
+
+    async def mine(self) -> PaperService:
+        """The account that the caller trades in, and never a colleague's."""
+        return self.open(await self.known.mine())
 
     def ours(self) -> PaperService:
-        """The account of the caller's organisation, and never another one."""
-        organisation = current_organisation()
-        if organisation not in self._accounts:
-            self._accounts[organisation] = self._make(organisation)
-        return self._accounts[organisation]
+        """The account that the caller's organisation shares, and never another one."""
+        return self.open(AccountKey(current_organisation()))
 
-    def opened(self) -> Iterable[PaperService]:
-        return tuple(self._accounts.values())
+    async def trading(self) -> list[PaperService]:
+        """Every account in which an order may fill now."""
+        return [self.open(key) for key in await self.known.running()]
+
+    async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
+        """For the whole company. ``core.fleet`` does the same where ``core`` has the accounts."""
+        mine = await self.mine()
+        if self._writes and await self.company.set_state(state, reason):
+            others = [a.set_trading_state(state, reason) for a in await self._others(mine)]
+            return await company.everywhere(mine.set_trading_state(state, reason), others)
+        return await mine.set_trading_state(state, reason)
+
+    async def set_limits(self, limits: RiskLimits, reason: str) -> AccountSnapshot:
+        mine = await self.mine()
+        if self._writes and await self.company.set_limits(limits, reason):
+            others = [a.set_limits(limits, reason) for a in await self._others(mine)]
+            return await company.everywhere(mine.set_limits(limits, reason), others)
+        return await mine.set_limits(limits, reason)
+
+    async def choose(self, wanted: company.PaperSettings) -> None:
+        """One shared account for the caller's company, or one for each trader."""
+        await self.company.choose(wanted, self.ours().standing)
+
+    async def _others(self, mine: PaperService) -> list[PaperService]:
+        ours = [self.open(key) for key in await self.known.ours()]
+        return [account for account in ours if account is not mine]
 
     async def close(self) -> None:
         for account in self._accounts.values():
@@ -874,14 +966,12 @@ class StoredPaperConnector(PaperConnector):
     just for its price provider. So no account is held here, and none can go out of date.
     """
 
-    def __init__(self, ours: Callable[[], PaperService], provider: MarketDataProvider) -> None:
-        """``ours`` gives the account of whoever calls the tool."""
+    def __init__(
+        self, mine: Callable[[], Awaitable[PaperService]], provider: MarketDataProvider
+    ) -> None:
+        """``mine`` gives the account of whoever calls the tool."""
         super().__init__(cast("PaperAccount", _Prices(provider)))
-        self._ours = ours
-
-    @property
-    def _service(self) -> PaperService:
-        return self._ours()
+        self._mine = mine
 
     def tools(self) -> Iterable[Tool]:
         for tool in super().tools():
@@ -899,7 +989,7 @@ class StoredPaperConnector(PaperConnector):
         )
 
     async def _performance(self, args: PaperAccountInput) -> ToolResult:
-        found = await self._service.performance()
+        found = await (await self._mine()).performance()
         parts = [
             f"{name}: {metric.reason if metric.value is None else f'{metric.value:.2%}.'}"
             for name, metric in (
@@ -921,16 +1011,17 @@ class StoredPaperConnector(PaperConnector):
     ) -> Callable[[Any], Awaitable[ToolResult]]:
         async def handle(ticket: OrderTicket) -> ToolResult:
             result = await check(ticket)
-            draft = await self._service.drafts.create(result.data["draft"])
+            draft = await (await self._mine()).drafts.create(result.data["draft"])
             result.data = {**result.data, "draft": draft}
             return result
 
         return handle
 
     async def status(self) -> tuple[Health, str]:
-        if self._service.books.status != "ok":
-            return Health.DEGRADED, self._service.books.detail
         try:
+            books = (await self._mine()).books
+            if books.status != "ok":
+                return Health.DEGRADED, books.detail
             return await super().status()
         except Exception as error:
             if is_database_down(error):
@@ -938,10 +1029,10 @@ class StoredPaperConnector(PaperConnector):
             raise
 
     async def cancel(self, order_id: str) -> OrderView:
-        return await self._service.cancel(order_id)
+        return await (await self._mine()).cancel(order_id)
 
     async def read[T](self, action: Callable[[PaperAccount], T]) -> T:
-        return await self._service.apply(action, "account.refresh")
+        return await (await self._mine()).apply(action, "account.refresh")
 
     async def change[T](self, action: Callable[[PaperAccount], T]) -> T:
         raise RuntimeError("the paper service makes every change")

@@ -56,7 +56,7 @@ def all_jobs(
     functions: dict[str, JobFunction] = {**leads.functions()}
     plans: list[Plan] = [services.goals.due, leads.plan]
     checks = paper_day.PaperDays(
-        queue, services.sessions, services.organisations, services.audit, services.provider
+        queue, services.sessions, services.papers.known, services.audit, services.provider
     )
     functions.update(checks.functions())
     plans.append(paper_day.plan)

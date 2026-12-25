@@ -35,8 +35,8 @@ from harness_api.db import (
     create_engine,
     create_sessions,
 )
-from harness_api.paper import organisation_of
 from harness_api.settings import Settings
+from harness_api.trader_accounts import organisation_of
 
 SHOW_EVENTS = 20
 _ZERO = Decimal(0)

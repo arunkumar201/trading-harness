@@ -898,6 +898,35 @@ class CompanySettingsView(BaseModel):
     markets: list[MarketChoice] = Field(description="Those that are open. Nothing else is taken.")
 
 
+class PaperAccountsView(BaseModel):
+    """How the caller's organisation practises."""
+
+    own_accounts: bool = Field(description="Each trader has an account. If not, all share one.")
+    max_at_stake: Rupees = Field(
+        description="INR that all accounts together may hold, waiting buys included. "
+        "Checked while traders have accounts of their own."
+    )
+    max_day_loss: Rupees = Field(
+        description="INR that all accounts together may lose in a session. Then no buy is taken."
+    )
+
+
+_CompanyLimit = Annotated[Rupees, Field(gt=0, le=1_000_000_000_000, decimal_places=2)]
+
+
+class PaperAccountsRequest(_Body):
+    own_accounts: bool
+    max_at_stake: _CompanyLimit
+    max_day_loss: _CompanyLimit
+
+    @field_validator("max_at_stake", "max_day_loss", mode="before")
+    @classmethod
+    def _not_a_bool(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("must be a number")
+        return value
+
+
 class CodeRequest(_Body):
     code: SecretStr = Field(min_length=6, max_length=40)
 

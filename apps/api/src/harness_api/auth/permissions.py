@@ -243,9 +243,9 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "company_settings.read",
         "Administration",
-        "See the company's country, home market, currency and time zone",
+        "See the company's country, home market, currency and time zone, and how it practises",
         _V,
-        ("GET /company-settings",),
+        ("GET /company-settings", "GET /company-settings/paper-accounts"),
     ),
     Permission(
         "company_settings.change",
@@ -253,6 +253,14 @@ PERMISSIONS: tuple[Permission, ...] = (
         "Change the company's country, home market, currency and time zone",
         _A,
         ("POST /company-settings",),
+        recent_login=True,
+    ),
+    Permission(
+        "paper_accounts.change",
+        "Administration",
+        "Give each trader a practice account of their own, and limit all of them together",
+        _A,
+        ("POST /company-settings/paper-accounts",),
         recent_login=True,
     ),
     Permission(
