@@ -219,7 +219,7 @@ class StoredHistory:
             issues.append("These are sample prices.")
         return DataMeta(
             source=f"Stored daily bars ({', '.join(cached.sources) or 'none'})",
-            as_of=cached.newest,
+            as_of=self.last_session(),
             adjusted=adjusted,
             synthetic=self.synthetic,
             issues=issues,

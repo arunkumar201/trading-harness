@@ -223,10 +223,9 @@ def test_an_empty_store_answers_with_nothing_rather_than_fail(tmp_path: Path) ->
     history = StoredHistory(BarStore(tmp_path, synthetic=False), names=ListNames(tmp_path))
     write_names(tmp_path, [("NSE", "INFY", "Infosys", "INE009A01021")])
     assert history.instruments() == [] and history.last_dates() == {}
-    meta = history.meta()
-    assert meta.as_of is None and not meta.synthetic
-    with pytest.raises(NoPrices, match="No daily prices loaded yet"):
-        history.last_session()
+    for ask in (history.meta, history.last_session):
+        with pytest.raises(NoPrices, match="No daily prices loaded yet"):
+            ask()
 
 
 def test_the_synced_list_fills_blank_names_and_adds_no_stock(tmp_path: Path) -> None:

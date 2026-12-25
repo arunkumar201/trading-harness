@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
-from harness.market import OverviewData, UnknownSymbol, listings
+from harness.market import DataMeta, OverviewData, UnknownSymbol, listings
 from harness.paper import AccountSnapshot, OrderView, TradingState
 from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
@@ -325,7 +325,14 @@ async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response
 )
 async def instruments(app: App) -> Response:
     def compute() -> bytes:
-        return dumps({"instruments": listings(app.provider), "meta": app.provider.meta()})
+        found = listings(app.provider)
+        try:
+            meta = app.provider.meta()
+        except NoPrices:  # a fresh install has an empty list, which is no error
+            meta = DataMeta(
+                source="No daily prices", as_of=None, adjusted=False, synthetic=False, issues=[]
+            )
+        return dumps({"instruments": found, "meta": meta})
 
     return json_response(await app.market_cache.get("instruments", compute))
 

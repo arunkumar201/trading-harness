@@ -147,4 +147,4 @@ async def test_a_bse_share_is_read_by_its_scrip_code(database_url: str, tmp_path
 
 async def test_an_empty_price_store_is_not_an_old_price(tmp_path: Path) -> None:
     health, said = await MarketConnector(stored(tmp_path / "bars")).status()
-    assert (health, said) == (Health.NOT_CONFIGURED, "No daily prices are stored yet.")
+    assert health is Health.NOT_CONFIGURED and said.startswith("No daily prices loaded yet.")

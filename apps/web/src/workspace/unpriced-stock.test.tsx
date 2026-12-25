@@ -8,6 +8,8 @@ import { Transport } from "@/api/http/transport";
 import { createSampleApi } from "@/api/sample";
 import type { Listing } from "@/api/types";
 import { ErrorState } from "@/components/panel-states";
+import { MarketStrip } from "@/features/market/market-strip";
+import { NoAccount } from "@/features/trading/account/account-figures";
 import { renderPanel } from "@/test/render";
 
 import { closePalette } from "./palette-store";
@@ -156,6 +158,19 @@ const dailyQuotes = (synthetic: boolean) => {
   const daily = new DailyQuotes(new Transport("", server.fetch));
   return daily.load(["NEWCO"], new AbortController().signal);
 };
+
+const none = () => Promise.reject(new ApiError("no_prices_loaded", "none", 400));
+
+describe("with no daily price stored at all", () => {
+  it("the strips say so once, without a button to try again", async () => {
+    renderPanel(<MarketStrip />, { getRegime: none, getOverview: none });
+    expect(await screen.findByText(/No daily prices loaded yet/)).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    renderPanel(<NoAccount error={new ApiError("no_prices_loaded", "none", 400)} onRetry={none} />);
+    expect(screen.getByText("The paper account needs daily prices first.")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
 
 describe("made-up companies", () => {
   it("leave every watchlist, and an emptied one gets the real starting list", async () => {

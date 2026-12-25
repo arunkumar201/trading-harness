@@ -53,10 +53,8 @@ async def _provider_status(provider: MarketDataProvider) -> tuple[Health, str]:
         meta = await asyncio.to_thread(provider.meta)
     except ToolError as exc:
         return Health.NOT_CONFIGURED, str(exc)
-    if meta.as_of is None:
-        return Health.NOT_CONFIGURED, "No daily prices are stored yet."
     detail = f"{meta.source}, up to {meta.as_of}."
-    if (date.today() - meta.as_of).days > STALE_AFTER_DAYS:
+    if meta.as_of is None or (date.today() - meta.as_of).days > STALE_AFTER_DAYS:
         return Health.DEGRADED, f"{detail} That is more than {STALE_AFTER_DAYS} days old."
     return Health.OK, detail
 

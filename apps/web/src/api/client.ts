@@ -529,6 +529,10 @@ export function isAbort(error: unknown): boolean {
 }
 
 /** A sentence that is safe to show for any thrown value. */
+/** A fresh install, with no daily price stored. Trying again won't help, so offer no button. */
+export const isNoPrices = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === "no_prices_loaded";
+
 export function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong here. Try again.";
 }
