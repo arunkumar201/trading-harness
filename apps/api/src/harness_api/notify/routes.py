@@ -39,7 +39,7 @@ Number = Annotated[int | None, Query(ge=0, le=2**62)]
 
 
 async def _rarely(app: App) -> None:
-    await app.limits.message()
+    await app.limits.webhook()
 
 
 CHANGES = [ADMIN, FRESH]

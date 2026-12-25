@@ -390,6 +390,18 @@ async def test_one_queued_while_it_was_switched_off_is_not_sent(
         assert (entry["status"], entry["error"]) == ("failed", "The webhook was switched off.")
 
 
+async def test_tries_are_limited_apart_from_the_alert_targets(
+    connect: Connect, receiver: Receiver
+) -> None:
+    async with ready(connect, receiver) as client:
+        client.services.limits._message = 2
+        made = await add(client)
+        assert (await client.post("/api/v1/alert-targets/webhook/test")).status_code == 404
+        path = f"{URL}/{made['id']}/test"
+        assert (await client.post(path)).status_code == 202
+        assert (await client.post(path)).status_code == 429
+
+
 async def test_a_changed_order_is_told(connect: Connect, receiver: Receiver) -> None:
     async with ready(connect, receiver) as client:
         await add(client, "order.modified.v1")

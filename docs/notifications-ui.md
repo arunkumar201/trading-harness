@@ -68,7 +68,7 @@ data: {"unread":4}
 
 ## Webhooks (admins)
 
-For a settings screen. Changes need a login under 5 minutes old, as in the other settings.
+For a settings screen. Changes need a login under 5 minutes old, as in the other settings. Add, Test and Send again answer 429 after 5 in a minute, together.
 
 | Screen | Call |
 |---|---|

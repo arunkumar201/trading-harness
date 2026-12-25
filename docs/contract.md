@@ -535,8 +535,8 @@ message to each webhook that asked for it. The API reads the table `outbox` once
 
 `Notification = {"id","seq","type","kind":"order|trading|alert|forecast|system","severity":"info|warning|critical","title","body","instrument_id","ref_id","is_sample","at","read_at"}`
 
-- Everybody who is signed in has a feed. Webhooks are for an admin, and changes need a login under 5 minutes old. What sends a message or
-  looks up an address is limited to 5 a minute.
+- Everybody who is signed in has a feed. Webhooks are for an admin, and changes need a login under 5 minutes old. Adding one,
+  testing it and sending again are limited to 5 a minute together, apart from the limit of the alert targets.
 - Notifications are kept for 90 days, the log of a webhook for 30.
 - A webhook gets a POST with `{"id","type","timestamp","account_id","sequence","is_sample","data"}`. `data` is the payload in `docs/events`
   without `actor`; for `alert.raised.v1` it is `alert_id`, `instrument_id`, `severity`, `title` and `body`, which may quote outside text.

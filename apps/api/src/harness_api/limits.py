@@ -42,6 +42,11 @@ class RateLimits:
         """Codes and test messages, which leave the server."""
         await self._spend("message", self._message, "messages")
 
+    async def webhook(self) -> None:
+        """What sends a webhook message or looks up its address. Counted apart from ``message``, so
+        that trying out where alerts go doesn't use it up."""
+        await self._spend("webhook", self._message, "webhook messages")
+
     async def _spend(self, kind: str, allowed: int, what: str) -> None:
         if await self._cache.hit(f"rate:{kind}:{caller().rate_key}", _WINDOW) > allowed:
             raise ApiError(
