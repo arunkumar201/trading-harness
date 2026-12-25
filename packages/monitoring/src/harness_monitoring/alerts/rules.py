@@ -137,6 +137,15 @@ class DailyLoss(_Model):
     pct_of_limit: Percent = Decimal(80)
 
 
+class ForecastChange(_Model):
+    """A new forecast turns the direction, or moves the chance of a gain this far from the one
+    before it by the same model."""
+
+    kind: Literal["forecast_change"] = "forecast_change"
+    points: Percent = Decimal(10)
+    """In percentage points: from 50% to 60% is 10."""
+
+
 class QuietHours(_Model):
     """A daily window in IST. It may run over midnight."""
 
@@ -159,7 +168,14 @@ class QuietHours(_Model):
 
 
 Trigger = Annotated[
-    PriceLevel | PercentMove | VolumeJump | IndicatorCondition | EventMatch | StaleFeed | DailyLoss,
+    PriceLevel
+    | PercentMove
+    | VolumeJump
+    | IndicatorCondition
+    | EventMatch
+    | StaleFeed
+    | DailyLoss
+    | ForecastChange,
     Field(discriminator="kind"),
 ]
 

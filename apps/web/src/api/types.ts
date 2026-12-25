@@ -798,7 +798,9 @@ export type AlertTrigger =
     }
   | { kind: "stale_feed"; seconds: number }
   /** `pct_of_limit` is a percentage of the daily loss limit. */
-  | { kind: "daily_loss"; pct_of_limit: number };
+  | { kind: "daily_loss"; pct_of_limit: number }
+  /** A forecast that turns, or whose chance of a gain moves by `points` percentage points. */
+  | { kind: "forecast_change"; points: number };
 
 export interface ServerAlert {
   id: string;
@@ -981,6 +983,19 @@ export interface BacktestRunCard {
   };
 }
 
+/** Shares bought and sold again. Without an exit they were still held at the end. */
+export type BacktestTrade = From<
+  "BacktestTrade",
+  | "symbol"
+  | "quantity"
+  | "entry_day"
+  | "entry_price"
+  | "exit_day"
+  | "exit_price"
+  | "charges"
+  | "net_profit"
+>;
+
 export type BacktestReport = From<
   "BacktestReport",
   "warnings",
@@ -995,10 +1010,16 @@ export type BacktestReport = From<
 > & {
   /** `paper` sent orders through the paper account. `quick`, or none, is the fast estimate. */
   engine?: Api["BacktestReport"]["engine"];
-  /** The quick estimate has none of these three. */
+  /** The quick estimate has none of these. */
   strategy_version?: number | null;
   figures?: BacktestFigures | null;
   run_card?: BacktestRunCard | null;
+  /** In the order they ended, those still held last. Runs from before trades were kept have none. */
+  trades?: BacktestTrade[] | null;
+  /** Older trades that are not in the list, because it was too long. */
+  trades_left_out?: number;
+  /** Made on the shares given up, after charges: every closed trade, and part shares at a split. */
+  closed_profit?: Money | null;
 };
 
 export type BacktestRun = From<"BacktestRun", "id" | "created_at", { report: BacktestReport }>;
@@ -1641,10 +1662,13 @@ export type LeadTotal = From<
   | "enough"
 >;
 
+/** Trading days since the first list. `missing` are those whose evening saved none. */
+export type LeadEvenings = From<"LeadEvenings", "saved" | "expected" | "missing">;
+
 export type LeadRecord = From<
   "LeadRecordView",
   "synthetic" | "needed" | "count",
-  { totals: LeadTotal[]; rows: LeadRecordRow[] }
+  { totals: LeadTotal[]; rows: LeadRecordRow[]; evenings: LeadEvenings }
 >;
 
 export type IdeaPoint = From<

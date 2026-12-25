@@ -56,7 +56,8 @@ All JSON is snake_case. The web app's types come from this API: after a change t
 Money and prices of the paper account are decimal text, such as `"100000000.01"`, because a JSON number
 can't hold every amount: all rupee fields of `AccountSnapshot`, `OrderView`, `OrderTicket`, `RiskLimits` (also
 `tick_size`), `LimitUse` and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
-are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them.
+are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them; the trades of a
+backtest are decimal text too.
 
 Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 `X-Request-ID` is the trace id. The OpenAPI document is at `/api/openapi.json`, behind login.
@@ -153,7 +154,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // StatusView {"overall":"ok|limited|problems|down","checked_at","parts":[{"key","title","state":"ok|limited|down|off","detail"}],
 //   "data":[{"key":"daily|live|forecasts|news","title","state":"ok|late|sample|none","as_of":"date"|null,"at":"ISO"|null,"detail"}]}
 //   "off" is what nobody switched on, and is no fault. "down" overall means that nothing can be saved. "limited" background work
-//   means that a job has waited longer than 10 minutes. With the database down, "data" has no forecasts and news.
+//   means that a job has waited longer than 10 minutes. The part `account_check` is the daily check of the paper account
+//   against its trades and prices: "down" when the newest check found a difference, "off" when no worker has made a check
+//   yet. With the database down, "data" has no forecasts and news.
 // GuideView {"hidden":bool,"workspace":[{"key","done"}],"you":[{"key","done"}]}. "workspace" is empty unless the caller is an admin,
 //   and "you" has only what the caller's role may do. "done" comes from what is stored, never from a tick.
 
@@ -261,7 +264,21 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // BacktestReport: {"spec","metrics":{"net_cagr","gross_cagr","net_sharpe","net_max_drawdown","annual_turnover","cost_drag",
 //   "total_cost_inr","final_net_value"},"costs":{"brokerage","stt","exchange","sebi","gst","stamp_duty","slippage","dp"},
 //   "equity":[{"date","gross","net","benchmark"}],"folds":[{"fold","test_start","test_end","net_return","benchmark_return","net_sharpe"}],
-//   "warnings":[str],"meta":DataMeta,"engine":"quick|paper","strategy_version":1|null,"figures":{}|null,"run_card":{}|null}
+//   "warnings":[str],"meta":DataMeta,"engine":"quick|paper","strategy_version":1|null,"figures":{}|null,"run_card":{}|null,
+//   "trades":[{"symbol","quantity","entry_day","entry_price","exit_day":"date"|null,"exit_price":null,"charges",
+//   "net_profit":null}]|null,"trades_left_out":0,"closed_profit":null}
+// "trades", "trades_left_out" and "closed_profit" come with "paper" only: "quick" has null, 0 and null, and a run saved
+//   before the list was kept has none of the three. Their money is decimal text, as in the paper account whose ledger
+//   they are read from.
+//   They are in the order they ended; those still held come last, with no exit. Each sale is one trade, also one of
+//   part of a holding. "entry_day" is the first buy and "entry_price" the average of the buys, to the paisa, in the
+//   shares of the exit when a split or bonus came between. "charges" (of the sale and the buys of its shares) are
+//   taken off in "net_profit", and slippage is in the prices. At most the newest 1,000 trades are listed;
+//   "trades_left_out" counts the others.
+// "closed_profit" is what the account made on the shares it gave up, after their charges: "net_profit" of every closed
+//   trade, listed or not, plus the gain or loss on parts of a share paid in cash at a split or bonus, which are in no
+//   trade. When a split left no whole share, the buy charges are taken off there too. So it need not equal the sum of
+//   the listed "net_profit".
 // BacktestJob = {"id","created_at","state":"queued|running|done|failed|canceled","strategy","progress":{"done","total"},
 //   "cancel_requested":false,"error":null}
 // BacktestRun = BacktestJob and "report":BacktestReport|null;  summary = {"id","created_at","strategy","metrics","synthetic"}
@@ -473,7 +490,8 @@ with the routes below. Alerts are tools, run with
 
 ```jsonc
 // AlertSpec {"name","instrument_id":"NSE:INFY","trigger":{"kind":"price_level","side":"above|below","level"}
-//   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|indicator|stale_feed,
+//   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|indicator|stale_feed
+//   |{"kind":"forecast_change","points"?:10},
 //   "severity"?,"channels"?,"repeat"?:"once|every","expires_at"?,"quiet"?, ...}
 // Alert = AlertSpec with every field, and {"id","status":"active|paused|done|archived","created_at","fired_on_sample":bool}.
 //   Decimals are text. A sample price fires a "once" alert once but leaves it active, since it still waits for a real price.
@@ -506,6 +524,12 @@ with the routes below. Alerts are tools, run with
   restart. What was there before the alert never fires it, nor does a story older than 6 hours or an announcement older than 5 days. They are
   linked to NSE shares only, so another exchange's `instrument_id` is refused (400). What comes from sample announcements has `is_sample`
   true and `[SAMPLE]` in the title, and never ends an alert that waits for real ones. Sample headlines fire nothing.
+- `forecast_change` alerts need an NSE `instrument_id` (another is refused, 400). Within about 30 seconds of a new forecast that the app
+  shows, of any horizon, it is compared with the one before it. The alert fires when the direction turned (`expected_return` of 0 or more
+  is a rise, below 0 a fall) or `probability` moved by `points` percentage points or more. Nothing fires when the one before is by another
+  model or more than 14 days older. It fires at most once for each horizon and session, also after a restart. Each new forecast is looked at
+  once: one that was looked at before the alert was made, or while it was off, never fires it, nor do those there at the very first look.
+  A late forecast and one by a model that was not in use don't count; one that a limit left out does. It needs no live prices.
 - `daily_loss` alerts look at the organisation's own paper account every 30 seconds and fire once a session. The loss of a session counts until
   the next one opens, because with daily prices it is known only after the close.
 - On sample prices without the live feed, alerts that need a price are refused (400), and the `monitoring` service says `not_configured`, so
@@ -896,11 +920,12 @@ these routes answer with the kind that `MARKET_PROVIDER` shows.
 | Method and path | Answer |
 |---|---|
 | `GET /api/v1/leads?day=YYYY-MM-DD` | `Leads = {"day":date\|null,"synthetic":bool,"recorded_at":datetime\|null,"unlisted_day":date\|null,"leads":[Lead],"issues":[str]}`. Without `day`, the newest list. `day` is null when nothing is saved. An empty `leads` with a `day` means that the rules found nothing that day. `unlisted_day`, only without `day`, is a newer session that has prices and no list |
-| `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int}`, newest first. `totals` is over all leads, `rows` is one page |
+| `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int,"evenings":LeadEvenings}`, newest first. `totals` is over all leads, `rows` is one page |
 
 - `Lead = {"instrument_id","symbol","name","rank":1-10,"rules":[str],"reasons":[str],"against":[str],"close":str,"invalid_below":str,"sources":[{"title","url":str\|null}]}`. `close` is the close of `day`. A source's title is untrusted text.
 - `LeadRecordRow = {"day","instrument_id","symbol","name","rank","rules","close","invalid_below","broken":bool\|null,"results":[{"horizon","status":"open\|done\|no_result","ended_on","return_pct","average_pct"}]}`
 - `LeadTotal = {"horizon","finished","open","without_result","beat_average","mean_return_pct","mean_average_pct","enough":bool}`
+- `LeadEvenings = {"saved":int,"expected":int,"missing":[date]}`, over every trading day of the exchange calendar since the first saved list, so holidays are never missed. A day is missed once the next session has opened without its list, and no list is made for it afterwards. `expected` is `saved` and the missed days. `missing` is newest first.
 - Both need a viewer. Nothing over HTTP writes a list.
 
 The rule behind a lead can be tested on past prices. The worker does it, one at a time. The same rule, prices and version of
@@ -1184,6 +1209,14 @@ bars made from the prices heard. Nothing queues, so a price can be skipped. Orde
 
 `worker` asks WorldMonitor for news every five minutes, as the job `collect_events:<time>`, and stores what is new with
 the stocks it bears on. The API stores new events too when someone opens the news, so it also works without a worker.
+
+From 30 minutes after the close of each trading day it checks the paper account of every active organisation, as the job
+`paper_day:<day>:<organisation>`, and changes nothing in it: the books against the trades, and each fill since the check
+before against that day's prices. It waits until the day's prices are in and the account has reached the day, which
+without `core` takes someone using the account. The job's `progress` is the report: `{"account","checked_at","fills","ok",
+"difference_count","differences":[..50 at most]}`, where `fills` is how many fills it compared with the prices. A
+difference ends the job as `failed`. `GET /api/v1/status` shows the newest check. A day on which no worker ran has none,
+and is not checked later. `python -m harness_api.paper_run report` counts the clean days: [paper-run](validation/paper-run.md).
 
 | Method and path | Returns |
 |---|---|

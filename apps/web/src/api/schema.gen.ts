@@ -3232,7 +3232,13 @@ export interface components {
          *
          *     ``engine`` says who worked it out: ``quick`` is :func:`run_backtest` here, and ``paper`` is
          *     ``harness_backtest``, which sends whole-share orders through the paper account. Their numbers
-         *     differ, so don't compare one with the other. Only ``paper`` fills in the last three.
+         *     differ, so don't compare one with the other. Only ``paper`` fills in what follows it.
+         *
+         *     ``trades`` are in the order they ended, those still held last. A long list keeps its newest, and
+         *     ``trades_left_out`` counts the others. ``closed_profit`` is what the account made on the shares
+         *     it gave up, after their charges: the ``net_profit`` of every closed trade, listed or not, and
+         *     the gain or loss on parts of a share paid in cash at a split or bonus. So it need not equal the
+         *     sum of the listed ``net_profit``.
          */
         BacktestReport: {
             spec: components["schemas"]["BacktestSpec"];
@@ -3261,6 +3267,15 @@ export interface components {
             run_card?: {
                 [key: string]: unknown;
             } | null;
+            /** Trades */
+            trades?: components["schemas"]["BacktestTrade"][] | null;
+            /**
+             * Trades Left Out
+             * @default 0
+             */
+            trades_left_out: number;
+            /** Closed Profit */
+            closed_profit?: string | null;
         };
         /**
          * BacktestRequest
@@ -3453,6 +3468,46 @@ export interface components {
              * @enum {string}
              */
             costs: "zerodha" | "upstox" | "fyers" | "dhan" | "full_service" | "zero";
+        };
+        /**
+         * BacktestTrade
+         * @description Shares bought and, unless they were still held at the end, sold again.
+         *
+         *     A holding that is sold in parts gives one trade for each sale. Prices are per share as the paper
+         *     account filled them, after slippage. ``entry_price`` is the average of the buys, to the paisa,
+         *     in the shares of the exit when a split or bonus came between. The cash paid for a part of a
+         *     share then is in no trade, only in ``BacktestReport.closed_profit``.
+         */
+        BacktestTrade: {
+            /** Symbol */
+            symbol: string;
+            /** Quantity */
+            quantity: number;
+            /**
+             * Entry Day
+             * Format: date
+             * @description The day of the first buy.
+             */
+            entry_day: string;
+            /** Entry Price */
+            entry_price: string;
+            /**
+             * Exit Day
+             * @description None while the shares were still held at the end.
+             */
+            exit_day: string | null;
+            /** Exit Price */
+            exit_price: string | null;
+            /**
+             * Charges
+             * @description Of the sale and the buys of its shares.
+             */
+            charges: string;
+            /**
+             * Net Profit
+             * @description What the sale made, with ``charges`` taken off. None without an exit.
+             */
+            net_profit: string | null;
         };
         /** BackupRun */
         BackupRun: {
@@ -5642,6 +5697,18 @@ export interface components {
             /** Layouts */
             layouts: components["schemas"]["Layout"][];
         };
+        /**
+         * LeadEvenings
+         * @description The trading days since the first saved list, and those whose evening saved none.
+         */
+        LeadEvenings: {
+            /** Saved */
+            saved: number;
+            /** Expected */
+            expected: number;
+            /** Missing */
+            missing: string[];
+        };
         /** LeadMessage */
         LeadMessage: {
             /**
@@ -5724,6 +5791,7 @@ export interface components {
             rows: components["schemas"]["LeadRecordRow"][];
             /** Count */
             count: number;
+            evenings: components["schemas"]["LeadEvenings"];
         };
         /**
          * LeadResult

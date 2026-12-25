@@ -10,7 +10,7 @@ from harness.research import BacktestReport, BacktestSpec
 from harness.strategy.registry import StrategyEntry, StrategyRegistry
 from harness.testing import FrameProvider, frame
 from harness.tools import ToolError
-from harness_backtest import RankedStrategy, plan_run, run_spec
+from harness_backtest import RankedStrategy, plan_run, run_spec, spec_run
 from oq_backtest.costs import resolve_config
 
 SPEC = BacktestSpec(lookback=60)
@@ -34,6 +34,43 @@ def test_the_parts_of_the_report_agree(source: SyntheticProvider, report: Backte
     assert last.gross - last.net == pytest.approx(report.metrics.total_cost_inr, abs=0.02)
     assert report.folds and report.figures and report.run_card
     assert BacktestReport.model_validate_json(report.model_dump_json()) == report
+
+
+def test_the_listed_trades_add_up(source: SyntheticProvider, report: BacktestReport) -> None:
+    assert report.trades and report.trades_left_out == 0 and report.figures
+    closed = [t for t in report.trades if t.exit_day is not None]
+    held = report.trades[len(closed) :]
+    assert held and all(t.exit_day is None and t.net_profit is None for t in held)
+    assert report.figures["metrics"]["trade_count"] == len(closed) > 0
+    assert report.closed_profit == sum(t.net_profit for t in closed if t.net_profit is not None)
+    booked = Decimal(str(report.figures["charges_inr"]))
+    assert sum(t.charges for t in report.trades) == booked
+    # The money at the end is the start, plus the closed trades, plus what the held shares made.
+    last = report.equity[-1].date
+    closes = source.raw_closes([t.symbol for t in held], start=last, end=last)
+    open_profit = sum(
+        (Decimal(str(round(closes[t.symbol].iloc[0], 2))) - t.entry_price) * t.quantity - t.charges
+        for t in held
+    )
+    end = Decimal(str(report.equity[-1].net))  # the headline figures can end on a stop day
+    half_paise = Decimal("0.005") * sum(t.quantity for t in held)  # of the average prices
+    assert abs(end - 1_000_000 - report.closed_profit - open_profit) <= half_paise + Decimal("0.01")
+
+
+def test_a_long_list_of_trades_keeps_the_newest(
+    source: SyntheticProvider, report: BacktestReport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(spec_run, "MOST_TRADES", 3)
+    short = run_spec(source, SPEC)
+    assert report.trades and short.trades == report.trades[-3:]
+    assert short.trades_left_out == len(report.trades) - 3
+    assert short.closed_profit == report.closed_profit  # of all of them
+
+
+def test_a_report_saved_without_trades_still_reads(report: BacktestReport) -> None:
+    saved = report.model_dump(mode="json", exclude={"trades", "trades_left_out", "closed_profit"})
+    old = BacktestReport.model_validate(saved)
+    assert (old.trades, old.trades_left_out, old.closed_profit) == (None, 0, None)
 
 
 def test_the_days_before_the_first_ranking_are_not_in_the_result(

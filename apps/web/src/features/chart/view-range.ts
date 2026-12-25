@@ -31,6 +31,14 @@ export function carryRange(
   return { from: range.from + shift, to: range.to + shift };
 }
 
+const MARGIN_BARS = 10;
+
+/** Holds both bars, with some room beside them. */
+export const spanRange = (from: number, to: number): LogicalRange => ({
+  from: from - MARGIN_BARS,
+  to: to + MARGIN_BARS,
+});
+
 /** Slides the view just far enough to hold a bar. The same range comes back when it already does. */
 export function revealBar<Range extends LogicalRange>(
   range: Range,

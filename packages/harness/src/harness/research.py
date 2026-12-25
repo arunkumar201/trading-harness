@@ -37,6 +37,7 @@ from vibe_factors.zoo import qlib158
 from harness.charges import BROKERAGE, NoRates, earliest_day, rates_on, starts_late
 from harness.domain import US_EXCHANGES
 from harness.market import DataMeta, MarketDataProvider, Panel
+from harness.money import Rupees
 from harness.tools import ToolError, ToolInput
 
 COST_ITEMS = ("brokerage", "stt", "exchange", "sebi", "gst", "stamp_duty", "dp", "slippage")
@@ -128,6 +129,27 @@ class FoldReport(BaseModel):
     net_sharpe: float | None
 
 
+class BacktestTrade(BaseModel):
+    """Shares bought and, unless they were still held at the end, sold again.
+
+    A holding that is sold in parts gives one trade for each sale. Prices are per share as the paper
+    account filled them, after slippage. ``entry_price`` is the average of the buys, to the paisa,
+    in the shares of the exit when a split or bonus came between. The cash paid for a part of a
+    share then is in no trade, only in ``BacktestReport.closed_profit``.
+    """
+
+    symbol: str
+    quantity: int
+    entry_day: date = Field(description="The day of the first buy.")
+    entry_price: Rupees
+    exit_day: date | None = Field(description="None while the shares were still held at the end.")
+    exit_price: Rupees | None
+    charges: Rupees = Field(description="Of the sale and the buys of its shares.")
+    net_profit: Rupees | None = Field(
+        description="What the sale made, with ``charges`` taken off. None without an exit."
+    )
+
+
 class BacktestReport(BaseModel):
     """``folds`` cover only the test windows of a walk-forward split.
 
@@ -136,7 +158,13 @@ class BacktestReport(BaseModel):
 
     ``engine`` says who worked it out: ``quick`` is :func:`run_backtest` here, and ``paper`` is
     ``harness_backtest``, which sends whole-share orders through the paper account. Their numbers
-    differ, so don't compare one with the other. Only ``paper`` fills in the last three.
+    differ, so don't compare one with the other. Only ``paper`` fills in what follows it.
+
+    ``trades`` are in the order they ended, those still held last. A long list keeps its newest, and
+    ``trades_left_out`` counts the others. ``closed_profit`` is what the account made on the shares
+    it gave up, after their charges: the ``net_profit`` of every closed trade, listed or not, and
+    the gain or loss on parts of a share paid in cash at a split or bonus. So it need not equal the
+    sum of the listed ``net_profit``.
     """
 
     spec: BacktestSpec
@@ -150,6 +178,9 @@ class BacktestReport(BaseModel):
     strategy_version: int | None = None
     figures: dict[str, Any] | None = None
     run_card: dict[str, Any] | None = None
+    trades: list[BacktestTrade] | None = None
+    trades_left_out: int = 0
+    closed_profit: Rupees | None = None
 
 
 @dataclass(frozen=True, slots=True)
