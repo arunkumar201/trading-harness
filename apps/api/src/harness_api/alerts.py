@@ -7,6 +7,8 @@ organisation one process checks and sends. Any other answers its tools and waits
 With real daily prices and no live ones, the job ``worker/jobs/daily_alerts.py`` checks them on each
 day's close. It saves what fired where they are kept, and this process sends it.
 
+Company announcements, news and the day's loss come from ``alert_events``.
+
 Each organisation has a service of its own (``AlertsByOrganisation``) that finds only its own rows,
 so a rule, a firing or a message can't reach another one. Where its messages go is its own too
 (``alert_targets``).
@@ -53,7 +55,6 @@ _RETRY_SECONDS = 5.0
 _LOOK_SECONDS = 5.0
 _STOP_SECONDS = 10.0
 
-_NOT_FED = {"event": "news", "daily_loss": "results of the paper account"}
 _NO_FORECASTS = frozenset(
     ("list_forecasts", "get_forecast", "get_forecast_scorecard", "list_model_states")
 )
@@ -74,7 +75,10 @@ class _DayCloses(MonitoringConnector):
     async def status(self) -> tuple[Health, str]:
         health, detail = await super().status()
         if health is Health.OK:
-            detail = "Price and volume alerts are checked once, after each day's prices load."
+            detail = (
+                "Price and volume alerts are checked once, after each day's prices load."
+                " Announcements, news and the day's loss are looked at all day."
+            )
         return health, detail
 
 
@@ -89,6 +93,10 @@ class _Off:
 
 
 _OFF = _Off()
+
+
+class NotOurTurn(Exception):
+    """Another process checks these alerts, or none does yet."""
 
 
 class FeedClock:
@@ -122,10 +130,12 @@ class Alerts:
         self._targets: object = None
         self.also: Callable[[], Coroutine[Any, Any, None]] | None = None
         """More work for the process whose turn it is, for as long as it is."""
-        not_fed = dict(_NOT_FED)
+        self.checks = False
+        """Whether this process checks them now. It changes on the event loop of ``checking``."""
+        not_fed: dict[str, str] = {}
         kind = MonitoringConnector
         if prices is None:
-            not_fed |= dict.fromkeys(_FROM_LIVE_PRICES if closes else _FROM_PRICES, "live prices")
+            not_fed = dict.fromkeys(_FROM_LIVE_PRICES if closes else _FROM_PRICES, "live prices")
             kind = _DayCloses if closes else _NoPrices
         # An alert that can never fire is refused, so that nobody relies on it.
         self.connector = kind(
@@ -169,6 +179,17 @@ class Alerts:
             await asyncio.gather(self._task, return_exceptions=True)
         self.service.close()
 
+    async def judge(self, work: Callable[[], object]) -> None:
+        """Do ``work`` with the service where the prices are checked too, and only while it is this
+        process's turn. Without its rules the service would let an event pass unseen."""
+
+        async def on_turn() -> None:
+            if not self.checks:
+                raise NotOurTurn
+            work()
+
+        await asyncio.wrap_future(self._checking.submit(on_turn()))
+
     async def _run(self) -> None:
         told = False
         while not self._stop.is_set():
@@ -194,8 +215,10 @@ class Alerts:
         async def work() -> None:
             try:
                 self.service.take_over()
+                self.checks = True
                 await self.service.run(stop)
             finally:
+                self.checks = False
                 self.service.stand_by()
 
         working = asyncio.wrap_future(self._checking.submit(work()))
@@ -354,6 +377,11 @@ class AlertsByOrganisation:
         """Of each organisation whose alerts run here."""
         every = {FIRST_ORGANISATION: self.first, **self._others}
         return [(organisation, alerts.service) for organisation, alerts in every.items()]
+
+    def checked_here(self) -> list[tuple[str, Alerts]]:
+        """Those whose turn is this process's now, by organisation."""
+        every = {FIRST_ORGANISATION: self.first, **self._others}
+        return [(organisation, alerts) for organisation, alerts in every.items() if alerts.checks]
 
     async def aim(self) -> None:
         """After the caller's organisation changed where its alerts go."""

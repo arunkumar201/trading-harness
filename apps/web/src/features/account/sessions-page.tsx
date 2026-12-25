@@ -86,7 +86,7 @@ export function SessionsPage() {
       )}
       <Card className="gap-0 overflow-hidden py-0">
         <CardContent className="px-0">
-          <ul className="divide-y divide-border">
+          <ul aria-label="Signed-in browsers" className="divide-y divide-border">
             {data.map((session) => (
               <Row
                 key={session.id}

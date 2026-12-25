@@ -171,6 +171,7 @@ async def test_one_organisation_never_reaches_the_alerts_of_another(
         **{"alert_forecasts": "forecasts", "alert_outcomes": "forecast_outcomes"},
         **{"alert_thesis_events": "thesis_events", "alert_model_states": "model_states"},
         **{"alert_audit": "audit_log", "alert_numbers": "numbers"},
+        "alert_seen_events": "seen_events",
     }
     assert set(names) == filled, "a new table belongs in this test"
 
@@ -231,6 +232,7 @@ def _fill(file: Path) -> None:
     kept = old.alerts.create(spec("Kept"), "asha")
     old.alerts.pause(old.alerts.create(spec("Paused"), "asha").rule_id, "asha")
     old.alerts.archive(old.alerts.create(spec("Deleted"), "asha").rule_id, "asha")
+    old.seen.new("news", ["read"])
     outbox = Outbox(old._api_db, SystemClock())
     for number in range(3):
         outbox.enqueue(
@@ -294,6 +296,7 @@ async def test_a_file_is_moved_once_and_stays_as_it_is(
         moved = service(lambda _: storage)
         assert [rule.spec.name for rule in moved.alerts.list()] == ["Paused", "Kept"]
         assert moved.inbox.unread_count() == 2
+        assert moved.seen.new("news", ["read", "unread"]) == {"unread"}
         assert moved.audit.first_broken_seq() is None
         # What happens afterwards isn't undone by the next start.
         moved.inbox.mark_read([item.notification.notification_id for item in moved.inbox.list()])

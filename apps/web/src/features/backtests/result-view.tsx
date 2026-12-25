@@ -10,6 +10,7 @@ import { openDrawer } from "@/workspace/drawer-store";
 import { compare } from "./comparison";
 import { Metrics } from "./metrics";
 import { OrdersTable } from "./orders-table";
+import { PeriodsTable } from "./periods-table";
 import { FallsTable, MonthlyTable } from "./returns-tables";
 import { RunCard } from "./run-card";
 import { DrawdownChart, EquityChart } from "./run-charts";
@@ -64,6 +65,7 @@ export function ResultView({ run }: { run: BacktestRun }) {
       </div>
       <Warnings ref={note} items={warnings.map((text) => ({ text }))} />
       <Metrics report={report} versus={versus} />
+      <PeriodsTable report={report} />
       {versus.equity.length > 0 ? (
         <>
           <EquityChart points={versus.equity} />

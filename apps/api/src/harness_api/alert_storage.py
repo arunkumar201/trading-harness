@@ -426,6 +426,7 @@ _TABLES = (
     "alert_state",
     "alert_firings",
     "bars",
+    "seen_events",
     "notifications",
     "deliveries",
     "inbox",
@@ -475,7 +476,7 @@ def _has_history(storage: PostgresStorage) -> bool:
 def _copy_table(old: Database, storage: PostgresStorage, table: str) -> int:
     # It leaves out the column that the database works out itself.
     names = [row["name"] for row in old.all(f"PRAGMA table_info({table})")]
-    order = "start_us" if table == "bars" else "rowid"
+    order = {"bars": "start_us", "seen_events": "seen_us"}.get(table, "rowid")
     rows = [
         # PostgreSQL has no text with a zero byte in it.
         [v.replace("\0", "") if isinstance(v, str) else v for v in row]

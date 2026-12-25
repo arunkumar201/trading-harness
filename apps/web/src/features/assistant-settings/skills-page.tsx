@@ -1,10 +1,12 @@
-import { LoaderCircleIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import { LoaderCircleIcon, PencilIcon, SparklesIcon, Trash2Icon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { useAssistantSkills, useRemoveAssistantSkill, useSaveAssistantSkill } from "@/api/queries";
 import type { AssistantSkill, AssistantSkills } from "@/api/types";
-import { ErrorState, LoadingState } from "@/components/panel-states";
+import { PageBody, PageHeader } from "@/components/page";
+import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -36,14 +38,11 @@ function Skills({ skills, most }: AssistantSkills) {
   const [deleting, setDeleting] = useState<string>();
   const remove = useRemoveAssistantSkill();
   return (
-    <div className="mx-auto grid max-w-2xl gap-4 p-4 sm:p-6">
-      <div className="grid gap-1">
-        <h2 className="text-lg font-semibold">Skills</h2>
-        <p className="text-muted-foreground">
-          Write down how you like a job done. The assistant sees each name and description, and
-          opens the one that fits your message in your chats.
-        </p>
-      </div>
+    <PageBody className="max-w-2xl gap-4">
+      <PageHeader icon={SparklesIcon} title="Skills">
+        Write down how you like a job done. The assistant sees each name and description, and opens
+        the one that fits your message in your chats.
+      </PageHeader>
       {editing !== undefined ? (
         <SkillForm key={editing?.id ?? ""} skill={editing} onClose={() => setEditing(undefined)} />
       ) : (
@@ -61,52 +60,58 @@ function Skills({ skills, most }: AssistantSkills) {
           {remove.error.message}
         </p>
       )}
-      {skills.length === 0 && <p className="text-muted-foreground">No skills yet.</p>}
-      <ul className="divide-y">
-        {skills.map((skill) => (
-          <li key={skill.id} className="flex flex-wrap items-start gap-3 py-3">
-            <div className="grid min-w-0 flex-1 gap-1">
-              <span className="font-medium break-words">{skill.name}</span>
-              <p className="break-words text-muted-foreground">{skill.description}</p>
-            </div>
-            {deleting === skill.id ? (
-              <div className="flex gap-2">
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(skill.id)}
-                >
-                  Delete skill
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setDeleting(undefined)}>
-                  Keep it
-                </Button>
+      <Card className="py-0">
+        {skills.length === 0 && (
+          <EmptyState title="No skills yet" icon={<SparklesIcon />}>
+            Press New skill to write the first one.
+          </EmptyState>
+        )}
+        <ul className="divide-y px-5">
+          {skills.map((skill) => (
+            <li key={skill.id} className="flex flex-wrap items-start gap-3 py-3">
+              <div className="grid min-w-0 flex-1 gap-1">
+                <span className="font-medium break-words">{skill.name}</span>
+                <p className="break-words text-muted-foreground">{skill.description}</p>
               </div>
-            ) : (
-              <div className="flex gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Edit ${skill.name}`}
-                  onClick={() => setEditing(skill)}
-                >
-                  <PencilIcon aria-hidden />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete ${skill.name}`}
-                  onClick={() => setDeleting(skill.id)}
-                >
-                  <Trash2Icon aria-hidden />
-                </Button>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
+              {deleting === skill.id ? (
+                <div className="flex gap-2">
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(skill.id)}
+                  >
+                    Delete skill
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setDeleting(undefined)}>
+                    Keep it
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Edit ${skill.name}`}
+                    onClick={() => setEditing(skill)}
+                  >
+                    <PencilIcon aria-hidden />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${skill.name}`}
+                    onClick={() => setDeleting(skill.id)}
+                  >
+                    <Trash2Icon aria-hidden />
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </PageBody>
   );
 }
 
@@ -125,7 +130,7 @@ function SkillForm({ skill, onClose }: { skill: AssistantSkill | null; onClose: 
   };
 
   return (
-    <form onSubmit={submit} className="grid gap-4 rounded-lg border p-4">
+    <form onSubmit={submit} className="grid gap-4 rounded-xl border bg-card p-5">
       <div className="grid gap-2">
         <Label htmlFor="skill-name">Name</Label>
         <Input

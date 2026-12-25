@@ -630,6 +630,17 @@ def test_a_price_crossing_its_average(desk: Desk, side: str, bars: list[int]) ->
     assert minute_closes(desk, closes, ist(DAY, 9, 15)) == bars
 
 
+def test_a_crossing_back_before_the_first_was_saved_is_told_too(desk: Desk) -> None:
+    desk.add({**SMA3, "side": "crossing"}, repeat="every")
+    assert minute_closes(desk, [100, 99, 98, 97], ist(DAY, 9, 15)) == []
+    with writes_fail(desk):
+        assert minute_closes(desk, [101, 90], ist(DAY, 9, 19)) == []
+    assert minute_closes(desk, [80, 70], ist(DAY, 9, 21)) == [0]
+    assert len(desk.saved()) == 2
+    down, up = desk.saved()
+    assert "crossing above its SMA(3)" in up.title and "crossing below" in down.title
+
+
 def test_a_fast_average_crossing_a_slow_one(desk: Desk) -> None:
     desk.add({**SMA3, "side": "crossing", "period": 2, "slow_period": 3}, repeat="every")
     closes = [100, 99, 98, 97, 101, 102, 90, 80]

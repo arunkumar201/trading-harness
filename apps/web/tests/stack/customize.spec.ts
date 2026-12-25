@@ -7,8 +7,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 const list = (page: Page) => page.getByRole("list", { name: "Watchlist" });
-const left = async (page: Page, name: string) =>
-  (await page.getByRole("region", { name }).boundingBox())?.x;
+/** How far a section stands from the left edge of the desk, which begins beside the sidebar. */
+const left = async (page: Page, name: string) => {
+  const edge = await page.getByRole("main").boundingBox();
+  const section = await page.getByRole("region", { name }).boundingBox();
+  return edge && section ? section.x - edge.x : null;
+};
 const saved = (page: Page) =>
   page.waitForResponse(
     (answer) =>
@@ -86,13 +90,12 @@ for (const theme of ["dark", "light"] as const) {
     await buy(page, 4);
     await showTab(page, "Orders");
     await page.getByRole("button", { name: /^Change Buy 4/ }).click();
-    const quantity = page
-      .getByRole("region", { name: "Trade" })
-      .getByRole("textbox", { name: /Quantity/ });
-    await expect(quantity).toBeFocused();
-    await expect(quantity).toHaveValue("4");
-    await expect(page.getByRole("row", { name: /Buy 4|Cancelled/ })).toHaveCount(1);
-    await buy(page, 6);
+    const form = page.getByRole("dialog", { name: /^Change Buy 4/ });
+    await form.getByRole("textbox", { name: /Quantity/ }).fill("6");
+    await checkAccessibility(page);
+    await form.getByRole("button", { name: "Change order" }).click();
+    await expect(form).toBeHidden();
+    await expect(page.getByRole("button", { name: /^Change Buy 6/ })).toBeVisible();
     await expect(page.getByRole("radio", { name: "Waiting 1" })).toBeVisible();
 
     await stack.command("next-session");

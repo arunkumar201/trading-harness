@@ -167,9 +167,19 @@ _V3: tuple[str, ...] = (
 )
 
 _V4: tuple[str, ...] = (
+    # News and filings that the alerts already had. An empty id says when a source was first read.
+    """CREATE TABLE seen_events (
+        source TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        seen_us INTEGER NOT NULL,
+        PRIMARY KEY (source, event_id)
+    ) STRICT, WITHOUT ROWID""",
+)
+
+_V5: tuple[str, ...] = (
     # Read out of ``spec`` by the database, so that no query needs SQLite's own JSON functions.
     "ALTER TABLE alert_rules ADD COLUMN instrument_id TEXT"
     " GENERATED ALWAYS AS (spec->>'instrument_id') VIRTUAL",
 )
 
-MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3, _V4)
+MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3, _V4, _V5)

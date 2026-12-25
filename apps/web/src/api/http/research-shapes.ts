@@ -4,6 +4,7 @@ import {
   type BacktestFigures,
   type BacktestJob,
   type BacktestMetrics,
+  type BacktestPeriod,
   type BacktestReport,
   type BacktestRules,
   type BacktestRun,
@@ -65,11 +66,27 @@ const counts: Decode<Record<string, number>> = (value, path) =>
     ]),
   );
 
-const figures = object<BacktestFigures>({
+const figures = object<Required<BacktestFigures>>({
   orders_filled: number,
   orders_refused: counts,
   orders_cancelled: counts,
   stopped_on: nullable(text),
+  whole_period: withDefault(
+    nullable(
+      object<BacktestPeriod>({
+        from: text,
+        to: text,
+        sessions: number,
+        metrics: object({
+          annual_return: nullable(number),
+          sharpe: nullable(number),
+          max_drawdown: nullable(number),
+          final_value: nullable(number),
+        }),
+      }),
+    ),
+    null,
+  ),
 });
 
 const runCard = object<BacktestRunCard>({

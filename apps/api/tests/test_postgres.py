@@ -9,14 +9,15 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
-from api_support import PROVIDER, Client, make_provider, until
+from api_support import LAST_SESSION, PROVIDER, Client, ScriptedModel, Step, make_provider, until
 from harness.calendar import IST
 from harness.testing import SessionClock
+from harness_analysis.leads import LeadDay
 from harness_api.app import create_app
 from harness_api.audit import Audit, verify
 from harness_api.auth.two_step import code_at
@@ -28,6 +29,7 @@ from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
 from harness_api.tenancy import SHARED
 from harness_api.worker.jobs import goal_jobs
+from harness_api.worker.jobs.idea_desk import idea_desk
 from harness_api.worker.queue import JobQueue
 from harness_api.worker.runner import JobRunner
 from harness_api.worker.scheduler import Scheduler
@@ -36,6 +38,7 @@ from harness_api.worldmonitor.normalise import Event
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
+from test_idea_desk import lead
 
 pytestmark = pytest.mark.integration
 
@@ -82,6 +85,8 @@ RECORDS = f"""
         VALUES ('ORG', 'firing', 'key', 'rule', 1, 1, 0, 'Of ORG', '', '');
     INSERT INTO alert_bars (organisation_id, instrument_id, interval, is_sample, start_us, close)
         VALUES ('ORG', 'S', '1m', 0, 1, '10');
+    INSERT INTO alert_seen_events (organisation_id, source, event_id, seen_us)
+        VALUES ('ORG', 'news', 'event', 1);
     INSERT INTO alert_messages (organisation_id, notification_id, dedupe_key, kind, title, body,
         severity, is_sample, created_us)
         VALUES ('ORG', 'message', 'key', 'alert', 'Of ORG', '', 'info', 0, 1);
@@ -510,15 +515,20 @@ async def test_a_goal_runs_with_the_rights_of_the_worker(
         f"INSERT INTO organisations (id, slug, name, created_at) VALUES ('aaa', 'aaa', 'A', {NOW});"
         "UPDATE watchlists SET symbols = '[\"ZELQORA\"]';"
         "INSERT INTO goals VALUES ('g', 'aaa', 'user-aaa', 'user-aaa', 'What changed?', '18:00', "
-        f"NULL, '2026-12-31', {NOW}, {NOW}, NULL)",
+        f"NULL, '2026-12-31', {NOW}, {NOW}, NULL);"
+        "INSERT INTO assistant_settings (owner, settings, updated_at, organisation_id) VALUES "
+        f"('user-aaa', '{{\"instructions\": \"Be brief.\"}}', {NOW}, 'aaa');"
+        "INSERT INTO assistant_memory (id, owner, fact, created_at, organisation_id) VALUES "
+        f"('f', 'user-aaa', 'I only trade large companies.', {NOW}, 'aaa')",
     )
+    model = ScriptedModel(steps=[Step("ZELQORA was quiet.")])
     services = await build_services(
         Settings(
             database_url=sign_in("harness_worker"),
             auto_migrate=False,
             live_sample_ticks_per_second=0,
         ),
-        Overrides(provider=PROVIDER, warm_up=False),
+        Overrides(provider=PROVIDER, warm_up=False, chat_model=model),
         trading=False,
     )
     evening = datetime(2026, 12, 23, 18, 5, tzinfo=IST)
@@ -535,12 +545,63 @@ async def test_a_goal_runs_with_the_rights_of_the_worker(
     assert await run_for("aaa", as_role["harness_api"], found) == "done"
     report = await run_for("aaa", as_role["harness_api"], "SELECT report FROM goal_runs")
     assert "ZELQORA" in report
+    prompt = model.seen[0][0].text
+    assert "Be brief." in prompt and "I only trade large companies." in prompt
     assert await run(as_role["harness_api"], "SELECT count(*) FROM goal_runs") == 0
     worker = as_role["harness_worker"]
     for column in ("password_hash", "totp_secret", "email"):
         assert "permission denied" in await refused(worker, f"SELECT {column} FROM users")
-    for change in ("DELETE FROM goals", "UPDATE goals SET text = 'x'", "DELETE FROM goal_runs"):
+    for change in (
+        "DELETE FROM goals",
+        "UPDATE goals SET text = 'x'",
+        "DELETE FROM goal_runs",
+        "DELETE FROM assistant_memory",
+    ):
         assert "permission denied" in await refused(worker, change)
+
+
+async def test_the_idea_desk_works_with_the_rights_of_the_worker(
+    owner: AsyncEngine, sign_in: Callable[[str], str], as_role: dict[str, AsyncEngine]
+) -> None:
+    """It finds each organisation, queues and does its research and saves a fixed brief."""
+    await run(
+        owner,
+        f"INSERT INTO organisations (id, slug, name, created_at) VALUES ('aaa', 'aaa', 'A', {NOW})",
+    )
+    services = await build_services(
+        Settings(
+            database_url=sign_in("harness_worker"),
+            auto_migrate=False,
+            live_sample_ticks_per_second=0,
+            idea_desk_stocks=1,
+        ),
+        Overrides(provider=PROVIDER, warm_up=False),
+        trading=False,
+    )
+    evening = datetime(2026, 12, 18, 19, 0, tzinfo=IST)
+    desk = idea_desk(services, lambda: evening)
+    now = [datetime.now(UTC)]
+    queue, functions = JobQueue(services.sessions, clock=lambda: now[0]), desk.functions()
+    try:
+        leads = LeadDay(day=LAST_SESSION, synthetic=True, leads=(lead("ZELQORA", 1),))
+        assert await services.leads.save(leads)
+        assert await Scheduler(queue, [desk.plan], clock=lambda: evening).look() == 2
+        while (job := await queue.claim(functions)) is not None:
+            await JobRunner(queue, functions)._run(job, time.monotonic(), asyncio.Event())
+            while await services.research.service.run_one("test"):
+                pass
+            now[0] += timedelta(minutes=1)
+    finally:
+        await services.close()
+    api, worker = as_role["harness_api"], as_role["harness_worker"]
+    for organisation in ("default", "aaa"):
+        found = await run_for(organisation, api, "SELECT payload FROM idea_briefs")
+        assert '"why_not":null' in found
+        count = "SELECT count(*) FROM idea_briefs"
+        assert await run_for(organisation, api, count) == 1
+    assert await run_for("bbb", api, "SELECT count(*) FROM idea_briefs") == 0
+    assert "permission denied" in await refused(worker, "DELETE FROM idea_briefs")
+    assert "permission denied" in await refused(api, "UPDATE idea_briefs SET payload = 'x'")
 
 
 async def test_the_apps_login_can_not_open_the_lock(owner: AsyncEngine) -> None:
@@ -591,6 +652,7 @@ async def test_every_customers_table_is_locked(owner: AsyncEngine) -> None:
         *("users", "conversations", "messages", "watchlists", "jobs"),
         *("research_runs", "research_events", "ai_usage"),
         *("alert_rules", "alert_states", "alert_firings", "alert_bars"),
+        "alert_seen_events",
         *("alert_messages", "alert_deliveries", "alert_inbox"),
     ],
 )

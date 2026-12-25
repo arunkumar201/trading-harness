@@ -13,6 +13,7 @@ export function sampleTools(monitoring: SampleMonitoring, research: SampleResear
   const tools: Record<string, Run> = {
     get_live_analysis: (args) => analysis.one(args),
     get_analysis_events: (args) => analysis.events(args),
+    plan_research: (args) => research.plan(args),
     start_research: (args) => research.start(args),
     list_research_runs: (args) => research.list(args),
     get_research_report: (args) => research.report(args),

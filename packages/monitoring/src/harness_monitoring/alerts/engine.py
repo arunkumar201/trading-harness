@@ -68,6 +68,9 @@ logger = logging.getLogger(__name__)
 ACTOR = "alert-engine"
 _BAR_GRACE = timedelta(seconds=2)
 """How long after a bar's end to wait for its last quotes."""
+DAY_ONLY_AGE = timedelta(days=5)
+"""How long an event without a time of day counts as new. A filing of the evening before a long
+weekend is loaded after it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +120,8 @@ class _EventRule:
     rule: StoredRule
     keywords: re.Pattern[str] | None
     states: dict[bool, RuleState]
+    lost_on: dict[bool, date] = field(default_factory=dict)
+    """The last session whose loss was reported, so that it isn't tried again at every look."""
 
 
 class _Due(NamedTuple):
@@ -258,7 +263,8 @@ class AlertEngine:
         repeating an event is harmless."""
         now = self._clock.now()
         occurred, received = require_aware(event.occurred_at), require_aware(event.received_at)
-        if now - occurred > self._max_event_age or occurred > now + timedelta(minutes=5):
+        max_age = DAY_ONLY_AGE if event.day_only else self._max_event_age
+        if now - occurred > max_age or occurred > now + timedelta(minutes=5):
             self._metrics.events.labels("wrong_age").inc()
             return ()
         with self._lock:
@@ -270,7 +276,8 @@ class AlertEngine:
         return firings
 
     def on_account(self, account: AccountDay) -> tuple[Firing, ...]:
-        """Call after each change in the account's value. Fires at most once a session.
+        """Call after each change in the account's value. Fires at most once a session, whose loss
+        counts until the next one opens: with daily prices it is known only after the close.
 
         Broken figures and database errors are raised: a loss warning must not vanish quietly.
         """
@@ -279,7 +286,7 @@ class AlertEngine:
         if not (loss.is_finite() and limit.is_finite() and limit > 0):
             raise ValueError("account figures must be finite, and the loss limit above zero")
         now = self._clock.now()
-        if account.session != self._calendar.local_date(now):
+        if not self._is_newest(account.session, now):
             return ()
         with self._lock:
             matches = [r for r in self._event_rules if self._lost(r, account)]
@@ -583,7 +590,8 @@ class AlertEngine:
         due = []
         for runtime, check in series.listeners:
             verdict = check.on_bar(bar, missing, day)
-            if verdict is Verdict.CLEAR and runtime in self._unsaved:
+            # Where the way back is an occurrence too, the next bar tells it, see ``_has_crossed``.
+            if verdict is Verdict.CLEAR and runtime in self._unsaved and not runtime.check.flips:
                 self._ended.add(runtime)
             if verdict is not Verdict.UNKNOWN and self._is_due(runtime, verdict, now, day):
                 due.append(runtime)
@@ -850,11 +858,17 @@ class AlertEngine:
                 instrument_id = rule.spec.instrument_id or (
                     event.instruments[0] if len(event.instruments) == 1 else None
                 )
+                what = "Announcement" if event.kind == "announcement" else "News"
+                when = _ist(event.occurred_at)
+                if event.day_only:
+                    when = when.partition(",")[0]
+                why = event.reasons.get(instrument_id or "")
                 firing = self._save(
                     rule,
-                    title=f"News: {_storable(event.headline)}",
-                    body=f"Reported by {_storable(event.source)}, {_ist(event.occurred_at)}."
-                    f" {'Confirmed' if event.verified else 'Not confirmed yet'}.",
+                    title=f"{what}: {_storable(event.headline)}",
+                    body=f"Reported by {_storable(event.source)}, {when}."
+                    f" {'Confirmed' if event.verified else 'Not confirmed yet'}."
+                    + (f"\nWhy: {_storable(why)}" if why else ""),
                     detail={
                         "trigger": "event",
                         "event_id": event.event_id,
@@ -879,6 +893,17 @@ class AlertEngine:
 
     # --- the account
 
+    def _is_newest(self, session: date, now: datetime) -> bool:
+        """Whether no later session has opened yet."""
+        today = self._calendar.local_date(now)
+        if session >= today:
+            return session == today
+        try:
+            following = self._calendar.session(self._calendar.add_sessions(session, 1))
+        except CalendarError:
+            return False
+        return following is not None and now < following.open
+
     def _lost(self, entry: _EventRule, account: AccountDay) -> bool:
         spec, trigger = entry.rule.spec, entry.rule.spec.trigger
         if not isinstance(trigger, DailyLoss):
@@ -886,8 +911,7 @@ class AlertEngine:
         state = entry.states[account.is_sample]
         if spec.repeat == "once" and state.episode:
             return False
-        fired = state.last_fired_at
-        if fired is not None and self._calendar.local_date(fired) == account.session:
+        if entry.lost_on.get(account.is_sample) == account.session:
             return False
         return account.loss * 100 >= account.max_daily_loss * trigger.pct_of_limit
 
@@ -897,6 +921,8 @@ class AlertEngine:
         saved: list[tuple[_EventRule, Firing, RuleState]] = []
         loss, limit = account.loss, account.max_daily_loss
         share = loss * 100 / limit
+        is_today = account.session == self._calendar.local_date(now)
+        whose = "Today's loss" if is_today else f"The loss of {account.session:%d %b}"
         with self._store.db.transaction(durable=True):
             for entry in matches:
                 rule = entry.rule
@@ -907,7 +933,7 @@ class AlertEngine:
                 state = RuleState(True, entry.states[account.is_sample].episode + 1, now)
                 firing = self._save(
                     rule,
-                    title=f"Today's loss is {rupees(loss)}, {share:.0f}% of the"
+                    title=f"{whose} is {rupees(loss)}, {share:.0f}% of the"
                     f" {rupees(limit)} daily limit",
                     body=f"Account figures from {_ist(account.as_of)}.",
                     detail={
@@ -925,6 +951,8 @@ class AlertEngine:
                 )
                 if firing is not None:
                     saved.append((entry, firing, state))
+        for entry in matches:
+            entry.lost_on[account.is_sample] = account.session
         for entry, _, state in saved:
             entry.states[account.is_sample] = state
             self._metrics.firings.labels("daily_loss").inc()

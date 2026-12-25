@@ -311,3 +311,31 @@ def test_a_table_is_read_only_where_it_is_new(monkeypatch: pytest.MonkeyPatch) -
     # The market process started again and counts from 1.
     reader.receive(table("b", quote(ONE, 100, 1), quote(TWO, 5, 1)))
     assert read[3:] == [ONE, TWO] and reader.hub.latest[TWO].seq == 1
+
+
+async def test_a_new_sample_feed_starts_when_the_session_is_over(
+    redis_server: RedisServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[MarketFeed] = []
+
+    async def sample(settings: Settings) -> MarketFeed:
+        provider = Provider()
+        made.append(MarketFeed(provider, [ONE], clock=provider.clock))
+        return made[-1]
+
+    monkeypatch.setattr("harness_api.market.__main__._sample", sample)
+    # The session of the first feed is over at once.
+    monkeypatch.setattr("harness_api.market.__main__.sample_feed_over", lambda *_: len(made) == 1)
+    process = Process(Settings(redis_url=redis_server.url))
+    market = asyncio.create_task(work(process))
+    try:
+        async with reading(redis_server.url) as reader:
+
+            async def heard() -> bool:
+                return bool(reader.hub.latest)
+
+            await until(heard, 30)
+        assert len(made) == 2 and not market.done()
+    finally:
+        process.stop.set()
+        await asyncio.wait_for(market, 10)

@@ -95,6 +95,7 @@ export class QuoteSubscription {
     signal.addEventListener("abort", close, { once: true });
     let silence = setTimeout(close, SILENCE_LIMIT_MS);
     const onBytes = () => {
+      this.handlers.onAlive?.();
       clearTimeout(silence);
       silence = setTimeout(close, SILENCE_LIMIT_MS);
     };

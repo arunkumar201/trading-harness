@@ -61,9 +61,11 @@ service.metrics.render()  # for /metrics, Prometheus text
 ## In the app
 
 `apps/api/src/harness_api/alerts.py` runs the service in the API process, on an event loop of its own,
-and feeds it live prices. It
-passes `not_fed` for what it has no feed for yet, news and the account, and `create_alert` refuses
-alerts on those. An alert made without `channels` goes to the inbox and every channel that is set up.
+and feeds it live prices. It passes `not_fed` for what it has no feed for, such as live prices, and
+`create_alert` refuses alerts on those. `alert_events.py` beside it feeds announcements, news and the
+day's loss, on the same event loop and only in the process whose turn it is. It asks
+`service.seen.new(source, ids)` which events are new, and tells `service.seen.handled` once they are
+done. An alert made without `channels` goes to the inbox and every channel that is set up.
 
 With real daily prices there are no live ones. Then the worker runs `daily.DayCheck` on the same file
 each evening (`worker/jobs/daily_alerts.py`), and the service in the API sends what fired. Such an app
@@ -78,7 +80,7 @@ the next session opens, and a day that is checked again fires nothing more.
 | `percent_move` | it moved by a percentage from the previous close, or inside a window of 10 s to 1 h |
 | `volume_jump` | the current bar's volume is a multiple of today's recent average; with `1d`, the day's volume of the last sessions' |
 | `indicator` | RSI, SMA, EMA, MACD histogram or a Bollinger band is past its limit or crosses it, judged only when a bar closes |
-| `event` | news matches the kinds, tags, whole words, severity or stock you gave |
+| `event` | an announcement or news matches the kinds, tags, whole words, severity or stock you gave |
 | `stale_feed` | the market is open and no price has come for longer than your limit, 30 s to 1 h |
 | `daily_loss` | the day's loss is 80% (or your share) of the daily loss limit; once a session |
 

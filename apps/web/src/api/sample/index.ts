@@ -12,6 +12,7 @@ import { runBacktest } from "./backtest/run";
 import { BacktestRuns } from "./backtest/runs";
 import { SAMPLE_RULES } from "./backtest/spec";
 import type { ChatBackend } from "./chat/answers";
+import { SampleFiles } from "./chat/attachments";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
 import { sampleAnnouncementFeed, sampleAnnouncements } from "./announcements";
@@ -20,7 +21,7 @@ import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
 import { SampleGoals } from "./goals";
 import { SampleLayouts } from "./layouts";
-import { sampleLeadRecord, sampleLeads, sampleRuleTest } from "./leads";
+import { sampleIdeas, sampleLeadRecord, sampleLeads, sampleRuleTest } from "./leads";
 import { sampleMacroDetail, sampleMacroList } from "./macro";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
@@ -28,6 +29,7 @@ import { MarketViews } from "./market/views";
 import { sampleMeta } from "./meta";
 import { SAMPLE_SERVICES, sampleStatus } from "./services";
 import { browserStorage, JsonStore } from "./storage";
+import { sampleTimeline } from "./timeline";
 import { sampleTools } from "./tools";
 import { SampleAnalysis } from "./tools/analysis";
 import { SampleMonitoring } from "./tools/monitoring";
@@ -84,6 +86,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(work, signal);
 
   let goals: SampleGoals | null = null;
+  const files = new SampleFiles();
   const chatBackend = (): ChatBackend => ({
     ...api,
     draftOrder: (order) => respond(({ drafts }) => drafts.create(order)),
@@ -117,6 +120,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
     getLeads: read(({ market }) => sampleLeads(market)),
+    getIdeas: read(({ market }) => sampleIdeas(market)),
     getLeadRecord: read(({ market }) => sampleLeadRecord(market)),
     // No accounts and no mail in the browser, so there is nothing to turn on.
     getLeadMessages: () =>
@@ -136,7 +140,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
         return { symbol, timeframe, bars, meta: sampleMeta(market.session) };
       }, signal),
 
-    streamQuotes: (symbols, { onQuotes, onState }) => {
+    streamQuotes: (symbols, { onQuotes, onAlive, onState }) => {
       const { market } = world();
       market.sync();
       const wanted = [...new Set(symbols)].filter((symbol) => market.has(symbol));
@@ -147,7 +151,10 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       };
       onState("live");
       send(wanted);
-      return market.stream((changed) => send(wanted.filter((symbol) => changed.has(symbol))));
+      return market.stream((changed) => {
+        onAlive?.();
+        send(wanted.filter((symbol) => changed.has(symbol)));
+      });
     },
 
     getEvents: (limit, { signal, ...filter } = {}) =>
@@ -157,6 +164,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ market }) => sampleAnnouncements(market, ticker), signal),
     getAnnouncementFeed: (tickers, { signal } = {}) =>
       respond(({ market }) => sampleAnnouncementFeed(market, tickers), signal),
+    getTimeline: (symbol, { signal } = {}) =>
+      respond(({ market }) => sampleTimeline(market, symbol), signal),
     getImpacts: (ticker, { signal } = {}) =>
       respond(({ market }) => {
         if (ticker !== null && !market.has(ticker)) {
@@ -197,6 +206,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     confirmDraft: (id, draftHash) => respond(({ drafts }) => drafts.confirm(id, draftHash)),
     getDrafts: read(({ drafts }) => ({ drafts: drafts.waiting(), synthetic: true })),
     dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
+    modifyOrder: (id, change) => respond(({ account }) => account.modify(id, change)),
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>
       respond(({ account }) => account.setKillSwitch(engaged, reason)),
@@ -217,11 +227,15 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
         {
           api: chatBackend(),
           conversations: world().conversations,
+          files,
           pieceMs: Math.min(latencyMs, MAX_PIECE_MS),
         },
         request,
         signal,
       ),
+    uploadAttachment: (file, { signal } = {}) => respond(() => files.add(file), signal),
+    removeAttachment: (id) => respond(() => files.remove(id)),
+    attachmentUrl: (id) => files.url(id),
     listConversations: ({ signal, search = "" } = {}) =>
       respond(({ conversations }) => conversations.list(search), signal),
     renameConversation: (id, title) =>
@@ -232,6 +246,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
 
     listGoals: ({ signal } = {}) => withGoals((goals) => goals.list(), signal),
     createGoal: (goal) => withGoals((goals) => goals.create(goal)),
+    updateGoal: (id, goal) => withGoals((goals) => goals.update(id, goal)),
     pauseGoal: (id, paused) => withGoals((goals) => goals.pause(id, paused)),
     deleteGoal: (id) => withGoals((goals) => goals.remove(id)),
     runGoal: (id) => withGoals((goals) => goals.run(id)),
@@ -328,6 +343,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     changePlan: noPlans,
     getLimits: noAdmin,
     setLimits: noAdmin,
+    resetAccount: noAdmin,
     getMacroSeries: read(() => sampleMacroList(now())),
     getMacroDetail: (id, days, { signal } = {}) =>
       respond(() => {

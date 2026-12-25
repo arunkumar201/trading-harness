@@ -2,6 +2,7 @@ import type {
   AccountSnapshot,
   AuditOrder,
   Money,
+  OrderChange,
   OrderDraft,
   OrderPage,
   OrderTicket,
@@ -134,12 +135,48 @@ export class PaperAccount {
     return { value: price * order.quantity, charges };
   }
 
-  cancel(id: string): OrderView {
+  private waiting(id: string): StoredOrder {
     const order = this.state.orders.find((item) => item.id === id);
     if (!order) throw new ApiError("order_not_found", `There is no order ${id}.`, 404);
     if (!isWaiting(order)) {
       throw new ApiError("order_not_open", `Order ${id} is no longer waiting.`, 409);
     }
+    return order;
+  }
+
+  /** Every check of a new order again, without counting this one twice. */
+  modify(id: string, change: OrderChange): OrderView {
+    const order = this.waiting(id);
+    const now = orderView(order);
+    if (order.triggered && change.trigger_price !== undefined) {
+      throw new ApiError("conflict", "That order has already been triggered.", 409);
+    }
+    const wanted = {
+      symbol: now.symbol,
+      side: now.side,
+      quantity: change.quantity ?? now.quantity,
+      // Once triggered, only the limit price counts.
+      order_type: order.triggered ? (order.type === "SL" ? "LIMIT" : "MARKET") : now.order_type,
+      price: change.price ?? now.price,
+      trigger_price: order.triggered ? null : (change.trigger_price ?? now.trigger_price),
+    } as const;
+    const others = { ...this.state, orders: this.state.orders.filter((item) => item !== order) };
+    const reason = refusal(others, wanted, this.prices);
+    if (reason !== null) {
+      throw new ApiError("conflict", `${reason} The order waits as it was.`, 409);
+    }
+    order.quantity = wanted.quantity;
+    order.price = inPaise(wanted.price);
+    if (!order.triggered) order.trigger = inPaise(wanted.trigger_price);
+    this.log("order.modify", null, [order]);
+    this.tryFill(order);
+    this.checkDailyLoss();
+    this.save();
+    return orderView(order);
+  }
+
+  cancel(id: string): OrderView {
+    const order = this.waiting(id);
     order.status = "CANCELLED";
     order.reason = "You cancelled it.";
     this.log("order.cancel", order.reason, [order]);

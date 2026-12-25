@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 import structlog
-from harness.calendar import IST, SessionCalendar, close_of
+from harness.calendar import IST, SessionCalendar, close_of, sample_calendar
 from harness.market import MarketDataProvider, Panel
 from harness.tools import ToolError
 from harness_analysis.leads import LeadDay, PickLeads, shares
@@ -59,7 +59,9 @@ class DailyLeads:
         self._wait = wait
         self._rule = rule
         self._clock = clock
-        self._calendar = SessionCalendar(EXTRA_HOLIDAYS, assume_weekdays=provider.synthetic)
+        self._calendar = (
+            sample_calendar() if provider.synthetic else SessionCalendar(EXTRA_HOLIDAYS)
+        )
 
     def functions(self) -> Mapping[str, JobFunction]:
         return {KIND: self._run}

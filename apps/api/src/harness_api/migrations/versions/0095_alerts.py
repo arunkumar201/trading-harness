@@ -7,11 +7,11 @@ that skips row security. Row security is the second lock, as on every customer's
 The app copies the files into the tables when it first opens an organisation's alerts, see
 ``harness_api.alert_storage``. A migration can't: it runs where the files are not.
 
-Only adds, so the version before this one keeps working next to it. The numbers 0071 to 0094 are
-kept for other branches.
+Only adds, so the version before this one keeps working next to it. It was numbered before the ones
+that it follows were.
 
 Revision ID: 0095
-Revises: 0070
+Revises: 0114
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from alembic import op
 from harness_api.migrations.isolation import isolate
 
 revision = "0095"
-down_revision = "0103"
+down_revision = "0114"
 branch_labels = None
 depends_on = None
 
@@ -48,6 +48,7 @@ _VIEWS = {
         "body, detail, seq AS rowid",
     ),
     "alert_bars": ("bars", "instrument_id, interval, is_sample, start_us, close, volume"),
+    "alert_seen_events": ("seen_events", "source, event_id, seen_us"),
     "alert_messages": (
         "notifications",
         "notification_id, dedupe_key, kind, title, body, severity, instrument_id, ref_id, "
@@ -198,6 +199,12 @@ def _alerts() -> None:
         _number("start_us", primary_key=True),
         _text("close", 40),
         _number("volume", nullable=True),
+    )
+    _table(
+        "alert_seen_events",
+        _text("source", 32, primary_key=True),
+        _text("event_id", 64, primary_key=True),
+        _number("seen_us"),
     )
     _table(
         "alert_messages",

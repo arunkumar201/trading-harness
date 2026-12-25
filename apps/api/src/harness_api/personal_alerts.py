@@ -246,7 +246,7 @@ class PersonalAlerts:
             found = await session.execute(
                 select(AlertChoiceRow, UserRow).join(UserRow, UserRow.id == AlertChoiceRow.owner)
             )
-            people = [(row, user) for row, user in found.tuples()]
+            people = [(row, user) for row, user in found]
         if not people:
             return
         await self._collect([(row, _wanted(row, user)) for row, user in people], inbox)

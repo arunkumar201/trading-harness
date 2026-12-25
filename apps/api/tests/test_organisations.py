@@ -296,6 +296,19 @@ async def test_a_stop_and_the_limits_hold_for_one_organisation(connect: Connect)
         assert (await account(first))["limits"]["max_order_value"] != "1000.00"
 
 
+async def test_a_change_and_a_reset_hold_for_one_organisation(connect: Connect) -> None:
+    async with two(connect) as (first, other):
+        mine = (await first.post(ORDERS, json=ORDER)).json()
+        path = f"{ORDERS}/{mine['id']}"
+        assert (await other.patch(path, json={"quantity": 1})).status_code == 404
+        again = {"starting_cash": 50_000, "reason": "Start again"}
+        assert (await other.post("/api/v1/paper/reset", json=again)).status_code == 200
+        assert (await account(other))["cash"] == "50000.00"
+        kept = await account(first)
+        assert (kept["cash"], kept["reset_at"]) == ("1000000.00", None)
+        assert kept["orders"] == [mine]
+
+
 async def test_a_draft_of_another_organisation_can_not_be_confirmed(connect: Connect) -> None:
     async with two(connect) as (first, other):
         ticket = await first.post("/api/v1/tools/draft_paper_order", json={"arguments": ORDER})

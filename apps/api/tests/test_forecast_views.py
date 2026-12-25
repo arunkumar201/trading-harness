@@ -6,6 +6,7 @@ these tests put them in with the clock's trigger out of the way.
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import json
 import re
@@ -22,7 +23,7 @@ from api_support import (
     ScriptedModel,
     Step,
 )
-from harness.calendar import IST, SessionCalendar
+from harness.calendar import IST, sample_calendar
 from harness.market import DataMeta
 from harness.tools.testing import assert_tool_contract
 from harness_api.chat.chances import missing_words
@@ -32,7 +33,7 @@ from harness_prediction import DataKind, Forecast, ForecastSpec, ModelStatus, No
 from harness_prediction.types import FeatureWeight
 from sqlalchemy import insert, text, update
 
-CALENDAR = SessionCalendar(assume_weekdays=True)
+CALENDAR = sample_calendar()  # these tests use sample prices
 SPEC = ForecastSpec(horizon=5, target=0.03, loss=0.03)
 CLOSES = PROVIDER.panel([i.symbol for i in PROVIDER.instruments()])
 SYMBOLS = [i.symbol for i in PROVIDER.instruments()]
@@ -478,6 +479,22 @@ async def test_with_real_prices_the_chat_gives_no_figure_of_a_model_on_trial(
         await model(client, "m2", **real)
         await save(client, say(STOCK, LAST_SESSION, 0.573, "m2", data_kind="real"))
         assert "57.3%" in (await tool.handler(tool.input_model(symbol=STOCK))).summary
+
+
+async def test_research_cites_the_saved_forecast_and_a_backtest(client: Client) -> None:
+    await model(client, stage="shadow")
+    await save(client, say(STOCK, LAST_SESSION, 0.573))
+    research = client.services.research.service
+    run, _ = await research.start(STOCK)
+    async with asyncio.timeout(60):
+        while (done := await research.store.get(run.id)) and not done.status.finished:  # noqa: ASYNC110 (the store has no event)
+            await asyncio.sleep(0.1)
+    assert done and done.report
+    cited = {source for claim in done.report.claims for source in claim.sources}
+    assert {"strategy-1", "forecast-unproven-5"} <= cited
+    assert any("m1 is not proven" in warning for warning in done.report.warnings)
+    said = [claim.text for claim in done.report.claims if claim.agent == "forecast"]
+    assert len(said) == 2 and not any("57.3" in text for text in said)  # a report gives no odds
 
 
 async def test_the_command_works_without_a_key(client: Client) -> None:

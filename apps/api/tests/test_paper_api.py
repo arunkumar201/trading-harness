@@ -163,6 +163,16 @@ async def test_a_repeat_returns_the_first_order(start: Start) -> None:
         assert len((await client.get(ORDERS)).json()["orders"]) == 1
 
 
+async def test_an_id_used_for_another_order_is_a_conflict(start: Start) -> None:
+    async with start() as client:
+        order = {**ORDER, "client_order_id": "mine-1"}
+        first = (await client.post(ORDERS, json=order)).json()
+        other = await client.post(ORDERS, json={**order, "quantity": order["quantity"] + 1})
+        assert code(other) == (409, "conflict") and "another order" in other.text
+        assert (await client.post(ORDERS, json=order)).json()["id"] == first["id"]
+        assert len((await client.get(ORDERS)).json()["orders"]) == 1
+
+
 @pytest.mark.parametrize("given", [None, "", "draft-1", "x" * 65])
 async def test_an_order_needs_an_id_of_its_own(client: Client, given: str | None) -> None:
     reply = await client.post(ORDERS, json={**ORDER, "client_order_id": given})

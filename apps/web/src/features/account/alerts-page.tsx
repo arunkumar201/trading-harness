@@ -6,6 +6,7 @@ import { useApi } from "@/api/context";
 import { keys, useAlertChoices } from "@/api/queries";
 import type { AlertChoices, AlertKind } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { Section } from "@/components/section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,8 +14,6 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
-
-import { Section } from "./section";
 
 const WORDS: Record<AlertKind, { name: string; about: string }> = {
   stop: { name: "Trading was stopped", about: "By a person or by a check of the books." },

@@ -1,6 +1,6 @@
 /** Made-up leads over the sample market, so the screens work with no API. Always marked as sample. */
 import { ApiError } from "../client";
-import type { LeadRecord, LeadResult, LeadRuleTest, Leads } from "../types";
+import type { IdeaBriefs, LeadRecord, LeadResult, LeadRuleTest, Leads } from "../types";
 import type { SampleMarket } from "./market/market";
 import { isoDate } from "./market/session";
 import { at, toMoney, toRupees } from "./money";
@@ -36,6 +36,50 @@ export function sampleLeads(market: SampleMarket): Leads {
         sources: [{ title: "Sample daily prices", url: null }],
       };
     }),
+  };
+}
+
+const point = (words: string) => ({
+  text: words,
+  opinion: false,
+  synthetic: true,
+  sources: [{ title: "Sample daily prices", url: null }],
+});
+
+export function sampleIdeas(market: SampleMarket): IdeaBriefs {
+  const { day, leads } = sampleLeads(market);
+  return {
+    synthetic: true,
+    stocks: PICKS,
+    waiting_day: null,
+    brief: day
+      ? {
+          day,
+          synthetic: true,
+          made_at: `${day}T13:30:00Z`,
+          analysed: false,
+          ideas: leads.map((lead) => ({
+            rank: lead.rank,
+            lead_rank: lead.rank,
+            instrument_id: lead.instrument_id,
+            symbol: lead.symbol,
+            name: lead.name,
+            close: lead.close,
+            invalid_below: lead.invalid_below,
+            reasons: lead.reasons,
+            against: lead.against,
+            why_not: null,
+            proven_for: 1,
+            proven_against: 1,
+            speaks_for: [point("It did better than most of its sector over the last month.")],
+            speaks_against: [point("Its largest fall of the last year was 18%.")],
+            facts: [],
+            unknown: ["Results, debt and valuation are not in these sources."],
+            notes: ["No AI model is connected, so this lists what was found without analysing it."],
+            synthetic: true,
+          })),
+        }
+      : null,
   };
 }
 

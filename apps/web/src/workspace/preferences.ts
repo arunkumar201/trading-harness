@@ -15,6 +15,7 @@ import {
   type Arrangement,
   type SectionId,
 } from "./sections";
+import type { NavGroupId } from "./nav-items";
 import { MOST_LISTED, NO_SETTINGS, type SharedSettings } from "./shared-settings";
 
 export type Theme = "system" | "dark" | "light";
@@ -71,6 +72,13 @@ interface Preferences extends SharedSettings {
   singleKeys: boolean;
   symbol: string;
   timeframe: Timeframe;
+  /** The sidebar groups that the person opened or closed. */
+  navOpen: Partial<Record<NavGroupId, boolean>>;
+  /** The sidebar items that the person hid. The search box still finds them. */
+  navHidden: string[];
+  setNavOpen: (group: NavGroupId, open: boolean) => void;
+  setNavHidden: (item: string, hidden: boolean) => void;
+  showAllNav: () => void;
   watchlist: string[];
   /** The list that the account had last, and whose account. See `use-watchlist-sync.ts`. */
   watchlistSaved: { owner: string; symbols: string[] } | null;
@@ -165,6 +173,15 @@ export const usePreferences = create<Preferences>()(
       singleKeys: true,
       symbol: "RELIANCE",
       timeframe: "1d",
+      navOpen: {},
+      navHidden: [],
+      setNavOpen: (group, open) =>
+        set(({ navOpen }) => ({ navOpen: { ...navOpen, [group]: open } })),
+      setNavHidden: (item, hidden) =>
+        set(({ navHidden }) => ({
+          navHidden: [...navHidden.filter((id) => id !== item), ...(hidden ? [item] : [])],
+        })),
+      showAllNav: () => set({ navHidden: [] }),
       watchlist: [...FIRST_WATCHLIST],
       watchlistSaved: null,
       ...NO_SETTINGS,

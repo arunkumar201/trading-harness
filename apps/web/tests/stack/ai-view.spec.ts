@@ -194,8 +194,9 @@ test("AI view: researches the stock and shows what speaks for and against it", a
   await part.getByRole("button", { name: "Start research" }).click();
   const against = part.getByRole("list", { name: "Claims against" });
   await expect(against).toContainText("ZELQORA changed", { timeout: 20_000 });
-  await against.getByText("1 source").first().click();
-  await expect(against).toContainText("Daily prices of ZELQORA");
+  const change = against.getByRole("listitem").filter({ hasText: "ZELQORA changed" }).first();
+  await change.getByText("1 source").click();
+  await expect(change).toContainText("Daily prices of ZELQORA");
   await checkAccessibility(page);
   await part.getByRole("button", { name: "Open the report" }).click();
   await expect(page.getByRole("region", { name: "Report" })).toContainText("ZELQORA");
