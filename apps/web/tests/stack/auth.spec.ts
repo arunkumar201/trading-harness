@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Page, type Request } from "@playwright/test";
 import { createHmac } from "node:crypto";
 
 import { banner, checkAccessibility, PASSWORD, signIn, test } from "./fixtures";
@@ -78,6 +78,7 @@ test("sign-in: shows typed characters, Caps Lock, and the wait after too many tr
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
   const field = page.getByLabel("Password");
   await field.fill("not the password");
   await page.getByRole("button", { name: "Show characters" }).click();
@@ -94,7 +95,7 @@ test("sign-in: shows typed characters, Caps Lock, and the wait after too many tr
     await field.press("Enter");
     await expect(field).toHaveValue("");
     await expect(page.getByRole("alert")).toContainText("wasn't accepted");
-    await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
   }
   await signIn(page);
   await expect(page.getByRole("alert")).toContainText("Too many login tries. Wait 15 minutes");
@@ -111,7 +112,8 @@ test("a session that ended goes back to the same page after a new sign-in", asyn
   await page.getByRole("menuitem", { name: "Where you’re signed in" }).click();
   await expect(page.getByText("This browser")).toBeVisible();
   await stack.command("expire");
-  await page.getByRole("link", { name: "What each role can do" }).click();
+  await page.getByRole("button", { name: /Signed in as/ }).click();
+  await page.getByRole("menuitem", { name: "What each role can do" }).click();
   await expect(page.getByText(/Your session ended/)).toBeVisible();
   await expect(page).toHaveURL(/reason=ended.*next=%2Faccount%2Froles/);
   await signIn(page);
@@ -247,11 +249,12 @@ test("two-step sign-in: set up, signed in with a code, then with a recovery code
   await expect(banner(third)).toContainText("asha, admin");
 
   await third.goto("/account/sessions");
-  await expect(third.getByRole("listitem")).toHaveCount(3);
+  const browsers = third.getByRole("list", { name: "Signed-in browsers" }).getByRole("listitem");
+  await expect(browsers).toHaveCount(3);
   await third.getByRole("button", { name: "Sign out everywhere else" }).click();
   await expect(third.getByText("2 other sessions ended.")).toBeVisible();
   await expect(phone.getByText(/Your session ended/)).toBeVisible();
-  await expect(third.getByRole("listitem")).toHaveCount(1);
+  await expect(browsers).toHaveCount(1);
 });
 
 test.describe("when the workspace asks for two-step sign-in", () => {
@@ -284,12 +287,21 @@ test("warns before it signs out a screen that nobody uses, and then does", async
   stack,
 }) => {
   await page.clock.install();
+  // Calls sent while someone was at the screen, which count as use when the backend reads them.
+  const inUse = new Set<Request>();
+  page.on("request", (call) => {
+    if (call.url().includes("/api/") && !call.headers()["x-user-idle"]) inUse.add(call);
+  });
+  page.on("response", (answer) => inUse.delete(answer.request()));
+  page.on("requestfailed", (call) => inUse.delete(call));
   await page.goto("/");
   await signIn(page);
   await expect(banner(page)).toContainText("Owner, admin");
   const leave = async () => {
     // Away long enough that the page says so with each call, so none of them counts as use.
     await page.clock.fastForward("01:30");
+    // One that is still on its way would arrive after the hour that passes here in an instant.
+    await expect.poll(() => inUse.size, { message: "earlier calls are answered" }).toBe(0);
     await stack.command("idle");
     await page.clock.fastForward("58:00");
   };
@@ -361,6 +373,8 @@ for (const theme of ["light", "dark"] as const) {
         expect(sideways, `${name} fits`).toBeLessThanOrEqual(0);
       };
       await page.goto("/");
+      await check("landing");
+      await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
       await expect(page.getByLabel("Password")).toBeVisible();
       await check("sign-in");
       await signIn(page);
@@ -373,12 +387,12 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByRole("button", { name: "Stop trading" })).toBeVisible();
       await page.getByRole("button", { name: /Signed in as asha/ }).click();
       await expect(page.getByRole("menuitem", { name: "Users" })).toBeVisible();
-      await page.getByRole("menuitem", { name: "Password and sign-in" }).click();
+      await page.getByRole("menuitem", { name: "Settings & Account" }).click();
       for (const [path, text] of [
         ["/account", "Two-step sign-in"],
         ["/account/sessions", "This browser"],
         ["/account/users", "asha (you)"],
-        ["/account/roles", "Place and cancel paper orders"],
+        ["/account/roles", "Place, change and cancel paper orders"],
       ] as const) {
         await page.goto(path);
         await expect(page.getByText(text).first()).toBeVisible();

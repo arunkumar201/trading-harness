@@ -62,7 +62,7 @@ const SECTOR = new Map(COMPANIES.map(({ symbol, sector }) => [symbol, sector]));
 export function sampleEvents(
   session: number,
   limit: number,
-  { symbols, sector, category, severity }: EventFilter = {},
+  { symbols, sector, category, severity, country }: EventFilter = {},
 ): EventsData {
   const byStock = symbols !== undefined || sector !== undefined;
   const events = ROWS.map(([hours, title, kind, rating, country], i): WorldEvent => {
@@ -94,6 +94,7 @@ export function sampleEvents(
     (event) =>
       (!byStock || event.linked_stocks > 0) &&
       (!category || event.category === category) &&
+      (!country || event.country === country) &&
       (!severity || event.severity === severity),
   );
   return {
@@ -103,6 +104,7 @@ export function sampleEvents(
       as_of: isoDate(session),
       health: "ok",
       detail: "Invented events for trying the app. None of them happened.",
+      synthetic: true,
     },
   };
 }

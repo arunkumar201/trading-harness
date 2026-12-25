@@ -1,13 +1,16 @@
+import { PanelRightOpenIcon } from "lucide-react";
 import { useMemo, useRef } from "react";
 
 import type { BacktestRun } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
+import { openDrawer } from "@/workspace/drawer-store";
 
 import { compare } from "./comparison";
 import { Metrics } from "./metrics";
 import { OrdersTable } from "./orders-table";
+import { PeriodsTable } from "./periods-table";
 import { FallsTable, MonthlyTable } from "./returns-tables";
 import { RunCard } from "./run-card";
 import { DrawdownChart, EquityChart } from "./run-charts";
@@ -51,9 +54,19 @@ export function ResultView({ run }: { run: BacktestRun }) {
             {formatDate(first.date)} to {formatDate(last.date)}
           </p>
         )}
+        <Button
+          size="xs"
+          variant="ghost"
+          className="ml-auto text-muted-foreground"
+          onClick={() => openDrawer("backtest", run.id)}
+        >
+          <PanelRightOpenIcon aria-hidden />
+          Inspect
+        </Button>
       </div>
       <Warnings ref={note} items={warnings.map((text) => ({ text }))} />
       <Metrics report={report} versus={versus} />
+      <PeriodsTable report={report} />
       {versus.equity.length > 0 ? (
         <>
           <EquityChart points={versus.equity} />

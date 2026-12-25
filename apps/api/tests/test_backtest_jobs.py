@@ -80,8 +80,6 @@ async def test_a_run_goes_from_queued_to_done_and_is_not_done_twice(client: Clie
         assert len(report["equity"]) == 614 and report["warnings"]
         assert report["run_card"]["spec"]["strategy"]["id"] == "momentum"
         assert report["trades"][0]["exit_day"] and report["trades_left_out"] == 0
-        assert report["figures"]["lookahead"] == []
-        assert not any("Nobody checked" in warning for warning in report["warnings"])
         listed = (await client.get(BACKTESTS)).json()
         assert [r["id"] for r in listed["runs"]] == [run["id"]] and listed["jobs"] == []
 
@@ -235,8 +233,7 @@ async def test_a_killed_worker_leads_to_one_finished_run(
         first.kill()
         first.wait()
         others = [worker(), worker()]
-        # As long as the job itself may take: the run is slow here, and a check follows it.
-        job = await ended(queue, job_key("one"), seconds=60)
+        job = await ended(queue, job_key("one"))
     finally:
         for process in (first, *others):
             process.kill()

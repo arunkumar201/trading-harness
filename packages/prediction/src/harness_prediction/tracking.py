@@ -50,7 +50,7 @@ class MlflowTracker:
 
     With a database ``tracking_uri``, MLflow puts artifacts in ``./mlruns`` of the current
     directory unless ``artifact_location`` is given. That setting only applies when the experiment
-    is first created. Logging the same model twice makes two runs.
+    is first created. ``log`` makes a new run each time, ``log_once`` only one for each model.
 
     The mlflow-skinny package can only talk to a tracking server (``http://...``). A ``sqlite:///``
     URI needs the full mlflow package.
@@ -81,6 +81,27 @@ class MlflowTracker:
             raise TrackingError(
                 f"could not log model {card.model_id} to MLflow: {error}"
             ) from error
+
+    def log_once(self, card: ModelCard, artifacts: dict[str, bytes]) -> bool:
+        """Log a model unless a finished run has it. For retries; two at once can still both log.
+
+        What an attempt that broke off left behind is removed first. Raises TrackingError.
+        """
+        try:
+            client = self._mlflow.MlflowClient(tracking_uri=self._tracking_uri)
+            earlier = client.search_runs(
+                [self._experiment_id(client)], f"tags.model_id = '{card.model_id}'"
+            )
+            if any(run.info.status == "FINISHED" for run in earlier):
+                return False
+            for run in earlier:
+                client.delete_run(run.info.run_id)
+        except Exception as error:
+            raise TrackingError(
+                f"could not look for model {card.model_id} in MLflow: {error}"
+            ) from error
+        self.log(card, artifacts)
+        return True
 
     def _log(self, card: ModelCard, artifacts: dict[str, bytes]) -> None:
         for name in artifacts:

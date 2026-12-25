@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 
 from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
+from harness.money import Rupees
 from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
+from harness_analysis.leads import Lead, Source
 from harness_research.mapping import LinkedEvent
 from pydantic import (
     AfterValidator,
@@ -326,6 +329,7 @@ class AnnouncementsMeta(BaseModel):
     synthetic: bool
     rejected: int
     issues: list[str]
+    loaded: bool = Field(description="False when nothing is loaded, so the list is empty.")
 
 
 class AnnouncementList(BaseModel):
@@ -346,11 +350,48 @@ class AnnouncementFeed(BaseModel):
     meta: AnnouncementsMeta
 
 
+class TimelineItem(BaseModel):
+    """One thing that happened to a stock. All but a price move is untrusted text."""
+
+    id: str = Field(description="The same at every read, so an item can be told from a new one.")
+    kind: Literal["announcement", "news", "price_move"]
+    date: date
+    """The day in India."""
+    time: datetime | None = Field(description="In UTC. Null when the source gives only the day.")
+    title: str
+    detail: str | None = Field(
+        description="The company's category, or why a rule links the headline to the stock."
+    )
+    source: str
+    url: str | None = Field(description="Only where the source gave one.")
+    synthetic: bool = Field(description="This item is made up.")
+
+
+class TimelineMeta(BaseModel):
+    as_of: datetime
+    days: int = Field(description="How far back it goes.")
+    large_move_pct: float = Field(description="From one close to the next, up or down.")
+    synthetic: bool
+    issues: list[str]
+
+
+class StockTimeline(BaseModel):
+    """Announcements, linked news and large price moves of one stock, newest first."""
+
+    symbol: str
+    items: list[TimelineItem]
+    more: bool = Field(description="Older ones were left out.")
+    meta: TimelineMeta
+
+
 class EventsMeta(BaseModel):
     source: str
     as_of: str | None
     health: Health
     detail: str
+    synthetic: bool = Field(
+        description="The events are made up. Only while no news service is connected."
+    )
 
 
 class EventImpactView(BaseModel):
@@ -467,13 +508,33 @@ class TrackRecord(BaseModel):
     calibration: list[CalibrationGroup]
 
 
+class ModelTest(BaseModel):
+    """What the model did on past sessions that it was not trained on, before its first forecast."""
+
+    sessions: int
+    net_per_period: float | None = Field(
+        description="What its picks made on average over one horizon, after costs."
+    )
+    low: float | None = Field(description="The low end of that average, with 90% confidence.")
+    high: float | None
+    failed_checks: int = Field(description="Of those that it must all pass to be approved.")
+
+
 class ForecastModel(BaseModel):
     id: str
     stage: Literal["candidate", "shadow", "active", "retired"]
     approved: bool = Field(description="It passed every check of its test report.")
     trained_until: date
     synthetic: bool
+    test: ModelTest | None = Field(description="Null when its results were not kept.")
     track_record: TrackRecord
+
+
+class ForecastReason(BaseModel):
+    """One input that weighed in the chance of a gain. It explains the model, not the market."""
+
+    measure: str = Field(description="What the input measures, in plain words.")
+    effect: Literal["raised", "lowered"] = Field(description="What it did to the chance.")
 
 
 class ForecastView(BaseModel):
@@ -496,6 +557,17 @@ class ForecastView(BaseModel):
     expected_return: float
     round_trip_cost: float
     net_expected_return: float
+    reasons: list[ForecastReason] | None = Field(
+        description="The inputs that weighed most, strongest first. Empty when the model gives "
+        "every stock the same chance. Null on a forecast that didn't keep them."
+    )
+    breaks_at: float = Field(
+        description="The price that would prove it wrong: as far the other way as `loss`, from the "
+        "close that it starts from."
+    )
+    watched: bool = Field(
+        description="Whether the app checks live prices against `breaks_at` and sends a message."
+    )
     left_out: str | None = Field(description="The limit that kept it out of the ranking.")
     result: Literal["waiting", "right", "wrong", "none"]
     actual_return: float | None
@@ -595,6 +667,9 @@ class AuditEntry(BaseModel):
     user_change: AuditUserChange | None = Field(
         description="Only for an admin, and only when a user was added, changed or removed."
     )
+    integration: str | None = Field(
+        description="The title of the integration that was turned on or off or got new settings."
+    )
 
 
 class AuditPage(BaseModel):
@@ -613,12 +688,20 @@ class ChatToolCall(BaseModel):
     error: str | None = None
 
 
+class ChatAttachment(BaseModel):
+    id: str
+    name: str
+    media_type: str
+    size: int
+
+
 class ChatMessage(BaseModel):
     id: str
     role: Literal["user", "assistant"]
     content: str
     tool_calls: list[ChatToolCall]
     created_at: datetime
+    attachments: list[ChatAttachment]
 
 
 class ConversationSummary(BaseModel):
@@ -955,6 +1038,50 @@ class PlaceOrderRequest(OrderTicket):
         return value
 
 
+class ModifyOrderRequest(_Body):
+    """What to change of a waiting order. What is left out stays as it is."""
+
+    quantity: int | None = Field(
+        default=None, ge=1, le=10_000_000, description="Shares in all, with those already filled."
+    )
+    price: Rupees | None = Field(default=None, gt=0, le=10_000_000, max_digits=24)
+    trigger_price: Rupees | None = Field(default=None, gt=0, le=10_000_000, max_digits=24)
+
+    @field_validator("quantity", "price", "trigger_price", mode="before")
+    @classmethod
+    def _not_a_bool(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("must be a number")
+        return value
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.quantity is None and self.price is None and self.trigger_price is None:
+            raise ValueError("give a quantity, a price or a trigger price")
+        return self
+
+
+class ResetAccountRequest(_Body):
+    starting_cash: Rupees = Field(
+        ge=10_000, le=100_000_000, decimal_places=2, description="INR, from ₹10,000 to ₹10 crore."
+    )
+    reason: str = Field(min_length=1, max_length=200)
+
+    @field_validator("starting_cash", mode="before")
+    @classmethod
+    def _not_a_bool(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("must be a number")
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("give a reason")
+        return value.strip()
+
+
 class OrderList(BaseModel):
     orders: list[OrderView]
     next_cursor: str | None = Field(description="Send it as cursor for older ones. Null at the end")
@@ -982,6 +1109,24 @@ class LimitsRequest(_Body):
         return value
 
 
+class DraftView(BaseModel):
+    """An order waiting for a person's confirm."""
+
+    id: str
+    ticket: OrderTicket
+    estimated_value: Rupees
+    estimated_charges: Rupees
+    draft_hash: str
+    expires_at: datetime
+
+
+class DraftList(BaseModel):
+    """``synthetic``: the estimates come from sample prices."""
+
+    drafts: list[DraftView]
+    synthetic: bool
+
+
 class ConfirmDraftRequest(_Body):
     """``draft_hash`` comes from the draft on the person's screen."""
 
@@ -989,6 +1134,7 @@ class ConfirmDraftRequest(_Body):
 
 
 PlainName = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,40}$")]
+GivenName = Annotated[str, Field(min_length=1, max_length=60, pattern=r"^\S([^\p{Cc}]*\S)?$")]
 Share = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
 
 
@@ -1008,7 +1154,7 @@ class Layout(_Body):
     """
 
     version: Literal[1]
-    name: str = Field(min_length=1, max_length=60, pattern=r"^\S([^\p{Cc}]*\S)?$")
+    name: GivenName
     panels: list[PlainName] = Field(max_length=50)
     sizes: dict[PlainName, dict[PlainName, Share]] = Field(
         max_length=20, description="Percent of a group that each of its parts takes."
@@ -1021,17 +1167,25 @@ class Layout(_Body):
 
     @field_validator("sections")
     @classmethod
-    def _few_places(cls, value: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
-        if value and (len(value) > 20 or any(len(items) > 50 for items in value.values())):
-            raise ValueError("a layout has at most 20 places, with at most 50 items each")
-        return value
+    def _limit_places(cls, value: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
+        return value and _few_places(value)
 
     @field_validator("sizes")
     @classmethod
-    def _few_parts(cls, value: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
-        if any(len(parts) > 20 for parts in value.values()):
-            raise ValueError("a group has at most 20 parts")
-        return value
+    def _limit_parts(cls, value: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+        return _few_parts(value)
+
+
+def _few_places(value: dict[str, list[str]]) -> dict[str, list[str]]:
+    if len(value) > 20 or any(len(items) > 50 for items in value.values()):
+        raise ValueError("there are at most 20 places, with at most 50 items each")
+    return value
+
+
+def _few_parts(value: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+    if any(len(parts) > 20 for parts in value.values()):
+        raise ValueError("a group has at most 20 parts")
+    return value
 
 
 class LayoutList(BaseModel):
@@ -1056,6 +1210,130 @@ class WatchlistRequest(_Body):
     @classmethod
     def _once_each(cls, value: list[str]) -> list[str]:
         return list(dict.fromkeys(value))
+
+
+class WorkspaceArrangement(_Body):
+    """The sections and their sizes, as in ``Layout``."""
+
+    sections: Annotated[dict[PlainName, list[PlainName]], AfterValidator(_few_places)]
+    sizes: Annotated[dict[PlainName, dict[PlainName, Share]], AfterValidator(_few_parts)] = Field(
+        max_length=20
+    )
+
+
+class NamedWatchlist(_Body):
+    """One beside the first, which ``/preferences/watchlist`` keeps."""
+
+    name: GivenName
+    symbols: list[WatchedSymbol] = Field(max_length=100)
+
+
+class SavedScreen(_Body):
+    """Filters and an order for the screener. ``presets`` and ``sort`` are the web app's names."""
+
+    name: GivenName
+    exchange: Literal["NSE", "BSE"] | None
+    text: str = Field(max_length=80)
+    sector: str | None = Field(max_length=80)
+    presets: list[PlainName] = Field(max_length=20)
+    sort: PlainName
+    descending: bool
+
+
+class Workspace(_Body):
+    """What a person set up. A null or missing part is as the app has it at first."""
+
+    arrangement: WorkspaceArrangement | None
+    columns: Annotated[dict[PlainName, list[PlainName]], AfterValidator(_few_places)] = Field(
+        description="The columns that a person chose for a table, by the name of the table."
+    )
+    watchlists: list[NamedWatchlist] = Field(max_length=20)
+    screens: list[SavedScreen] = Field(max_length=30)
+
+    @field_validator("watchlists", "screens")
+    @classmethod
+    def _names_once[Named: (NamedWatchlist, SavedScreen)](cls, value: list[Named]) -> list[Named]:
+        if len({item.name.lower() for item in value}) < len(value):
+            raise ValueError("two have the same name")
+        return value
+
+
+class WorkspaceView(BaseModel):
+    """The caller's own. ``workspace`` is null, and ``version`` 0, until one was saved."""
+
+    workspace: Workspace | None
+    version: int
+
+
+class WorkspaceRequest(_Body):
+    workspace: Workspace
+    version: int = Field(ge=0, description="The version that was changed. 0 when none was saved.")
+
+
+class AssistantSettings(_Body):
+    """A person's own wishes for the assistant. A limit that is null is the server's own."""
+
+    instructions: str = Field(default="", max_length=4000)
+    max_steps: int | None = Field(default=None, ge=1)
+    max_tokens: int | None = Field(default=None, ge=1000)
+
+
+class AssistantSettingsView(AssistantSettings):
+    most_steps: int
+    most_tokens: int
+    model: str | None = Field(description="Null when no AI model is connected.")
+
+
+class AssistantToolView(BaseModel):
+    name: str
+    description: str
+    effect: Effect
+    on: bool
+
+
+class AssistantToolList(BaseModel):
+    tools: list[AssistantToolView]
+
+
+class AssistantToolSwitch(_Body):
+    on: bool
+
+
+_OneLine = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^\r\n]+$")]
+
+
+class AssistantSkill(_Body):
+    name: _OneLine = Field(max_length=60)
+    description: _OneLine = Field(max_length=200)
+    body: str = Field(min_length=1, max_length=4000, description="Markdown.")
+
+
+class AssistantSkillView(AssistantSkill):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    updated_at: datetime
+
+
+class AssistantSkillList(BaseModel):
+    skills: list[AssistantSkillView]
+    most: int
+
+
+class AssistantFact(_Body):
+    fact: _OneLine = Field(max_length=300)
+
+
+class AssistantFactView(AssistantFact):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    created_at: datetime
+
+
+class AssistantFactList(BaseModel):
+    facts: list[AssistantFactView]
+    most: int
 
 
 class KillSwitchRequest(_Body):
@@ -1100,6 +1378,14 @@ class ChatRequest(_Body):
         default=False,
         description="Answer the last question of this chat again, in place of its first answer.",
     )
+    replaces: str | None = Field(
+        default=None,
+        max_length=8000,
+        description="The last question of this chat, to be replaced by this message.",
+    )
+    attachment_ids: list[Annotated[str, Field(max_length=32)]] = Field(
+        default_factory=list, max_length=20, description="Uploaded files that go with it."
+    )
 
     @field_validator("message")
     @classmethod
@@ -1123,10 +1409,12 @@ class RejectedPrice(BaseModel):
 
 
 class DailySourceStatus(BaseModel):
-    """One source of daily prices. A session counts from 08:00 IST the next day."""
+    """One source of daily files. A session counts from 08:00 IST the next day."""
 
-    source: Literal["sample", "nse", "bse"]
+    source: Literal["sample", "nse", "bse", "announcements"]
     synthetic: bool
+    collecting: bool = Field(description="The worker asks for each new day")
+    on_screen: bool = Field(description="The app's prices are these")
     last_complete_session: date | None
     expected_session: date | None
     late: bool
@@ -1219,3 +1507,310 @@ class CustomerPlanRequest(_Body):
 
 class PlanRequest(_Body):
     plan: PlanKey
+
+
+class BrokerView(BaseModel):
+    id: str
+    title: str
+    sample: bool = Field(description="A practice broker inside this app, with made-up figures.")
+    markets: list[str]
+    currencies: list[str]
+    notice: str = Field(description="What to read before connecting.")
+    state: Literal["not_connected", "waiting", "connected", "login_needed"] = Field(
+        description="`login_needed`: connected, but the broker's login for today has ended."
+    )
+    account_label: str | None
+    connected_at: datetime | None
+    expires_at: datetime | None = Field(description="When today's login ends.")
+
+
+class BrokerList(BaseModel):
+    brokers: list[BrokerView]
+
+
+class BrokerLogin(BaseModel):
+    state: str = Field(description="Send it back with what the login returns. Works once.")
+    login_url: str | None = Field(
+        description="The broker's own login page, or null when the app shows the login itself."
+    )
+
+
+class BrokerCallbackRequest(_Body):
+    state: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=1, max_length=1024)
+
+
+class McpKeyView(BaseModel):
+    id: str
+    name: str
+    created_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None
+
+
+class McpKeyList(BaseModel):
+    path: str = Field(description="Where an assistant connects, on the address of this app.")
+    keys: list[McpKeyView]
+
+
+class NewMcpKey(McpKeyView):
+    path: str
+    key: str = Field(description="Shown this once.")
+
+
+class McpKeyRequest(_Body):
+    name: str = Field(min_length=1, max_length=60, description="Which assistant it is for.")
+
+
+class GoalRunView(BaseModel):
+    id: str
+    scheduled: bool = Field(description="By the clock, and not because someone asked for it now.")
+    status: Literal["waiting", "running", "done", "failed"]
+    error: str | None = Field(description="Why it failed.")
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class GoalRunList(BaseModel):
+    runs: list[GoalRunView]
+
+
+class GoalReport(GoalRunView):
+    report: str = Field(description="Markdown. Of a failed run, what it had written until then.")
+    tool_calls: list[ChatToolCall]
+
+
+class GoalView(BaseModel):
+    id: str
+    text: str
+    at: str = Field(description="India time, such as `18:00`.")
+    weekdays: list[int] = Field(description="0 is Monday. Empty: every day.")
+    ends_on: date = Field(description="The last day it runs.")
+    created_at: datetime
+    state: Literal["active", "paused", "ended"]
+    next_run_at: datetime | None
+    newest_run: GoalRunView | None
+
+
+class GoalList(BaseModel):
+    goals: list[GoalView]
+    most_active: int = Field(description="How many one person can have running at once.")
+
+
+class GoalRequest(_Body):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+    at: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", description="India time.")
+    weekdays: list[Annotated[int, Field(ge=0, le=6)]] = Field(
+        max_length=7, description="0 is Monday. Empty: every day."
+    )
+    ends_on: date = Field(description="At most 90 days from today.")
+
+
+class PauseGoalRequest(_Body):
+    paused: bool
+
+
+class LeadView(Lead):
+    symbol: str
+    name: str
+
+
+class LeadsView(BaseModel):
+    day: date | None
+    """The session the list was picked from, and the date of its prices. Null: nothing saved."""
+    synthetic: bool
+    recorded_at: datetime | None = None
+    unlisted_day: date | None = None
+    """A newer session whose prices are in and whose list is not saved, or not yet."""
+    leads: list[LeadView] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
+
+
+class LeadMessage(BaseModel):
+    day: date
+    sent: bool = Field(description="The mail server took it. If not, it isn't tried again.")
+
+
+class LeadMessagesView(BaseModel):
+    """Whether the caller gets the evening's leads by e-mail."""
+
+    on: bool
+    when_empty: bool = Field(description="A message also on a day without a lead.")
+    available: bool = Field(description="There is a mail server, and an address to send to.")
+    email: str | None = Field(description="Of the caller's own account. It goes nowhere else.")
+    last: LeadMessage | None
+
+
+class LeadMessagesRequest(_Body):
+    on: bool
+    when_empty: bool
+
+
+class LeadResult(BaseModel):
+    """One lead, bought at the next open and sold ``horizon`` sessions later, after charges."""
+
+    horizon: int
+    status: Literal["open", "done", "no_result"]
+    ended_on: date | None = None
+    return_pct: float | None = None
+    average_pct: float | None = None
+    """The average stock of the scan over the same days, after the same charges."""
+
+
+class LeadRecordRow(BaseModel):
+    day: date
+    instrument_id: str
+    symbol: str
+    name: str
+    rank: int
+    rules: list[str]
+    close: Decimal
+    invalid_below: Decimal
+    broken: bool | None
+    """Whether a price went under ``invalid_below``. Null: not worked out."""
+    results: list[LeadResult]
+
+
+LeadRule = Literal["breakout", "announcement"]
+
+
+class LeadRuleRequest(_Body):
+    rule: LeadRule
+
+
+class LeadWorstRun(BaseModel):
+    """The most lead days in a row that did worse than the average stock."""
+
+    first: date
+    last: date
+    days: int
+    difference_pct: float
+
+
+class LeadRuleResult(BaseModel):
+    """All past leads of one rule over one time span. A mean is null when none has finished."""
+
+    horizon: int
+    leads: int
+    """Finished ones. The means are over these."""
+    lead_days: int
+    open: int
+    without_result: int
+    """There was nothing to buy at the next open."""
+    stopped: int
+    """Did not trade on the last day, so the price before that counts."""
+    gained_pct: float | None
+    beat_average_pct: float | None
+    before_charges_pct: float | None
+    mean_return_pct: float | None
+    """After charges, like ``mean_average_pct``."""
+    mean_average_pct: float | None
+    difference_pct: float | None
+    error_pct: float | None
+    """The plain error of ``difference_pct``. The real one is larger."""
+    worst_run: LeadWorstRun | None
+
+
+class LeadRuleReport(BaseModel):
+    source: str
+    synthetic: bool
+    """Made-up prices prove nothing about a rule."""
+    data_version: str
+    first: date
+    last: date
+    days: int
+    """Sessions on which the rule was asked."""
+    quiet_days: int
+    stocks: int
+    charges: str
+    needed: int
+    """Fewer finished leads than this are too few to judge the rule by."""
+    results: list[LeadRuleResult]
+    cautions: list[str]
+
+
+class LeadRuleTest(BaseModel):
+    id: str
+    rule: LeadRule
+    state: Literal["queued", "running", "done", "failed"]
+    synthetic: bool
+    error: str | None = None
+    report: LeadRuleReport | None = None
+
+
+class LeadTotal(BaseModel):
+    horizon: int
+    finished: int
+    open: int
+    without_result: int
+    beat_average: int
+    mean_return_pct: float | None
+    mean_average_pct: float | None
+    enough: bool
+
+
+class LeadRecordView(BaseModel):
+    synthetic: bool
+    needed: int
+    """Fewer finished leads than this are too few to judge the rules by."""
+    totals: list[LeadTotal]
+    rows: list[LeadRecordRow]
+    count: int
+    """Leads in all, of which ``rows`` is one page."""
+
+
+class IdeaPoint(BaseModel):
+    """One claim of the research. An AI model may have written it, so it is only text to show."""
+
+    text: str
+    opinion: bool
+    """The sources don't prove it."""
+    synthetic: bool
+    """It rests on made-up sample data."""
+    sources: list[Source]
+
+
+class Idea(BaseModel):
+    """One of the top leads with what its research found. It is not an order or advice."""
+
+    rank: int
+    lead_rank: int
+    """Its place in the list of leads."""
+    instrument_id: str
+    symbol: str
+    name: str
+    close: Decimal
+    invalid_below: Decimal
+    reasons: list[str]
+    """Of the rule that picked it, as are those in ``against``."""
+    against: list[str]
+    why_not: str | None = None
+    """Why it was not researched. Null: it was."""
+    proven_for: int
+    proven_against: int
+    speaks_for: list[IdeaPoint]
+    speaks_against: list[IdeaPoint]
+    facts: list[IdeaPoint]
+    """What speaks for neither side, or was not judged because there is no AI model."""
+    unknown: list[str]
+    notes: list[str]
+    synthetic: bool
+
+
+class IdeaBrief(BaseModel):
+    day: date
+    """The session whose leads these are."""
+    synthetic: bool
+    made_at: datetime
+    analysed: bool
+    """An AI model weighed the facts. If not, they are only listed."""
+    ideas: list[Idea]
+
+
+class IdeaBriefView(BaseModel):
+    synthetic: bool
+    stocks: int
+    """How many leads are researched each evening. 0: this server doesn't do it."""
+    brief: IdeaBrief | None
+    waiting_day: date | None = None
+    """A newer list of leads that has no brief, or not yet."""

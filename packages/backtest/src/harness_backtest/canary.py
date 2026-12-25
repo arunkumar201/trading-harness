@@ -32,7 +32,7 @@ from harness.market import (
 )
 from harness.strategy import BarView, PortfolioView, Signal, Strategy
 
-from harness_backtest.engine import RunResult, run_backtest
+from harness_backtest.engine import run_backtest
 
 StrategyFactory = Callable[[MarketDataProvider], Strategy]
 
@@ -105,8 +105,9 @@ class ScrambledFuture:
     def raw_closes(
         self, symbols: list[str], start: date | None = None, end: date | None = None
     ) -> pd.DataFrame:
-        (raw,) = _cut([self._raw], symbols, start, end)
-        return raw
+        lo = None if start is None else pd.Timestamp(start)
+        hi = None if end is None else pd.Timestamp(end)
+        return self._raw.loc[lo:hi, symbols]
 
     def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
         # A later split is news from the future too.
@@ -115,8 +116,9 @@ class ScrambledFuture:
     def panel(
         self, symbols: list[str], start: date | None = None, end: date | None = None
     ) -> Panel:
-        frames = _cut(list(self._panel.values()), symbols, start, end)
-        return dict(zip(self._panel, frames, strict=True))
+        lo = None if start is None else pd.Timestamp(start)
+        hi = None if end is None else pd.Timestamp(end)
+        return {name: frame.loc[lo:hi, symbols] for name, frame in self._panel.items()}
 
     def bars(
         self, symbol: str, start: date | None = None, end: date | None = None
@@ -132,26 +134,6 @@ class ScrambledFuture:
             )
         ]
         return bars, self.meta()
-
-
-def _cut(
-    frames: list[pd.DataFrame], symbols: list[str], start: date | None, end: date | None
-) -> list[pd.DataFrame]:
-    """``loc[start:end, symbols]`` of frames that share their index and columns, looked up once: a
-    replay asks for prices several times a session."""
-    index, columns = frames[0].index, frames[0].columns
-    lo = 0 if start is None else int(index.searchsorted(pd.Timestamp(start), side="left"))
-    hi = len(index) if end is None else int(index.searchsorted(pd.Timestamp(end), side="right"))
-    places = columns.get_indexer(pd.Index(symbols, dtype=columns.dtype))
-    if (places < 0).any():
-        unknown = [s for s, place in zip(symbols, places, strict=True) if place < 0]
-        raise KeyError(f"no prices for {unknown}")
-    return [
-        pd.DataFrame(
-            frame.to_numpy()[lo:hi][:, places], index=index[lo:hi], columns=columns[places]
-        )
-        for frame in frames
-    ]
 
 
 @contextmanager
@@ -222,8 +204,6 @@ def check_lookahead(
     end: date | None = None,
     checks: int = 5,
     seeds: tuple[int, ...] = (1, 2),
-    real: RunResult | None = None,
-    replay: Callable[..., RunResult] = run_backtest,
     also: Iterable[str] = (),
 ) -> list[Lookahead]:
     """Decisions that changed when the future did. An empty list means none were found.
@@ -232,12 +212,9 @@ def check_lookahead(
     with its error. Up to ``checks`` decision days are tested, spread over the run. Passing is
     evidence, not proof: a peek that happens to leave every tested decision the same is missed.
 
-    ``replay`` is :func:`run_backtest` with settings of its own, such as the charges. ``real`` is a
-    run that was already done with the same settings, which saves doing it again.
     ``also`` names the stocks the strategy reads that ``source`` no longer lists.
     """
-    if real is None:
-        real = replay(source, make_strategy(source), sizing=sizing, start=start, end=end)
+    real = run_backtest(source, make_strategy(source), sizing=sizing, start=start, end=end)
     days = list(real.decisions)
     if not days:
         raise ValueError("the strategy never decided anything, so there is nothing to check")
@@ -248,7 +225,9 @@ def check_lookahead(
             future = ScrambledFuture(source, day, seed, also)
             strategy = _UntilItBreaks(partial(make_strategy, future))
             with _standing_in(source, future):
-                again = replay(future, strategy, sizing=sizing, start=start, end=day).decisions
+                again = run_backtest(
+                    future, strategy, sizing=sizing, start=start, end=day
+                ).decisions
             expected = {d: w for d, w in real.decisions.items() if d <= day}
             changed = [
                 (d, symbols)

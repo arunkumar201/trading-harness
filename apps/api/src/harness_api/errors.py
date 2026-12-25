@@ -17,6 +17,7 @@ ErrorCode = Literal[
     "error",
     "forbidden",
     "fresh_login_required",
+    "integration_off",
     "internal_error",
     "invalid_request",
     "login_off",
@@ -62,6 +63,7 @@ MEANINGS: dict[int, dict[ErrorCode, str]] = {
     409: {
         "conflict": "it doesn't fit how things are now, and the message says why",
         "draft_changed": "the draft is not the order that was shown. Nothing was placed",
+        "integration_off": "an admin has not turned this integration on, or it isn't set up",
         "login_off": "there is no password to log in with",
     },
     410: {

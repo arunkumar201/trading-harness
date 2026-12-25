@@ -14,6 +14,7 @@ dependencies = [
     "harness-backtest",
     "harness-market",
     "harness-monitoring",
+    "harness-prediction[mlflow]",
     "harness-research",
     "httpx>=0.28",
     "langchain-core>=0.3",
@@ -31,6 +32,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.46.2",
     "httpcore>=1.0",
     "pyjwt>=2.10",
+    "mcp>=2.4.1",
 ]
 
 [tool.uv.sources]
@@ -38,6 +40,7 @@ harness-analysis = { workspace = true }
 harness-backtest = { workspace = true }
 harness-market = { workspace = true }
 harness-monitoring = { workspace = true }
+harness-prediction = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

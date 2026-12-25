@@ -1,25 +1,16 @@
 """What each role may do, in words, for the screen that shows it.
 
 The routes are what decides (``roles.RoleCheck``). A test fails when a line here says something else
-than its routes do, and when a route that writes is on no line.
+than its routes do, and when a route that writes is on no line. What only an operator of the server
+does is on none: it comes with no role.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterator
 
 from harness_api.context import Role
-
-
-@dataclass(frozen=True, slots=True)
-class Permission:
-    key: str
-    area: str
-    label: str
-    needs: Role
-    routes: tuple[str, ...]
-    recent_login: bool = False
-
+from harness_api.permission import Permission as Permission
 
 _V, _T, _A = Role.VIEWER, Role.TRADER, Role.ADMIN
 PERMISSIONS: tuple[Permission, ...] = (
@@ -37,33 +28,77 @@ PERMISSIONS: tuple[Permission, ...] = (
             "GET /market/quotes",
             "GET /market/stream",
             "GET /market/announcements/{symbol}",
+            "GET /market/timeline/{symbol}",
+            "GET /data/status",
+            "GET /data/backfills",
             "GET /intelligence/events",
             "GET /intelligence/impacts",
             "GET /forecasts/rankings",
             "GET /forecasts/stocks/{symbol}",
             "GET /forecasts/stocks/{symbol}/history",
+            "GET /analysis/scan",
             "GET /analysis/stream",
+            "GET /research/options",
+            "GET /research/runs/{run_id}/events",
         ),
     ),
     Permission(
         "backtest.run",
         "Markets and research",
-        "Run and stop backtests and research, and manage alerts",
+        "Run and stop backtests, research and lead rule tests, and manage alerts",
         _T,
         (
             "POST /research/backtests",
             "POST /research/backtests/{run_id}/cancel",
+            "POST /leads/rule-tests",
         ),
+    ),
+    Permission(
+        "lead_messages.change",
+        "Markets and research",
+        "Get the evening's stock leads by e-mail",
+        _T,
+        ("PUT /lead-messages",),
     ),
     Permission(
         "chat.use",
         "Markets and research",
-        "Ask the assistant, and rename and delete your chats",
+        "Ask the assistant, add files to a question, and rename and delete your chats",
         _T,
         (
             "POST /chat",
             "PATCH /chat/conversations/{conversation_id}",
             "DELETE /chat/conversations/{conversation_id}",
+            "POST /chat/attachments",
+            "DELETE /chat/attachments/{attachment_id}",
+        ),
+    ),
+    Permission(
+        "assistant.manage",
+        "Markets and research",
+        "Set up the assistant for yourself: its instructions, tools, skills and memory",
+        _T,
+        (
+            "PUT /assistant/settings",
+            "PUT /assistant/tools/{name}",
+            "POST /assistant/skills",
+            "PUT /assistant/skills/{skill_id}",
+            "DELETE /assistant/skills/{skill_id}",
+            "POST /assistant/memory",
+            "DELETE /assistant/memory/{fact_id}",
+        ),
+    ),
+    Permission(
+        "goal.manage",
+        "Markets and research",
+        "Give the assistant goals that it reports on by itself, and stop them",
+        _T,
+        (
+            "POST /goals",
+            "PUT /goals/{goal_id}",
+            "PATCH /goals/{goal_id}",
+            "DELETE /goals/{goal_id}",
+            "POST /goals/{goal_id}/runs",
         ),
     ),
     Permission(
@@ -76,15 +111,17 @@ PERMISSIONS: tuple[Permission, ...] = (
             "GET /paper/risk",
             "GET /paper/performance",
             "GET /paper/orders",
+            "GET /paper/drafts",
         ),
     ),
     Permission(
         "order.place",
         "Paper trading",
-        "Place and cancel paper orders",
+        "Place, change and cancel paper orders",
         _T,
         (
             "POST /paper/orders",
+            "PATCH /paper/orders/{order_id}",
             "DELETE /paper/orders/{order_id}",
             "POST /paper/drafts/{draft_id}/confirm",
             "DELETE /paper/drafts/{draft_id}",
@@ -108,6 +145,43 @@ PERMISSIONS: tuple[Permission, ...] = (
         recent_login=True,
     ),
     Permission(
+        "account.reset",
+        "Paper trading",
+        "Reset the practice account with other starting cash",
+        _A,
+        ("POST /paper/reset",),
+        recent_login=True,
+    ),
+    Permission(
+        "broker.read",
+        "Your brokers and assistants",
+        "See and disconnect your own brokers, and let or stop your assistant reading",
+        _V,
+        (
+            "GET /brokers",
+            "GET /brokers/{broker}/portfolio",
+            "DELETE /brokers/{broker}",
+            "GET /mcp-keys",
+            "DELETE /mcp-keys/{key_id}",
+            "POST /mcp",
+        ),
+    ),
+    Permission(
+        "broker.connect",
+        "Your brokers and assistants",
+        "Connect a broker of your own, and make a key for your own assistant",
+        _T,
+        ("POST /brokers/{broker}/connect", "POST /mcp-keys"),
+        recent_login=True,
+    ),
+    Permission(
+        "broker.finish",
+        "Your brokers and assistants",
+        "Finish a broker login",
+        _T,
+        ("POST /brokers/{broker}/callback",),
+    ),
+    Permission(
         "layout.save",
         "Workspace",
         "Save and delete layouts",
@@ -117,9 +191,9 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "watchlist.save",
         "Workspace",
-        "Keep a watchlist of their own, and close the guide to the first steps",
+        "Keep watchlists and a workspace of their own, and close the guide to the first steps",
         _V,
-        ("POST /preferences/watchlist", "POST /guide"),
+        ("POST /preferences/watchlist", "POST /preferences/workspace", "POST /guide"),
     ),
     Permission("status.read", "Workspace", "See the status page", _V, ("GET /status",)),
     Permission("audit.read", "Administration", "Read the audit log", _V, ("GET /audit",)),
@@ -138,10 +212,11 @@ PERMISSIONS: tuple[Permission, ...] = (
         ),
         recent_login=True,
     ),
+    Permission("ai.usage", "Administration", "See what the AI costs", _A, ("GET /admin/ai-usage",)),
     Permission(
         "data.export",
         "Administration",
-        "Download the data of this installation",
+        "Download the data that the workspace shares",
         _A,
         ("POST /admin/export",),
         recent_login=True,
@@ -219,3 +294,12 @@ PERMISSIONS: tuple[Permission, ...] = (
         recent_login=True,
     ),
 )
+
+
+def all_permissions() -> Iterator[Permission]:
+    """These, and what the integrations add."""
+    from harness_api.integrations.catalogue import catalogue
+
+    yield from PERMISSIONS
+    for spec in catalogue().values():
+        yield from spec.permissions

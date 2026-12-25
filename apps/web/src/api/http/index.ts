@@ -11,15 +11,47 @@ import {
   user,
   userList,
 } from "./admin-shapes";
+import { scan } from "./analysis-shapes";
+import { aiUsage, researchOptions } from "./analyst-shapes";
 import { fetchBars } from "./bars";
 import { alertTargets, newSigningKey } from "./alert-target-shapes";
+import {
+  assistantMemory,
+  assistantSettings,
+  assistantSkills,
+  assistantTools,
+} from "./assistant-shapes";
+import { brokerList, brokerLogin, brokerPortfolio, mcpKeys, newMcpKey } from "./broker-shapes";
 import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
-import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
+import {
+  chatAttachment,
+  conversation,
+  conversationList,
+  conversationSummary,
+  toolResult,
+} from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
-import { dailySources } from "./data-shapes";
+import { factorList, factorRun, factorRuns } from "./factor-shapes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
-import { layout, layoutList, savedWatchlist } from "./layout-shapes";
+import { backfill, backfillList, dailySources } from "./data-shapes";
+import {
+  integration,
+  integrationList,
+  integrationSummaries,
+  testResult,
+} from "./integration-shapes";
+import { goalList, goalReport, goalRuns } from "./goal-shapes";
+import { ideaBriefs, leadRecord, leadRuleTest, leads, leadMessages } from "./lead-shapes";
+import { layout, layoutList, savedWatchlist, workspaceState } from "./layout-shapes";
+import { macroDetail, macroList } from "./macro-shapes";
+import {
+  experimentDetail,
+  experimentsView,
+  modelDetail,
+  modelsView,
+  training,
+} from "./model-shapes";
 import {
   announcementFeed,
   announcementsData,
@@ -29,9 +61,11 @@ import {
   marketOverview,
   marketRegime,
   servicesData,
+  stockTimeline,
 } from "./market-shapes";
 import {
   accountSnapshot,
+  draftList,
   auditPage,
   orderPage,
   orderView,
@@ -47,6 +81,13 @@ import {
   offer,
   platformPage,
 } from "./organisation-shapes";
+import {
+  platformBackups,
+  platformEvents,
+  platformJob,
+  platformJobs,
+  platformOverview,
+} from "./platform-shapes";
 import { guideData, statusData } from "./status-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import {
@@ -56,6 +97,7 @@ import {
   backtestRuns,
   backtestStarted,
 } from "./research-shapes";
+import { streamResearch } from "./research-stream";
 import { fetchScreener } from "./screener";
 import {
   finishCompanySignIn,
@@ -68,6 +110,8 @@ import {
 import { Transport } from "./transport";
 
 const BACKTEST_TIMEOUT_MS = 120_000;
+/** The backend asks the service, which may take its time. */
+const INTEGRATION_TIMEOUT_MS = 30_000;
 /** A download is made while the browser waits, and a long history takes a while. */
 const DOWNLOAD_TIMEOUT_MS = 300_000;
 const MAX_EVENTS = 100;
@@ -76,6 +120,9 @@ const ANNOUNCEMENT_FEED = 100;
 const IMPACTS = 30;
 /** As many as the account carries, so the second page starts with orders that are new here. */
 const ORDERS = 100;
+
+/** A 5 MB file over a slow line. */
+const UPLOAD_TIMEOUT_MS = 120_000;
 
 export interface HttpApiOptions {
   /** Empty for the page's own origin, which the session cookie needs. */
@@ -103,6 +150,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   const daily = new DailyQuotes(http);
   const id = encodeURIComponent;
   const TARGETS = "/api/v1/alert-targets";
+  const BROKERS = "/api/v1/brokers";
+  const SKILLS = "/api/v1/assistant/skills";
+  const MEMORY = "/api/v1/assistant/memory";
+  const MCP_KEYS = "/api/v1/mcp-keys";
 
   const download = async (path: string, name: string): Promise<DownloadedFile> => {
     const file = await http.file(path, {
@@ -118,8 +169,6 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     getServices: ({ signal } = {}) => http.json("/api/v1/services", servicesData, { signal }),
     getStatus: ({ signal } = {}) => http.json("/api/v1/status", statusData, { signal }),
-    getDailySources: async ({ signal } = {}) =>
-      (await http.json("/api/v1/data/status", dailySources, { signal })).sources,
     getGuide: ({ signal } = {}) => http.json("/api/v1/guide", guideData, { signal }),
     hideGuide: (hidden) =>
       http.json("/api/v1/guide", guideData, {
@@ -133,6 +182,22 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         signal,
       }),
 
+    getResearchOptions: ({ signal } = {}) =>
+      http.json("/api/v1/research/options", researchOptions, { signal }),
+    streamResearch: (run, { signal } = {}) => streamResearch(http, run, signal),
+
+    getFactors: ({ signal } = {}) => http.json("/api/v1/factors", factorList, { signal }),
+    listFactorRuns: ({ signal } = {}) => http.json("/api/v1/factor-runs", factorRuns, { signal }),
+    getFactorRun: (run, { signal } = {}) =>
+      http.json(`/api/v1/factor-runs/${id(run)}`, factorRun, { signal }),
+    startFactorRun: (spec) =>
+      http.json("/api/v1/factor-runs", factorRun, {
+        method: "POST",
+        body: spec satisfies RequestBody<"FactorSpec">,
+      }),
+    cancelFactorRun: (run) =>
+      http.json(`/api/v1/factor-runs/${id(run)}/cancel`, factorRun, { method: "POST" }),
+
     listInstruments: ({ signal } = {}) =>
       http.json("/api/v1/market/instruments", instrumentList, { signal }),
     getOverview: ({ signal } = {}) =>
@@ -140,6 +205,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getRegime: ({ signal } = {}) => http.json("/api/v1/market/regime", marketRegime, { signal }),
     getBars: (symbol, timeframe, call) => fetchBars(http, symbol, timeframe, call),
     getScreener: (call) => fetchScreener(http, call),
+    scanReadings: (query, { signal } = {}) => {
+      const params = new URLSearchParams();
+      for (const [name, value] of Object.entries(query)) {
+        if (value !== null && value !== "") params.set(name, `${value}`);
+      }
+      return http.json(`/api/v1/analysis/scan?${params}`, scan, { signal });
+    },
     streamQuotes: (symbols, handlers) => {
       if (!symbols.length) return () => {};
       const subscription = new QuoteSubscription(http, daily, symbols, handlers);
@@ -147,10 +219,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       return subscription.stop;
     },
 
-    getEvents: (limit, { signal, symbols, sector, category, severity } = {}) => {
+    getEvents: (limit, { signal, symbols, sector, category, severity, country } = {}) => {
       const count = Math.min(MAX_EVENTS, Math.max(1, Math.round(limit)));
       const query = new URLSearchParams({ limit: `${count}` });
-      for (const [name, value] of Object.entries({ sector, category, severity })) {
+      for (const [name, value] of Object.entries({ sector, category, severity, country })) {
         if (value !== undefined) query.set(name, value);
       }
       if (symbols) query.set("symbols", symbols.join(","));
@@ -168,6 +240,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       if (tickers) query.set("symbols", tickers.join(","));
       return http.json(`/api/v1/market/announcements?${query}`, announcementFeed, { signal });
     },
+    getTimeline: (symbol, { signal } = {}) =>
+      http.json(`/api/v1/market/timeline/${id(symbol)}`, stockTimeline, { signal }),
     getImpacts: (ticker, { signal } = {}) =>
       http.json(
         `/api/v1/intelligence/impacts?limit=${IMPACTS}${ticker === null ? "" : `&symbol=${id(ticker)}`}`,
@@ -234,7 +308,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: { draft_hash: draftHash },
       }),
+    getDrafts: ({ signal } = {}) => http.json("/api/v1/paper/drafts", draftList, { signal }),
     dismissDraft: (draft) => http.send(`/api/v1/paper/drafts/${id(draft)}`, { method: "DELETE" }),
+    modifyOrder: (order, change) =>
+      http.json(`/api/v1/paper/orders/${id(order)}`, orderView, {
+        method: "PATCH",
+        body: change satisfies RequestBody<"ModifyOrderRequest">,
+      }),
     cancelOrder: (order) =>
       http.json(`/api/v1/paper/orders/${id(order)}`, orderView, { method: "DELETE" }),
     setKillSwitch: (engaged, reason) =>
@@ -246,6 +326,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/paper/trading-state", accountSnapshot, {
         method: "POST",
         body: { state, reason } satisfies RequestBody<"TradingStateRequest">,
+      }),
+    resetAccount: (startingCash, reason) =>
+      http.json("/api/v1/paper/reset", accountSnapshot, {
+        method: "POST",
+        body: { starting_cash: startingCash, reason } satisfies RequestBody<"ResetAccountRequest">,
       }),
 
     listLayouts: async ({ signal } = {}) =>
@@ -261,8 +346,25 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: { symbols: [...symbols], version } satisfies RequestBody<"WatchlistRequest">,
       }),
+    getWorkspace: ({ signal } = {}) =>
+      http.json("/api/v1/preferences/workspace", workspaceState, { signal }),
+    saveWorkspace: (workspace, version) =>
+      http.json("/api/v1/preferences/workspace", workspaceState, {
+        method: "POST",
+        body: { workspace, version } satisfies RequestBody<"WorkspaceRequest">,
+      }),
 
     streamChat: (request, call) => streamChat(http, request, call),
+    uploadAttachment: (file, { signal } = {}) =>
+      http.json(`/api/v1/chat/attachments?name=${encodeURIComponent(file.name)}`, chatAttachment, {
+        method: "POST",
+        body: file,
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+        signal,
+      }),
+    removeAttachment: (file) =>
+      http.send(`/api/v1/chat/attachments/${id(file)}`, { method: "DELETE" }),
+    attachmentUrl: (file) => http.url(`/api/v1/chat/attachments/${id(file)}`),
     listConversations: async ({ signal, search } = {}) =>
       (
         await http.json(
@@ -280,6 +382,47 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.send(`/api/v1/chat/conversations/${id(chat)}`, { method: "DELETE" }),
     getConversation: (chat, { signal } = {}) =>
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
+
+    getLeads: ({ signal } = {}) => http.json("/api/v1/leads", leads, { signal }),
+    getIdeas: ({ signal } = {}) => http.json("/api/v1/ideas", ideaBriefs, { signal }),
+    getLeadRecord: ({ signal } = {}) => http.json("/api/v1/leads/record", leadRecord, { signal }),
+    getLeadMessages: ({ signal } = {}) =>
+      http.json("/api/v1/lead-messages", leadMessages, { signal }),
+    setLeadMessages: (choice) =>
+      http.json("/api/v1/lead-messages", leadMessages, {
+        method: "PUT",
+        body: choice satisfies RequestBody<"LeadMessagesRequest">,
+      }),
+    testLeadRule: (rule) =>
+      http.json("/api/v1/leads/rule-tests", leadRuleTest, {
+        method: "POST",
+        body: { rule } satisfies RequestBody<"LeadRuleRequest">,
+      }),
+    getLeadRuleTest: (test, { signal } = {}) =>
+      http.json(`/api/v1/leads/rule-tests/${id(test)}`, leadRuleTest, { signal }),
+    listGoals: ({ signal } = {}) => http.json("/api/v1/goals", goalList, { signal }),
+    createGoal: (goal) =>
+      http.json("/api/v1/goals", goalList, {
+        method: "POST",
+        body: goal satisfies RequestBody<"GoalRequest">,
+      }),
+    updateGoal: (goal, change) =>
+      http.json(`/api/v1/goals/${id(goal)}`, goalList, {
+        method: "PUT",
+        body: change satisfies RequestBody<"GoalRequest">,
+      }),
+    pauseGoal: (goal, paused) =>
+      http.json(`/api/v1/goals/${id(goal)}`, goalList, {
+        method: "PATCH",
+        body: { paused } satisfies RequestBody<"PauseGoalRequest">,
+      }),
+    deleteGoal: (goal) => http.json(`/api/v1/goals/${id(goal)}`, goalList, { method: "DELETE" }),
+    runGoal: async (goal) =>
+      (await http.json(`/api/v1/goals/${id(goal)}/runs`, goalRuns, { method: "POST" })).runs,
+    listGoalRuns: async (goal, { signal } = {}) =>
+      (await http.json(`/api/v1/goals/${id(goal)}/runs`, goalRuns, { signal })).runs,
+    getGoalReport: (goal, run, { signal } = {}) =>
+      http.json(`/api/v1/goals/${id(goal)}/runs/${id(run)}`, goalReport, { signal }),
 
     getSession: (call) => getSession(http, call),
     signIn: (password, name, organisation) => signIn(http, password, name, organisation),
@@ -337,6 +480,79 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
     signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
+    getMacroSeries: ({ signal } = {}) => http.json("/api/v1/macro/series", macroList, { signal }),
+    getMacroDetail: (name, days, { signal } = {}) =>
+      http.json(`/api/v1/macro/series/${id(name)}?days=${days}`, macroDetail, { signal }),
+
+    getDailySources: async ({ signal } = {}) =>
+      (await http.json("/api/v1/data/status", dailySources, { signal })).sources,
+    listBackfills: async ({ signal } = {}) =>
+      (await http.json("/api/v1/data/backfills", backfillList, { signal })).backfills,
+    startBackfill: (days) =>
+      http.json("/api/v1/data/backfills", backfill, {
+        method: "POST",
+        body: days satisfies RequestBody<"BackfillRequest">,
+      }),
+    cancelBackfill: (name) =>
+      http.json(`/api/v1/data/backfills/${id(name)}/cancel`, backfill, { method: "POST" }),
+
+    getIntegrations: async ({ signal } = {}) =>
+      (await http.json("/api/v1/integrations/summary", integrationSummaries, { signal }))
+        .integrations,
+    getAiUsage: (days, { signal } = {}) =>
+      http.json(`/api/v1/admin/ai-usage?days=${days}`, aiUsage, { signal }),
+    listIntegrations: async ({ signal } = {}) =>
+      (await http.json("/api/v1/integrations", integrationList, { signal })).integrations,
+    changeIntegration: (name, change) =>
+      http.json(`/api/v1/integrations/${id(name)}`, integration, {
+        method: "PATCH",
+        body: change satisfies RequestBody<"IntegrationChange">,
+        timeoutMs: INTEGRATION_TIMEOUT_MS,
+      }),
+    testIntegration: (name, settings) =>
+      http.json(`/api/v1/integrations/${id(name)}/test`, testResult, {
+        method: "POST",
+        body: { settings } satisfies RequestBody<"IntegrationTest">,
+        timeoutMs: INTEGRATION_TIMEOUT_MS,
+      }),
+
+    listModels: ({ signal } = {}) => http.json("/api/v1/admin/models", modelsView, { signal }),
+    getModel: (name, { signal } = {}) =>
+      http.json(`/api/v1/admin/models/${id(name)}`, modelDetail, { signal }),
+    trainModel: (request) =>
+      http.json("/api/v1/admin/models/trainings", training, {
+        method: "POST",
+        body: request satisfies RequestBody<"TrainRequest">,
+      }),
+    cancelTraining: (name) =>
+      http.json(`/api/v1/admin/models/trainings/${id(name)}/cancel`, training, { method: "POST" }),
+    moveModel: (name, request) =>
+      http.json(`/api/v1/admin/models/${id(name)}/stage`, modelDetail, {
+        method: "POST",
+        body: request satisfies RequestBody<"StageRequest">,
+      }),
+    listExperiments: ({ signal } = {}) =>
+      http.json("/api/v1/admin/experiments", experimentsView, { signal }),
+    getExperiment: (name, { signal } = {}) =>
+      http.json(`/api/v1/admin/experiments/${id(name)}`, experimentDetail, { signal }),
+
+    getPlatformHealth: ({ signal } = {}) =>
+      http.json("/api/v1/platform/health", platformOverview, { signal }),
+    listJobs: ({ status, kind, offset, limit }, { signal } = {}) => {
+      const query = new URLSearchParams({ offset: `${offset}`, limit: `${limit}` });
+      if (status) query.set("status", status);
+      if (kind) query.set("kind", kind);
+      return http.json(`/api/v1/platform/jobs?${query}`, platformJobs, { signal });
+    },
+    retryJob: (key) =>
+      http.json(`/api/v1/platform/jobs/${id(key)}/retry`, platformJob, { method: "POST" }),
+    cancelJob: (key) =>
+      http.json(`/api/v1/platform/jobs/${id(key)}/cancel`, platformJob, { method: "POST" }),
+    getPlatformEvents: (onlyWaiting, { signal } = {}) =>
+      http.json(`/api/v1/platform/events?waiting=${onlyWaiting}`, platformEvents, { signal }),
+    getBackups: ({ signal } = {}) =>
+      http.json("/api/v1/platform/backups", platformBackups, { signal }),
+
     listInvitations: async ({ signal } = {}) =>
       (await http.json("/api/v1/invitations", invitationList, { signal })).invitations,
     invite: (role, email) =>
@@ -427,6 +643,60 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeAlertTarget: async (channel) =>
       (await http.json(`${TARGETS}/${channel}`, alertTargets, { method: "DELETE" })).targets,
     testAlertTarget: (channel) => http.send(`${TARGETS}/${channel}/test`, { method: "POST" }),
+    listBrokers: async ({ signal } = {}) =>
+      (await http.json(BROKERS, brokerList, { signal })).brokers,
+    connectBroker: (broker) =>
+      http.json(`${BROKERS}/${id(broker)}/connect`, brokerLogin, { method: "POST" }),
+    finishBrokerLogin: async (broker, { state, code }) =>
+      (
+        await http.json(`${BROKERS}/${id(broker)}/callback`, brokerList, {
+          method: "POST",
+          body: { state, code } satisfies RequestBody<"BrokerCallbackRequest">,
+        })
+      ).brokers,
+    disconnectBroker: async (broker) =>
+      (await http.json(`${BROKERS}/${id(broker)}`, brokerList, { method: "DELETE" })).brokers,
+    getBrokerPortfolio: (broker, { signal } = {}) =>
+      http.json(`${BROKERS}/${id(broker)}/portfolio`, brokerPortfolio, { signal }),
+    getAssistantSettings: ({ signal } = {}) =>
+      http.json("/api/v1/assistant/settings", assistantSettings, { signal }),
+    saveAssistantSettings: (wishes) =>
+      http.json("/api/v1/assistant/settings", assistantSettings, {
+        method: "PUT",
+        body: wishes satisfies RequestBody<"AssistantSettings">,
+      }),
+    getAssistantTools: async ({ signal } = {}) =>
+      (await http.json("/api/v1/assistant/tools", assistantTools, { signal })).tools,
+    switchAssistantTool: async (name, on) =>
+      (
+        await http.json(`/api/v1/assistant/tools/${id(name)}`, assistantTools, {
+          method: "PUT",
+          body: { on } satisfies RequestBody<"AssistantToolSwitch">,
+        })
+      ).tools,
+    getAssistantSkills: ({ signal } = {}) => http.json(SKILLS, assistantSkills, { signal }),
+    saveAssistantSkill: (skill, draft) =>
+      http.json(skill === null ? SKILLS : `${SKILLS}/${id(skill)}`, assistantSkills, {
+        method: skill === null ? "POST" : "PUT",
+        body: draft satisfies RequestBody<"AssistantSkill">,
+      }),
+    removeAssistantSkill: (skill) =>
+      http.json(`${SKILLS}/${id(skill)}`, assistantSkills, { method: "DELETE" }),
+    getAssistantMemory: ({ signal } = {}) => http.json(MEMORY, assistantMemory, { signal }),
+    saveAssistantFact: (fact) =>
+      http.json(MEMORY, assistantMemory, {
+        method: "POST",
+        body: { fact } satisfies RequestBody<"AssistantFact">,
+      }),
+    removeAssistantFact: (fact) =>
+      http.json(`${MEMORY}/${id(fact)}`, assistantMemory, { method: "DELETE" }),
+    listMcpKeys: ({ signal } = {}) => http.json(MCP_KEYS, mcpKeys, { signal }),
+    createMcpKey: (name) =>
+      http.json(MCP_KEYS, newMcpKey, {
+        method: "POST",
+        body: { name } satisfies RequestBody<"McpKeyRequest">,
+      }),
+    removeMcpKey: (key) => http.json(`${MCP_KEYS}/${id(key)}`, mcpKeys, { method: "DELETE" }),
     getBilling: ({ signal } = {}) => http.json("/api/v1/billing", billing, { signal }),
     changePlan: (plan) =>
       http.json("/api/v1/billing/plan", billing, {

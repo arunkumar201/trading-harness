@@ -5,6 +5,16 @@ import { ApiError } from "@/api/client";
 import { usePermissions, useSession } from "@/api/queries";
 import { ROLES, type Permission } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 export function RolesPage() {
@@ -15,48 +25,54 @@ export function RolesPage() {
       return <EmptyState title="No roles here">{error.message}</EmptyState>;
     }
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
-    return <LoadingState label="Loading what each role can do" />;
+    return <LoadingState label="Loading what each role can do" variant="table" />;
   }
   const areas = [...new Set(data.map(({ area }) => area))];
   return (
     <div className="grid gap-3">
-      <div className="overflow-x-auto rounded-lg border bg-card">
-        <table className="w-full border-collapse">
+      <Card className="gap-0 overflow-hidden py-0">
+        <Table>
           <caption className="sr-only">What each role can do</caption>
-          <thead>
-            <tr className="border-b">
-              <th scope="col" className="p-3 text-left font-medium">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead
+                scope="col"
+                className="sticky left-0 z-10 bg-card px-4 py-3 text-left font-medium text-foreground"
+              >
                 Can
-              </th>
+              </TableHead>
               {ROLES.map((role) => (
-                <th
+                <TableHead
                   key={role}
                   scope="col"
                   className={cn(
-                    "w-16 p-3 text-center font-medium sm:w-24",
-                    role === mine && "bg-secondary",
+                    "w-20 px-3 py-3 text-center font-medium text-foreground capitalize sm:w-28",
+                    role === mine && "bg-secondary/80",
                   )}
                 >
-                  {role}
+                  <span>{role}</span>
                   {role === mine && (
-                    <span className="block text-xs font-normal text-muted-foreground">you</span>
+                    <Badge variant="outline" className="mx-auto mt-1 block w-fit font-normal">
+                      you
+                    </Badge>
                   )}
-                </th>
+                </TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {areas.map((area) => (
               <Fragment key={area}>
-                <tr className="border-b">
+                <TableRow className="hover:bg-muted/60">
                   <th
                     scope="colgroup"
                     colSpan={ROLES.length + 1}
-                    className="bg-muted px-3 py-1.5 text-left text-xs font-medium text-muted-foreground"
+                    className="bg-muted/70 px-4 py-2 text-left text-xs font-semibold tracking-wide text-muted-foreground"
                   >
-                    {area}
+                    {/* Stays in view while the roles scroll past. */}
+                    <span className="sticky left-4">{area}</span>
                   </th>
-                </tr>
+                </TableRow>
                 {data
                   .filter((one) => one.area === area)
                   .map((one) => (
@@ -64,10 +80,10 @@ export function RolesPage() {
                   ))}
               </Fragment>
             ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-muted-foreground">
+          </TableBody>
+        </Table>
+      </Card>
+      <p className="text-xs text-muted-foreground">
         * Also asks for the password again when the sign-in is more than a few minutes old. Scripts
         that use the API token count as a trader and can do none of these.
       </p>
@@ -83,8 +99,11 @@ function PermissionRow({
   mine: string | null | undefined;
 }) {
   return (
-    <tr className="border-b last:border-b-0">
-      <th scope="row" className="p-3 text-left font-normal">
+    <TableRow>
+      <th
+        scope="row"
+        className="sticky left-0 z-10 min-w-40 bg-card px-4 py-2.5 text-left font-normal whitespace-normal text-foreground"
+      >
         {permission.label}
         {permission.recent_login && " *"}
       </th>
@@ -92,15 +111,18 @@ function PermissionRow({
         const may = permission.roles.includes(role);
         const Icon = may ? CheckIcon : MinusIcon;
         return (
-          <td key={role} className={cn("p-3 text-center", role === mine && "bg-secondary")}>
+          <TableCell
+            key={role}
+            className={cn("px-3 py-2.5 text-center", role === mine && "bg-secondary/60")}
+          >
             <Icon
               aria-hidden
-              className={cn("mx-auto size-4", may ? "text-primary" : "text-muted-foreground")}
+              className={cn("mx-auto size-4", may ? "text-primary" : "text-muted-foreground/60")}
             />
             <span className="sr-only">{may ? "yes" : "no"}</span>
-          </td>
+          </TableCell>
         );
       })}
-    </tr>
+    </TableRow>
   );
 }

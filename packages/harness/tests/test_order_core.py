@@ -17,8 +17,16 @@ import pytest
 from harness.calendar import IST
 from harness.ledger import Entry, Ledger, UnbalancedEntry
 from harness.market import ShareAction
-from harness.orders import TRANSITIONS, VIEW_STATUS, IllegalTransition, Order, OrderState
+from harness.orders import (
+    TRANSITIONS,
+    VIEW_STATUS,
+    IllegalTransition,
+    Order,
+    OrderState,
+    OrderView,
+)
 from harness.paper import DomainEvent, InstrumentRule, OrderTicket, PaperAccount, RiskLimits
+from harness.risk import ReasonCode
 from harness.risk.state import Actor, ActorKind
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
@@ -856,3 +864,185 @@ def test_a_split_cancels_every_waiting_order_even_one_placed_on_the_day() -> Non
     assert (order.status, order.reason_code) == ("CANCELLED", "CORPORATE_ACTION")
     assert after.positions[0].quantity == 150
     assert acc.reconcile() == []
+
+
+def order(acc: PaperAccount, order_id: str) -> OrderView:
+    return next(o for o in acc.snapshot().orders if o.id == order_id)
+
+
+# --- changing an order --------------------------------------------------------------------------
+
+
+def test_a_change_keeps_the_order_and_says_what_it_was() -> None:
+    acc = account()
+    placed = acc.place_order(limit(95))
+    acc.drain_events()
+    done = acc.modify_order(placed.id, quantity=20, price=Decimal(96))
+    assert done.refused is None
+    assert (done.order.id, done.order.quantity, done.order.price) == (placed.id, 20, 96)
+    assert (done.order.status, done.order.placed_at) == ("OPEN", placed.placed_at)
+    (event,) = acc.drain_events()
+    assert event.type == "OrderModified"
+    assert event.payload["before"] == {"quantity": 10, "price": "95", "trigger_price": None}
+    again = load(saved(acc), acc)
+    assert saved(again) == saved(acc)
+
+
+def test_the_same_values_change_nothing() -> None:
+    acc = account()
+    placed = acc.place_order(limit(95))
+    before = saved(acc)
+    assert acc.modify_order(placed.id, quantity=10, price=Decimal(95)).order == placed
+    assert saved(acc) == before
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"quantity": 3000}, "MAX_ORDER_VALUE"),
+        ({"price": Decimal(50)}, "CIRCUIT_BAND"),
+        ({"price": Decimal("95.01")}, "TICK_SIZE"),
+        ({"quantity": 1600}, "INSUFFICIENT_CASH"),
+    ],
+)
+def test_every_limit_is_checked_again_and_a_refusal_leaves_the_order(
+    change: dict[str, Any], code: str
+) -> None:
+    acc = account(
+        starting_cash=150_000, limits=RiskLimits(max_position_pct=100, max_sector_pct=100)
+    )
+    placed = acc.place_order(limit(95))
+    before = saved(acc)["orders"]
+    done = acc.modify_order(placed.id, **change)
+    assert done.refused is not None and done.refused.code == code
+    assert done.order == placed
+    assert saved(acc)["orders"] == before
+
+
+def test_an_order_does_not_count_against_itself() -> None:
+    acc = account(
+        starting_cash=100_000, limits=RiskLimits(max_position_pct=100, max_sector_pct=100)
+    )
+    bought = acc.place_order(limit(95, quantity=1000))
+    assert acc.modify_order(bought.id, quantity=1040).refused is None  # all the cash there is
+
+    acc = account({"A": [100, 100, 100]})
+    acc.place_order(ticket(quantity=10))
+    acc.provider.advance(2)  # type: ignore[attr-defined]
+    selling = acc.place_order(limit(105, side="SELL", quantity=8))
+    assert acc.modify_order(selling.id, quantity=10).refused is None
+    more = acc.modify_order(selling.id, quantity=11).refused
+    assert more is not None and more.code == "NOT_SELLABLE"
+
+
+def test_a_change_after_a_loss_limit_stops_trading() -> None:
+    acc = account({"A": [100, 100, 90], "B": [100, 100, 100]})
+    acc.place_order(ticket(quantity=1000))
+    acc.provider.advance(2)  # type: ignore[attr-defined]
+    waiting = acc.place_order(limit(95, symbol="B"))
+    acc.set_limits(RiskLimits(max_daily_loss=Decimal(5000)), **PERSON)
+    done = acc.modify_order(waiting.id, quantity=5)
+    assert done.refused is not None and done.refused.code == ReasonCode.DAILY_LOSS
+    assert acc.trading_state == "HALTED"
+    assert (done.order.status, done.order.quantity) == ("CANCELLED", 10)
+
+
+def test_a_finished_order_and_a_wrong_change_are_refused() -> None:
+    acc = account()
+    placed = acc.place_order(limit(95))
+    with pytest.raises(ValidationError, match="doesn't take trigger_price"):
+        acc.modify_order(placed.id, trigger_price=Decimal(94))
+    with pytest.raises(ValidationError):
+        acc.modify_order(placed.id, quantity=0)
+    acc.cancel_order(placed.id)
+    with pytest.raises(ToolError, match="already cancelled"):
+        acc.modify_order(placed.id, quantity=5)
+    with pytest.raises(ToolError, match="no paper order"):
+        acc.modify_order("nope", quantity=5)
+
+
+def test_an_order_that_an_adapter_holds_is_not_changed() -> None:
+    acc = account()
+    acc.use_trades({"A": Decimal(100)}, acc.snapshot().as_of)
+    placed = acc.place_order(limit(95))
+    acc.accept_order(placed.id)
+    with pytest.raises(ToolError, match="Cancel it"):
+        acc.modify_order(placed.id, quantity=5)
+
+
+def test_a_stop_that_was_triggered_is_a_plain_limit_order() -> None:
+    acc = account({"A": [100, 104, 104, 100]})
+    stop = acc.place_order(ticket(order_type="SL", trigger_price=102, price=103))
+    acc.provider.advance()  # type: ignore[attr-defined]
+    assert order(acc, stop.id).status == "OPEN"
+    with pytest.raises(ToolError, match="already been triggered"):
+        acc.modify_order(stop.id, trigger_price=Decimal(106))
+    assert acc.modify_order(stop.id, price=Decimal(101)).refused is None  # below the old trigger
+    acc.provider.advance(2)  # type: ignore[attr-defined]
+    assert order(acc, stop.id).average_price == 100
+
+
+# --- starting again -----------------------------------------------------------------------------
+
+
+def _traded() -> PaperAccount:
+    acc = account({"A": [100, 100, 104, 104, 104], "B": [50, 50, 50, 50, 50]})
+    acc.place_order(ticket(quantity=10, client_order_id="first"))
+    acc.place_order(ticket("B", quantity=4))
+    acc.provider.advance()  # type: ignore[attr-defined]
+    acc.place_order(limit(95, quantity=3))
+    return acc
+
+
+def test_a_reset_starts_with_the_chosen_cash_and_keeps_the_ledger() -> None:
+    acc = _traded()
+    acc.drain_events()
+    entries = acc.ledger
+    shown = acc.reset(Decimal("250000.50"), **PERSON)
+    assert (shown.cash, shown.equity, shown.starting_cash) == (Decimal("250000.50"),) * 3
+    assert (shown.realised_pnl, shown.unrealised_pnl, shown.charges_paid) == (0, 0, 0)
+    assert (shown.positions, shown.orders) == ([], [])
+    assert shown.reset_at is not None
+    assert acc.ledger[: len(entries)] == entries  # nothing booked before was touched
+    assert acc.reconcile() == []
+    events = acc.drain_events()
+    assert types(events) == ["OrderCanceled", "LedgerCorrected", "LedgerCorrected", "AccountReset"]
+    assert events[0].payload["order"]["reason_code"] == "ACCOUNT_RESET"
+    assert events[-1].payload["before"]["starting_cash"] == "1000000.00"
+    again = load(saved(acc), acc)
+    assert saved(again) == saved(acc)
+    assert again.trading_state == "ACTIVE"
+    # An order from before can't be placed a second time by a late repeat.
+    assert again.place_order(ticket(quantity=10, client_order_id="first")).status == "COMPLETE"
+
+
+def test_a_reset_does_not_start_trading() -> None:
+    acc = _traded()
+    acc.set_kill_switch(True, "Lunch", actor=ARUN)
+    shown = acc.reset(Decimal(10_000), **PERSON)
+    assert (shown.trading_state, shown.trading_state_reason) == ("HALTED", "Lunch")
+
+
+def test_folding_goes_on_after_a_reset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("harness.ledger.Ledger.fold.__defaults__", (0,))
+    acc = _traded()
+    acc.reset(Decimal(200_000), **PERSON)
+    acc.place_order(ticket(quantity=5))
+    acc.provider.advance(2)  # type: ignore[attr-defined]
+    acc.snapshot()
+    assert acc.reconcile() == []
+    assert load(saved(acc), acc).snapshot().positions[0].quantity == 5
+
+
+def test_what_can_not_be_reset() -> None:
+    acc = _traded()
+    for cash in (Decimal(0), Decimal(-5), Decimal("NaN"), Decimal("0.001")):
+        with pytest.raises(ValueError, match="starting cash"):
+            acc.reset(cash, **PERSON)
+    with pytest.raises(ToolError, match="name of the person"):
+        acc.reset(Decimal(1000), operator="", reason="x")
+    state = json.loads(json.dumps(acc.to_state()))
+    state["cash"] = "5.00"
+    broken = load(state, acc)
+    with pytest.raises(ToolError, match="books don't match"):
+        broken.reset(Decimal(1000), **PERSON)

@@ -443,6 +443,33 @@ it("says why a run has no list of trades", async () => {
   expect(await screen.findByText("A quick estimate keeps no list of trades.")).toBeVisible();
 });
 
+it("shows the days it traded and the whole period of a run that a limit stopped", async () => {
+  const run = makePaperRun("a");
+  Object.assign(run.report.metrics, { final_net_value: 1_050_000, net_cagr: 0.05 });
+  Object.assign(run.report.figures ?? {}, {
+    stopped_on: "2025-12-20",
+    whole_period: {
+      from: "2024-12-20",
+      to: "2026-12-20",
+      sessions: 3,
+      metrics: { annual_return: 0.1, sharpe: 0.7, max_drawdown: -0.3, final_value: 1_210_000 },
+    },
+  });
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => run,
+  });
+  for (const name of [
+    "While it traded 20 Dec 2024 20 Dec 2025 2 +5.00% -25.00% 0.80 ₹10,50,000",
+    "Whole period 20 Dec 2024 20 Dec 2026 3 +10.00% -30.00% 0.70 ₹12,10,000",
+  ]) {
+    expect(await screen.findByRole("row", { name })).toBeVisible();
+  }
+  // The benchmark beside the headline is that of the same days, and the curve has every day.
+  expect(screen.getByText("Benchmark ₹9,00,000")).toBeVisible();
+  expect(compare(run.report).equity.at(-1)).toMatchObject({ date: "2026-12-20", net: 1_210_000 });
+});
+
 it("says that a quick estimate has no orders and no limits", async () => {
   renderPanel(<BacktestsPanel />, {
     listBacktests: async () => [summary("a")],
@@ -682,12 +709,9 @@ it("shows a run that is still going after a reload, then its result", async () =
   });
   expect(await screen.findByText("Momentum: running")).toBeVisible();
   expect(screen.getByRole("progressbar", { name: "Sessions done" })).toHaveAttribute(
-    "value",
+    "aria-valuenow",
     "200",
   );
-  jobs = [makeJob({ progress: { done: 614, total: 614 } })];
-  const checking = /^All sessions done. Checking that the strategy used no later prices/;
-  expect(await screen.findByText(checking, {}, { timeout: 3000 })).toBeVisible();
   jobs = [];
   runs.unshift(summary("j1"));
   const done = { timeout: 3000 };

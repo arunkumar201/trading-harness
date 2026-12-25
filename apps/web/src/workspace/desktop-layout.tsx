@@ -8,6 +8,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { groupRef } from "./layouts/sizes";
 import { usePreferences } from "./preferences";
 import { COLUMN_TITLE } from "./section-menu";
+import { DropColumns, DropHalves } from "./section-drag";
 import { SectionView } from "./section-view";
 import {
   COLUMNS,
@@ -43,7 +44,8 @@ export function DesktopLayout() {
       {sections.top.map((id) => (
         <SectionView key={id} id={id} />
       ))}
-      <div className="min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1">
+        <DropColumns shown={columns} />
         {columns.length ? (
           // The group reads its sizes once, so other columns need a new group.
           <Columns key={columns.join()} columns={columns} />
@@ -64,11 +66,24 @@ export function DesktopLayout() {
   );
 }
 
+/** This browser keeps every size. What a person drags goes to their account too. */
+function keepSizes(group: string, sizes: ReturnType<typeof useDefaultLayout>) {
+  return {
+    ...sizes,
+    onLayoutChanged: ((layout, meta) => {
+      sizes.onLayoutChanged(layout, meta);
+      if (meta.isUserInteraction) {
+        usePreferences.getState().setSize(group, meta.requestedLayout ?? layout);
+      }
+    }) satisfies typeof sizes.onLayoutChanged,
+  };
+}
+
 function Columns({ columns }: { columns: Column[] }) {
   const sections = usePreferences((state) => state.sections);
   const sizes = useDefaultLayout({ id: "harness.columns", panelIds: columns });
   return (
-    <ResizablePanelGroup {...sizes} groupRef={groupRef("columns")}>
+    <ResizablePanelGroup {...keepSizes("columns", sizes)} groupRef={groupRef("columns")}>
       {columns.map((column, index) => (
         <Fragment key={column}>
           {index > 0 && (
@@ -89,7 +104,11 @@ function Stack({ column, ids }: { column: Column; ids: SectionId[] }) {
   const sizes = useDefaultLayout({ id: `harness.${column}`, panelIds: ids });
   const last = ids.length - 1;
   return (
-    <ResizablePanelGroup {...sizes} groupRef={groupRef(column)} orientation="vertical">
+    <ResizablePanelGroup
+      {...keepSizes(column, sizes)}
+      groupRef={groupRef(column)}
+      orientation="vertical"
+    >
       {ids.map((id, index) => (
         <Fragment key={id}>
           {index > 0 && <Handle label={`Resize ${SECTION_TITLE[ids[index - 1] ?? id]}`} />}
@@ -99,7 +118,10 @@ function Stack({ column, ids }: { column: Column; ids: SectionId[] }) {
             // The usual shares fit the usual two. Any other column starts with equal parts.
             defaultSize={last === 1 && index === 0 ? HEIGHT[id].defaultSize : undefined}
           >
-            <SectionView id={id} />
+            <div className="relative h-full">
+              <SectionView id={id} />
+              <DropHalves id={id} column={column} />
+            </div>
           </ResizablePanel>
         </Fragment>
       ))}

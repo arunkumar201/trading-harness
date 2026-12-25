@@ -9,7 +9,7 @@ import pytest
 from api_support import Client, Connect, FakeWorldMonitor, ScriptedModel, Step
 from harness_api.chat.gate import TurnGate
 from harness_api.chat.plain import moment, rupees, tidy
-from harness_api.chat.understand import read_request
+from harness_api.chat.understand import Request, read_requests
 
 Events = list[tuple[str, dict[str, Any]]]
 NAMES = {
@@ -30,6 +30,11 @@ def said(events: Events) -> str:
     return "".join(data["text"] for kind, data in events if kind == "token")
 
 
+def read_request(message: str, *context: Any) -> Request:
+    (only,) = read_requests(message, *context)
+    return only
+
+
 def read(message: str, *earlier: str) -> tuple[str, list[str], list[str]]:
     request = read_request(message, NAMES, TurnGate(message, NAMES), earlier)
     return request.topic, [name for name, _ in request.calls], request.stocks
@@ -47,6 +52,7 @@ def read(message: str, *earlier: str) -> tuple[str, list[str], list[str]]:
         ("Should I buy 10 INFY?", "stock", "get_live_analysis"),
         ("price of TCS", "price", "get_quote"),
         ("Will INFY go up next week?", "forecast", "get_stock_forecast"),
+        ("Which stocks does the model expect to rise?", "rankings", "get_forecast_rankings"),
         ("Any news on ITC?", "stock_news", "get_stock_news"),
         ("Compare INFY and TCS", "compare", "get_live_analysis"),
         ("How is my paper portfolio doing?", "portfolio", "get_paper_account"),
@@ -79,6 +85,20 @@ def test_a_plain_question_picks_its_tools(message: str, topic: str, tool: str) -
 )
 def test_what_needs_other_words_runs_no_tool(message: str, topic: str) -> None:
     assert read(message)[:2] == (topic, [])
+
+
+@pytest.mark.parametrize(
+    ("message", "horizon"),
+    [
+        ("Which stocks will rise tomorrow?", 1),
+        ("What do you predict for next week?", 5),
+        ("Show me the forecasts for two weeks", 10),
+        ("Which stocks are likely to fall next month?", 20),
+    ],
+)
+def test_a_forecast_for_all_stocks_reads_how_far_ahead(message: str, horizon: int) -> None:
+    request = read_request(message, NAMES, TurnGate(message, NAMES))
+    assert request.calls == [("get_forecast_rankings", {"horizon": horizon})]
 
 
 def test_it_means_the_stock_named_before() -> None:
@@ -166,6 +186,7 @@ def test_words_for_a_person() -> None:
         "Compare ZELQORA and NIMBRASK",
         "What is the price of ZELQORA?",
         "Is there a forecast for ZELQORA?",
+        "Which stocks does the model expect to rise?",
         "Any news on ZELQORA?",
         "What is in the news?",
         "How is my paper portfolio doing?",
@@ -203,7 +224,7 @@ async def test_a_plain_order_becomes_a_draft_and_nothing_more(client: Client) ->
     (refused, made) = sorted(ended(events), key=lambda end: end["ok"])
     assert made["result"]["data"]["draft"]["ticket"]["quantity"] == 10
     assert refused["ok"] is False  # none are held to sell
-    assert "not placed" in said(events)
+    assert "It is not placed unless you confirm" in said(events)
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
 
 
@@ -249,6 +270,156 @@ async def test_a_headline_cannot_bring_up_a_card(connect: Connect) -> None:
         assert made["ok"] is True
 
 
+# --- more than one ask, and asks for work -------------------------------------------------------
+
+
+def calls_of(message: str, *earlier: str) -> list[tuple[str, dict[str, Any]]]:
+    found = read_requests(message, NAMES, TurnGate(message, NAMES), earlier)
+    return [call for request in found for call in request.calls]
+
+
+def topics(message: str, *earlier: str) -> list[str]:
+    found = read_requests(message, NAMES, TurnGate(message, NAMES), earlier)
+    return [request.topic for request in found]
+
+
+def backtest(strategy: str, **more: Any) -> tuple[str, dict[str, Any]]:
+    return "run_backtest", {"strategy": strategy, **more}
+
+
+def test_research_a_backtest_and_a_judgement_are_all_done() -> None:
+    message = "research INFY, backtest it and tell me if it is worth buying"
+    assert topics(message) == ["research", "backtest", "stock"]
+    calls = calls_of(message)
+    assert calls[:2] == [
+        ("start_research", {"symbol": "INFY"}),
+        backtest("momentum", symbols=["INFY"]),
+    ]
+    assert ("get_live_analysis", {"symbol": "INFY"}) in calls
+
+
+def test_what_follows_a_colon_starts_no_research_and_says_so() -> None:
+    message = "build me a plan: research INFY, backtest it and tell me if it is worth buying"
+    assert topics(message) == ["research_unclear", "backtest", "stock"]
+
+
+@pytest.mark.parametrize(
+    ("message", "calls"),
+    [
+        (
+            "research INFY and backtest momentum",
+            [("start_research", {"symbol": "INFY"}), backtest("momentum")],
+        ),
+        ("test mean reversion on ZELQORA", [backtest("mean_reversion", symbols=["ZELQORA"])]),
+        (
+            "backtest momentum on INFY and TCS",
+            [backtest("momentum", symbols=["INFY", "TCS"], top_n=1)],
+        ),
+        ("BACKTEST MOMENTUM", [backtest("momentum")]),
+        (
+            "add INFY and remove TCS from my watchlist",
+            [
+                ("propose_watchlist_change", {"action": "add", "symbols": ["INFY"]}),
+                ("propose_watchlist_change", {"action": "remove", "symbols": ["TCS"]}),
+            ],
+        ),
+        (
+            "remember that I only trade large companies.",
+            [("propose_memory", {"fact": "I only trade large companies"})],
+        ),
+    ],
+)
+def test_each_ask_becomes_its_own_call(
+    message: str, calls: list[tuple[str, dict[str, Any]]]
+) -> None:
+    assert calls_of(message) == calls
+
+
+@pytest.mark.parametrize(
+    ("message", "found"),
+    [
+        ("tell me if INFY is worth buying", ["stock"]),
+        ("let me know if INFY will go up next week", ["forecast"]),
+        ("tell me if INFY falls below 1400", ["alert"]),
+        ("tell me when INFY moves", ["alert_unclear"]),
+        ("How is the market? And how is my portfolio doing?", ["market", "portfolio"]),
+        ("price of INFY and alert me when it goes above 1600", ["price", "alert"]),
+        ("Thanks! Now compare INFY and TCS", ["compare"]),
+        ("suggest 5 stocks", ["ideas"]),
+        ("suggest 5 stocks to buy", ["ideas"]),
+        ("any stock ideas?", ["ideas"]),
+        ("buy 10 INFY and research TCS", ["order", "research"]),
+        ("alert me when INFY goes above 1600 and buy 10", ["alert", "order_unclear"]),
+        ("backtest momentum and show me the costs", ["backtest", "not_understood"]),
+        ("remember to alert me when INFY goes above 1600", ["alert"]),
+        ("research INFY?", ["research_unclear"]),
+        ("test momentum on WIPRO", ["unknown_stock"]),
+        ("research WIPRO, backtest it and tell me if it is worth buying", ["unknown_stock"]),
+        ("backtest momentum on NIFTY", ["backtest"]),
+    ],
+)
+def test_no_ask_is_dropped_or_taken_for_an_alert(message: str, found: list[str]) -> None:
+    assert topics(message) == found
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "suggest 5 stocks to buy",
+        "tell me if I should buy 10 INFY",
+        "research INFY and tell me if I should buy 10 INFY",
+        "build me a plan: buy 10 INFY",
+        "remember that I buy 10 INFY",
+    ],
+)
+def test_only_an_outright_ask_is_an_order(message: str) -> None:
+    assert "order" not in topics(message)
+
+
+async def test_two_asks_get_two_answers(client: Client) -> None:
+    events = await client.ask("research ZELQORA and test mean reversion on it")
+    assert [(end["name"], end["ok"]) for end in ended(events)] == [
+        ("start_research", True),
+        ("run_backtest", True),
+    ]
+    text = said(events)
+    assert "Research on ZELQORA has started" in text and "Mean reversion" in text
+    assert "nothing to choose between" in text  # one stock is no test of a ranking rule
+    assert text.count("synthetic demo data") == 1
+
+
+async def test_what_was_left_out_is_said(client: Client) -> None:
+    text = said(await client.ask("build me a plan: research ZELQORA and backtest it"))
+    assert 'write "research ZELQORA"' in text
+    events = await client.ask("backtest momentum and show me the costs")
+    assert '"show me the costs"' in said(events)
+    asks = "How is the market? How is my portfolio? What is RSI? Show my alerts. Show the news."
+    assert '"Show the news"' in said(await client.ask(asks))
+
+
+async def test_ideas_come_from_the_rankings_and_the_scores(connect: Connect) -> None:
+    async with connect(live_sample_ticks_per_second=1) as client:
+        events = await client.ask("suggest 5 stocks")
+        found = {end["name"]: end for end in ended(events)}
+        assert set(found) == {"get_forecast_rankings", "scan_live_analysis"}
+        rows = found["scan_live_analysis"]["result"]["data"]["rows"]
+        text = said(events)
+        assert len(rows) == 5
+        assert all(row["instrument"].removeprefix("NSE:") in text for row in rows)
+        assert "No forecast is saved" in text and "not a forecast or advice" in text
+
+
+async def test_a_fact_to_remember_waits_on_a_card(client: Client) -> None:
+    events = await client.ask("remember that I only trade large companies")
+    (end,) = ended(events)
+    assert end["result"]["data"]["proposal"] == {
+        "kind": "memory",
+        "fact": "I only trade large companies",
+    }
+    assert "Nothing is saved" in said(events)
+    assert (await client.get("/api/v1/assistant/memory")).json()["facts"] == []
+
+
 # --- the list of chats ------------------------------------------------------------------------
 
 
@@ -289,3 +460,24 @@ async def test_a_retry_takes_the_place_of_the_last_answer(client: Client) -> Non
     assert await retry("/portfolio") == ["/market", "/portfolio"]
     # Not the last question, so nothing is forgotten.
     assert await retry("/market") == ["/market", "/portfolio", "/market"]
+
+
+def test_an_ask_beside_an_order_is_not_dropped() -> None:
+    names = {"INFY": "Infosys (demo)", "TCS": "Tata Consultancy Services (demo)"}
+    for message in (
+        "Buy 10 INFY. Is TCS a good buy now?",
+        "Buy 10 INFY and research TCS before I buy more",
+        "Buy 10 INFY and then sell 5 TCS tomorrow",
+    ):
+        found = read_requests(message, names, TurnGate(message, names))
+        assert found[0].topic == "order", message
+        assert len(found) == 2, message
+
+
+async def test_a_schedule_is_only_suggested(client: Client) -> None:
+    events = await client.ask("Every weekday at 6pm check my watchlist and tell me what changed")
+    (end,) = [data for kind, data in events if kind == "tool_end"]
+    proposal = end["result"]["data"]["proposal"]  # type: ignore[index]
+    assert end["ok"] is True and proposal["kind"] == "schedule"
+    assert (proposal["at"], proposal["weekdays"]) == ("18:00", [0, 1, 2, 3, 4])
+    assert (await client.get("/api/v1/goals")).json()["goals"] == []

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 import shutil
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
@@ -10,6 +12,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from api_support import Connect, until
@@ -57,7 +60,8 @@ class RedisServer:
 async def redis_server(tmp_path: Path) -> AsyncIterator[RedisServer]:
     program = shutil.which("redis-server")
     if program is None:
-        pytest.skip("redis-server is not installed")
+        # In CI a skip would hide that nothing was tested.
+        (pytest.fail if os.environ.get("CI") else pytest.skip)("redis-server is not installed")
     server = RedisServer(program, tmp_path)
     await server.start()
     yield server
@@ -281,6 +285,57 @@ async def test_the_api_shows_the_prices_of_the_market_process(
             assert batch["quotes"][0]["quality"] == "simulated" and batch["meta"]["synthetic"]
             series = (await client.get(f"{market_url}/bars/{SYMBOL}?interval=1m")).json()
             assert series["bars"] and series["meta"]["synthetic"]
+    finally:
+        process.stop.set()
+        await asyncio.wait_for(market, 10)
+
+
+def test_a_table_is_read_only_where_it_is_new(monkeypatch: pytest.MonkeyPatch) -> None:
+    def table(run: str, *quotes: Quote) -> str:
+        rows = [one.as_json() for one in quotes]
+        return json.dumps({"run": run, "ahead": 0, "stale": [], "quotes": rows})
+
+    read: list[str] = []
+    from_json = Quote.from_json
+
+    def noted(row: dict[str, Any]) -> Quote:
+        read.append(row["instrument"])
+        return from_json(row)
+
+    monkeypatch.setattr(Quote, "from_json", noted)
+    reader = QuoteReader(connect("redis://nowhere"))
+    reader.receive(table("a", quote(ONE, 100, 1), quote(TWO, 5, 1)))
+    reader.receive(table("a", quote(ONE, 100, 1), quote(TWO, 6, 2)))
+    assert read == [ONE, TWO, TWO]
+    assert reader.hub.latest[TWO].seq == 2
+    # The market process started again and counts from 1.
+    reader.receive(table("b", quote(ONE, 100, 1), quote(TWO, 5, 1)))
+    assert read[3:] == [ONE, TWO] and reader.hub.latest[TWO].seq == 1
+
+
+async def test_a_new_sample_feed_starts_when_the_session_is_over(
+    redis_server: RedisServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[MarketFeed] = []
+
+    async def sample(settings: Settings) -> MarketFeed:
+        provider = Provider()
+        made.append(MarketFeed(provider, [ONE], clock=provider.clock))
+        return made[-1]
+
+    monkeypatch.setattr("harness_api.market.__main__._sample", sample)
+    # The session of the first feed is over at once.
+    monkeypatch.setattr("harness_api.market.__main__.sample_feed_over", lambda *_: len(made) == 1)
+    process = Process(Settings(redis_url=redis_server.url))
+    market = asyncio.create_task(work(process))
+    try:
+        async with reading(redis_server.url) as reader:
+
+            async def heard() -> bool:
+                return bool(reader.hub.latest)
+
+            await until(heard, 30)
+        assert len(made) == 2 and not market.done()
     finally:
         process.stop.set()
         await asyncio.wait_for(market, 10)

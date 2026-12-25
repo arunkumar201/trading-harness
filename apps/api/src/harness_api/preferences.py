@@ -1,4 +1,4 @@
-"""What a person set up and wants on every computer: their saved layouts and watchlist."""
+"""What a person set up and wants on every computer: layouts, watchlists and the workspace."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from harness_api.db import LayoutRow, Sessions, UserRow, WatchlistRow
+from harness_api.db import LayoutRow, Sessions, UserRow, WatchlistRow, WorkspaceRow
 from harness_api.http import ApiError
-from harness_api.schemas import Layout, WatchlistView
+from harness_api.schemas import Layout, WatchlistView, Workspace, WorkspaceView
 
 MOST_LAYOUTS = 30
 _THE_OWNER = ""  # whoever signs in with the password from the settings; no user has this id
@@ -30,7 +30,7 @@ class LayoutStore:
 
     async def all(self, user: str) -> list[dict[str, Any]]:
         async with self._sessions() as session:
-            owner = await _owner_id(session, user)
+            owner = await owner_id(session, user)
             rows = await session.scalars(
                 select(LayoutRow.layout)
                 .where(LayoutRow.owner == owner)
@@ -43,7 +43,7 @@ class LayoutStore:
         key = _key(layout.name)
         try:
             async with self._sessions.begin() as session:
-                owner = await _owner_id(session, user)
+                owner = await owner_id(session, user)
                 mine = LayoutRow.owner == owner
                 await session.execute(delete(LayoutRow).where(mine, LayoutRow.name_key == key))
                 count = await session.scalar(
@@ -68,7 +68,7 @@ class LayoutStore:
 
     async def remove(self, user: str, name: str) -> None:
         async with self._sessions.begin() as session:
-            owner = await _owner_id(session, user)
+            owner = await owner_id(session, user)
             gone = await session.scalar(
                 delete(LayoutRow)
                 .where(LayoutRow.owner == owner, LayoutRow.name_key == _key(name))
@@ -86,35 +86,67 @@ class WatchlistStore:
 
     async def get(self, user: str) -> WatchlistView:
         async with self._sessions() as session:
-            row = await session.get(WatchlistRow, await _owner_id(session, user))
+            row = await session.get(WatchlistRow, await owner_id(session, user))
         if row is None:
             return WatchlistView(symbols=None, version=0)
         return WatchlistView(symbols=row.symbols, version=row.version)
 
     async def save(self, user: str, symbols: list[str], version: int) -> WatchlistView:
         """Only on top of the newest one, so two computers can't undo each other's changes."""
-        values = {"symbols": symbols, "version": version + 1, "updated_at": datetime.now(UTC)}
-        try:
-            async with self._sessions.begin() as session:
-                owner = await _owner_id(session, user)
-                if version == 0:
-                    await session.execute(insert(WatchlistRow).values(owner=owner, **values))
-                    saved: str | None = owner
-                else:
-                    saved = await session.scalar(
-                        update(WatchlistRow)
-                        .where(WatchlistRow.owner == owner, WatchlistRow.version == version)
-                        .values(**values)
-                        .returning(WatchlistRow.owner)
-                    )
-        except IntegrityError:  # there is one already
-            saved = None
-        if saved is None:
+        values = {"symbols": symbols}
+        if not await _save_on_top(self._sessions, WatchlistRow, user, version, values):
             raise ApiError(409, "conflict", "Your watchlist was just changed elsewhere.")
         return WatchlistView(symbols=symbols, version=version + 1)
 
 
-async def _owner_id(session: AsyncSession, user: str) -> str:
+class WorkspaceStore:
+    """One for each person: how they arranged the screen, more watchlists and saved screens."""
+
+    def __init__(self, sessions: Sessions) -> None:
+        self._sessions = sessions
+
+    async def get(self, user: str) -> WorkspaceView:
+        async with self._sessions() as session:
+            row = await session.get(WorkspaceRow, await owner_id(session, user))
+        if row is None:
+            return WorkspaceView(workspace=None, version=0)
+        return WorkspaceView(workspace=Workspace.model_validate(row.workspace), version=row.version)
+
+    async def save(self, user: str, workspace: Workspace, version: int) -> WorkspaceView:
+        """Only on top of the newest one, as with the watchlist."""
+        values = {"workspace": workspace.model_dump(mode="json")}
+        if not await _save_on_top(self._sessions, WorkspaceRow, user, version, values):
+            raise ApiError(409, "conflict", "Your workspace was just changed elsewhere.")
+        return WorkspaceView(workspace=workspace, version=version + 1)
+
+
+async def _save_on_top(
+    sessions: Sessions,
+    table: type[WatchlistRow | WorkspaceRow],
+    user: str,
+    version: int,
+    changed: dict[str, Any],
+) -> bool:
+    """Whether ``version`` was still the newest. If not, nothing changes."""
+    values = changed | {"version": version + 1, "updated_at": datetime.now(UTC)}
+    try:
+        async with sessions.begin() as session:
+            owner = await owner_id(session, user)
+            if version == 0:
+                await session.execute(insert(table).values(owner=owner, **values))
+                return True
+            saved = await session.scalar(
+                update(table)
+                .where(table.owner == owner, table.version == version)
+                .values(**values)
+                .returning(table.owner)
+            )
+            return saved is not None
+    except IntegrityError:  # there is one already
+        return False
+
+
+async def owner_id(session: AsyncSession, user: str) -> str:
     """By id and not by name, so a new user never gets what an earlier one of that name left."""
     if not user:
         return _THE_OWNER

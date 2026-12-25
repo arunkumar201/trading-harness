@@ -18,6 +18,7 @@ from .types import (
     Ranking,
     RankingPolicy,
 )
+from .wording import feature_words
 
 __all__ = [
     "DEFAULT_SPECS",
@@ -41,6 +42,7 @@ __all__ = [
     "SurvivorshipError",
     "TrainSettings",
     "answer",
+    "feature_words",
     "forecast",
     "rank",
     "reproduce",

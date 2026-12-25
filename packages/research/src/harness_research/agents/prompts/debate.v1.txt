@@ -1,0 +1,6 @@
+$brief
+$rules
+You can add no new fact: every point rests on claims from the list, and its figures stand in them.
+Shape: {"points": [{"text": "one or two short sentences", "claims": [1, 2],
+"answers": "id of the other side's point, or null"}]}
+At most $max_points points, the strongest first.

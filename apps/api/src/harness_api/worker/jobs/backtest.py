@@ -32,8 +32,6 @@ from harness_api.worker.runner import Failed, Run, in_thread
 log = structlog.get_logger("harness_api.worker.backtest")
 
 _EVERY_SECONDS = 0.25
-# Of the time limit. After that the report goes out without the look-ahead check.
-_CHECK_UNTIL = 0.8
 
 
 class BacktestStopped(Exception):
@@ -73,7 +71,7 @@ class BacktestJob:
         incoming, outgoing = context.Pipe(duplex=False)
         process = context.Process(
             target=_work,
-            args=(outgoing, self._factory, run.payload, self._memory_mb, self._seconds),
+            args=(outgoing, self._factory, run.payload, self._memory_mb),
             daemon=True,
         )
         try:
@@ -116,31 +114,24 @@ async def _next(incoming: Connection) -> tuple[str, Any]:
 
 
 def _work(
-    outgoing: Connection,
-    factory: ProviderFactory,
-    payload: dict[str, Any],
-    memory_mb: int,
-    seconds: float,
+    outgoing: Connection, factory: ProviderFactory, payload: dict[str, Any], memory_mb: int
 ) -> None:
-    check_until = time.monotonic() + _CHECK_UNTIL * seconds
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl-C is for the worker, which stops us
     os.nice(10)
-    _limit_memory(memory_mb)
-    sent_at, last = 0.0, -1
+    limit_memory(memory_mb)
+    sent_at = 0.0
 
     def tell(done: int, total: int) -> None:
-        nonlocal sent_at, last
+        nonlocal sent_at
         now = time.monotonic()
-        if (done == total and last != done) or now - sent_at >= _EVERY_SECONDS:
-            sent_at, last = now, done
+        if done == total or now - sent_at >= _EVERY_SECONDS:
+            sent_at = now
             outgoing.send(("progress", {"done": done, "total": total}))
 
     try:
         tell(0, payload["sessions"])
         spec = BacktestSpec.model_validate(payload["spec"])
-        report = run_spec(
-            factory(), spec, payload["version"], on_session=tell, check_until=check_until
-        )
+        report = run_spec(factory(), spec, payload["version"], on_session=tell)
         answer: tuple[str, Any] = ("report", report.model_dump(mode="json"))
     except BrokenPipeError:  # the worker is gone, so nobody waits for this
         return
@@ -154,7 +145,7 @@ def _work(
         outgoing.send(answer)
 
 
-def _limit_memory(megabytes: int) -> None:
+def limit_memory(megabytes: int) -> None:
     size = megabytes * 1024 * 1024
     # Not every system enforces it. Linux does.
     with suppress(OSError, ValueError):

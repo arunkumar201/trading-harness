@@ -1,5 +1,5 @@
 import type { HarnessApi } from "@/api/client";
-import type { Money, OrderTicket, OrderType, Side } from "@/api/types";
+import type { FillsIn, Money, OrderTicket, OrderType, Side } from "@/api/types";
 import { nearestPrice, tickSize } from "@/lib/tick";
 import type { Exchange } from "@/lib/instrument";
 
@@ -16,6 +16,8 @@ export interface TicketSeed {
   side: Side;
   quantity?: number;
   price?: number;
+  type?: OrderType;
+  trigger?: number;
 }
 
 /** The order without its id. */
@@ -28,7 +30,7 @@ const LIVE_HELP: Record<OrderType, string> = {
   "SL-M": "Waits for the trigger price, then fills at the market price.",
 };
 
-/** The backend fills paper orders at daily closes, and never at the moment they are placed. */
+/** The backend never fills an order at the moment it is placed. This is while no trades fill one. */
 const CLOSE_HELP: Record<OrderType, string> = {
   MARKET: "Waits for the next session's close, then fills there.",
   LIMIT: "Waits for the next session's close. Fills only at your price or better.",
@@ -36,8 +38,24 @@ const CLOSE_HELP: Record<OrderType, string> = {
   "SL-M": "Waits for a close past the trigger price, then fills there.",
 };
 
-export const typeHelp = (type: OrderType, kind: HarnessApi["kind"]): string =>
-  (kind === "api" ? CLOSE_HELP : LIVE_HELP)[type];
+/** While sample prices come in, during the day or in a practice session. */
+const SAMPLE_HELP: Record<OrderType, string> = {
+  MARKET: "Fills at the next sample price, in some seconds.",
+  LIMIT: "Fills at a sample price, only at your price or better.",
+  SL: "Waits for a sample price past the trigger, then becomes a limit order.",
+  "SL-M": "Waits for a sample price past the trigger, then fills there.",
+};
+
+export function typeHelp(
+  type: OrderType,
+  kind: HarnessApi["kind"],
+  fillsIn: FillsIn = "CLOSE",
+): string {
+  if (kind !== "api") return LIVE_HELP[type];
+  if (fillsIn === "CLOSE") return CLOSE_HELP[type];
+  const shut = fillsIn === "PRACTICE" ? "The market is shut, so this is a practice session. " : "";
+  return shut + SAMPLE_HELP[type];
+}
 
 export const needsPrice = (type: OrderType): boolean => type === "LIMIT" || type === "SL";
 export const needsTrigger = (type: OrderType): boolean => type === "SL" || type === "SL-M";
@@ -75,10 +93,10 @@ export function toTickText(
 export function draftFrom(seed: TicketSeed | null, exchange: Exchange = "NSE", least = 0): Draft {
   return {
     side: seed?.side ?? "BUY",
-    type: seed?.price ? "LIMIT" : "MARKET",
+    type: seed?.type ?? (seed?.price ? "LIMIT" : "MARKET"),
     quantity: String(seed?.quantity ?? 1),
     price: toTickText(seed?.price, exchange, least),
-    trigger: "",
+    trigger: toTickText(seed?.trigger, exchange, least),
   };
 }
 

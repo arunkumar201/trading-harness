@@ -1,9 +1,10 @@
 import {
-  CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
-  CircleAlertIcon,
+  CircleCheckIcon,
+  CirclePauseIcon,
+  CircleXIcon,
   LoaderCircleIcon,
-  SquareIcon,
 } from "lucide-react";
 import { Fragment, useEffect, useId, useState } from "react";
 
@@ -19,9 +20,9 @@ import { isDraftTool, resultDraft, stepText, toolTitle } from "./tool-info";
 const MAX_RAW = 4000;
 const ICONS = {
   running: LoaderCircleIcon,
-  done: CheckIcon,
-  failed: CircleAlertIcon,
-  stopped: SquareIcon,
+  done: CircleCheckIcon,
+  failed: CircleXIcon,
+  stopped: CirclePauseIcon,
 } as const;
 const STATE_WORDS = {
   running: "Running",
@@ -51,27 +52,30 @@ export function ToolRow({
         aria-expanded={open}
         aria-controls={open ? detailsId : undefined}
         onClick={() => setOpen(!open)}
-        className="group flex min-h-6 w-full min-w-0 items-center gap-2 rounded-xs text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        // Zelvara's tool row (tool-fallback.tsx).
+        className="group flex min-h-7 max-w-full min-w-0 items-center gap-2 self-start rounded-xs text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Icon
           aria-hidden
           className={cn(
-            "size-3.5 shrink-0",
+            "size-4 shrink-0",
             state === "running" && "animate-spin text-primary",
             state === "done" && "text-up",
             state === "failed" && "text-destructive",
           )}
         />
-        <span className="min-w-0 truncate">{stepText(tool)}</span>{" "}
+        <span className={cn("min-w-0 truncate", state === "running" && "animate-pulse")}>
+          {stepText(tool)}
+        </span>{" "}
         {state === "running" && <Elapsed />}
         <span
           className={cn(state === "done" ? "sr-only" : state === "failed" && "text-destructive")}
         >
           {draft ? "Drafted" : STATE_WORDS[state]}
         </span>
-        <ChevronRightIcon
+        <ChevronDownIcon
           aria-hidden
-          className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")}
+          className={cn("size-4 shrink-0 transition-transform", !open && "-rotate-90")}
         />
       </button>
       {tool.error && <p className="pl-5.5 break-words text-destructive">{tool.error}</p>}

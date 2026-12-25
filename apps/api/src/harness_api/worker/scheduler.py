@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Callable, Iterable, Sequence
+import inspect
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import datetime
+from typing import cast
 
 import structlog
 
@@ -18,8 +20,9 @@ from harness_api.worker.queue import JobQueue, NewJob, utc_now
 
 log = structlog.get_logger("harness_api.worker.scheduler")
 
-# Gets the time now, with a zone. It runs in a thread, so it may read files.
-Plan = Callable[[datetime], Iterable[NewJob]]
+# Gets the time now, with a zone. It runs in a thread, so it may read files. An async one asks the
+# database and runs here.
+Plan = Callable[[datetime], Iterable[NewJob] | Awaitable[Iterable[NewJob]]]
 
 
 class Scheduler:
@@ -49,7 +52,7 @@ class Scheduler:
         added = 0
         for plan in self._plans:
             try:
-                for job in await asyncio.to_thread(_due, plan, self._clock()):
+                for job in await _due(plan, self._clock()):
                     if job.key in self._queued:
                         continue
                     if await self._queue.add(job):
@@ -64,5 +67,7 @@ class Scheduler:
         return added
 
 
-def _due(plan: Plan, now: datetime) -> list[NewJob]:
-    return list(plan(now))
+async def _due(plan: Plan, now: datetime) -> list[NewJob]:
+    if inspect.iscoroutinefunction(plan):
+        return list(await plan(now))
+    return await asyncio.to_thread(lambda: list(cast("Iterable[NewJob]", plan(now))))
