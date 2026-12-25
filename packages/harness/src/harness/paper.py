@@ -1931,7 +1931,7 @@ class PaperAccount:
         self._halt(why, Actor(ActorKind.PERSON, who))
         book = self._book
         bought = self._ledger.bought_in(book.session)
-        for currency in balances.currencies:
+        for currency in dict.fromkeys((*book.purses, *balances.currencies)):
             if currency not in book.purses:
                 book.purses |= self._purses({currency: ZERO})
             book.purses[currency] = _Purse(

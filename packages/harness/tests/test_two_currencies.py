@@ -360,6 +360,18 @@ def test_books_that_differ_in_dollars_stop_the_account(
         assert balance(again, "USD") == balance(account, "USD")
 
 
+def test_a_purse_that_the_ledger_has_not_goes_when_the_books_are_rebuilt() -> None:
+    account = desk(dollars=None)
+    state = json.loads(json.dumps(account.to_state()))
+    amounts = {"starting_cash": "5.00", "cash": "5.00", "realised": "0.00", "charges": "0.00"}
+    state |= {"version": CURRENCIES_VERSION, "purses": {"USD": amounts | {"rate": "85.40"}}}
+    again = PaperAccount.from_state(state, account.provider, clock=account._clock, rates=Rates())
+    assert again.trading_state == "HALTED"
+    assert again.rebuild_from_ledger(**PERSON)
+    assert again.reconcile() == []
+    assert balance(again, "USD")["cash"] == 0
+
+
 def test_a_posting_in_the_wrong_currency_is_an_error() -> None:
     account = desk()
     order(account, IN, "BUY", 10)
