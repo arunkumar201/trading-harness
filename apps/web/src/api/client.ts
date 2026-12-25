@@ -61,6 +61,8 @@ import type {
   GuideData,
   ImpactsData,
   InstrumentList,
+  ListingLookup,
+  ListingSearch,
   Integration,
   IntegrationChange,
   IntegrationSummary,
@@ -156,6 +158,10 @@ export interface HarnessApi {
   runTool(name: string, args: object, options?: CallOptions): Promise<ToolResult>;
 
   listInstruments(options?: CallOptions): Promise<InstrumentList>;
+  /** Every listed share by name, ticker, scrip code or ISIN, the best match first. */
+  searchListings(query: string, options?: CallOptions & { limit?: number }): Promise<ListingSearch>;
+  /** Exactly these symbols, 100 at most. Unknown ones are left out. */
+  getListings(symbols: readonly string[], options?: CallOptions): Promise<ListingLookup>;
   getOverview(options?: CallOptions): Promise<MarketOverview>;
   getRegime(options?: CallOptions): Promise<MarketRegime>;
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */

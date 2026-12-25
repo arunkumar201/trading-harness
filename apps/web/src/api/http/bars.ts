@@ -1,7 +1,7 @@
 import { toKey } from "@/lib/instrument";
 import { ApiError, type CallOptions } from "../client";
 import type { Bar, BarSeries, DataMeta, Timeframe } from "../types";
-import { calendarDay, type Decode, isoInstant, list, number, object, record } from "./decode";
+import { calendarDay, type Decode, isoInstant, list, number, object, record, text } from "./decode";
 import { badResponse } from "./errors";
 import { dataMeta, stockKey } from "./market-shapes";
 import type { Transport } from "./transport";
@@ -42,10 +42,15 @@ interface RawSeries {
   symbol: string;
   bars: Bar[];
   meta: DataMeta;
+  label: string | undefined;
 }
 
+/** Only bars that are not the stored ones have it. */
+const optionalText: Decode<string | undefined> = (value, path) =>
+  value === undefined || value === null ? undefined : text(value, path);
+
 const series = (bar: Decode<Bar>) =>
-  object<RawSeries>({ symbol: stockKey, bars: list(bar), meta: dataMeta });
+  object<RawSeries>({ symbol: stockKey, bars: list(bar), meta: dataMeta, label: optionalText });
 const dailySeries = series(dailyBar);
 const intradaySeries = series(intradayBar);
 
@@ -61,7 +66,7 @@ function inOrder(bars: Bar[]): Bar[] {
 function checked(raw: RawSeries, symbol: string): RawSeries {
   // One stock's prices under another's name is worse than no chart.
   if (raw.symbol !== toKey(symbol)) throw badResponse(200, "symbol");
-  return { symbol, bars: inOrder(raw.bars), meta: raw.meta };
+  return { symbol, bars: inOrder(raw.bars), meta: raw.meta, label: raw.label };
 }
 
 /** Joins daily bars into ISO weeks. Each bar's time is midnight UTC of its Monday. */
@@ -87,9 +92,10 @@ export async function fetchDaily(
   transport: Transport,
   symbol: string,
   days: number,
-  { signal }: CallOptions = {},
+  { signal, backup = false }: CallOptions & { backup?: boolean } = {},
 ): Promise<RawSeries> {
-  return checked(await transport.json(barsPath(symbol, days), dailySeries, { signal }), symbol);
+  const path = `${barsPath(symbol, days)}${backup ? "&backup=true" : ""}`;
+  return checked(await transport.json(path, dailySeries, { signal }), symbol);
 }
 
 const NO_INTERVALS = "bar intervals";
@@ -133,7 +139,8 @@ export async function fetchBars(
   if (timeframe !== "1d" && timeframe !== "1w") {
     return { ...(await fetchIntraday(transport, symbol, timeframe, options)), timeframe };
   }
-  const daily = await fetchDaily(transport, symbol, CHART_DAYS, options);
+  // Only the chart may show the owner's backup prices, for a stock with none stored.
+  const daily = await fetchDaily(transport, symbol, CHART_DAYS, { ...options, backup: true });
   const bars = timeframe === "1w" ? toWeekly(daily.bars) : daily.bars;
   return { ...daily, bars, timeframe };
 }

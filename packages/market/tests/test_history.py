@@ -8,16 +8,25 @@ from typing import cast
 import pandas as pd
 import pytest
 from harness.connectors import MarketConnector
-from harness.market import MarketDataProvider, ShareAction, SyntheticProvider, market_overview
+from harness.market import (
+    Instrument,
+    MarketDataProvider,
+    ShareAction,
+    SyntheticProvider,
+    market_overview,
+)
 from harness.tools import ToolError, ToolRegistry
 from harness_market import (
     BarStore,
     Flag,
     InstrumentId,
+    ListNames,
+    NoPrices,
     ShareActionFile,
     StoredHistory,
     TimeBar,
     backfill,
+    write_names,
 )
 from harness_market.openquant_files import import_openquant
 from harness_market.providers import SampleSource, VibeSource
@@ -178,7 +187,7 @@ def test_only_stocks_of_the_newest_session_are_listed(tmp_path: Path) -> None:
     store = BarStore(tmp_path, synthetic=False)
     history = StoredHistory(store)
     assert history.instruments() == []
-    with pytest.raises(ToolError, match="Whoever runs this server can load them"):
+    with pytest.raises(ToolError, match="No daily prices loaded yet"):
         history.last_session()
     store.write([daily(DAY, 500), replace(daily(date(2026, 12, 18), 300), instrument=TCS)])
     assert [i.symbol for i in history.instruments()] == ["INFY"]
@@ -208,3 +217,35 @@ def test_old_openquant_files_come_into_the_one_store(tmp_path: Path) -> None:
     assert store.read("1d")[0].open == Decimal("10.05")
     history = StoredHistory(store, actions=ShareActionFile(new))
     assert history.panel(["INFY"])["close"]["INFY"].tolist() == [5.275, 10.55]
+
+
+def test_an_empty_store_answers_with_nothing_rather_than_fail(tmp_path: Path) -> None:
+    history = StoredHistory(BarStore(tmp_path, synthetic=False), names=ListNames(tmp_path))
+    write_names(tmp_path, [("NSE", "INFY", "Infosys", "INE009A01021")])
+    assert history.instruments() == [] and history.last_dates() == {}
+    meta = history.meta()
+    assert meta.as_of is None and not meta.synthetic
+    with pytest.raises(NoPrices, match="No daily prices loaded yet"):
+        history.last_session()
+
+
+def test_the_synced_list_fills_blank_names_and_adds_no_stock(tmp_path: Path) -> None:
+    store = BarStore(tmp_path, synthetic=False)
+    old = replace(daily(date(2026, 12, 18), 100), instrument=InstrumentId("NSE:GONE"))
+    store.write([old, daily(DAY, 101)])
+    write_names(
+        tmp_path,
+        [
+            ("NSE", "INFY", "Infosys", "INE009A01021"),
+            ("NSE", "GONE", "Gone", ""),
+            ("NSE", "NOPRICE", "No Price", "INE001A01010"),
+            ("BSE", "BSE:INFY", "Wrong", "INE009A01021"),
+        ],
+    )
+    history = StoredHistory(store, names=ListNames(tmp_path))
+    (found,) = history.instruments()
+    assert (found.symbol, found.name, found.isin) == ("INFY", "Infosys", "INE009A01021")
+    assert history.last_dates() == {"GONE": date(2026, 12, 18), "INFY": DAY}
+    mine = {"INFY": Instrument(symbol="INFY", name="Infy", sector="IT")}
+    (kept,) = StoredHistory(store, instruments=mine, names=ListNames(tmp_path)).instruments()
+    assert (kept.name, kept.sector, kept.isin) == ("Infy", "IT", "INE009A01021")

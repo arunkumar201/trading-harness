@@ -62,7 +62,8 @@ if [ -n "$token$password" ]; then browser_can_sign_in; fi
 expect "the web app loads" 200 "$web/" '<div id="root"'
 expect "a page address opens directly" 200 "$web/portfolio" '<div id="root"'
 expect "the database and Redis are connected" 200 "$web/readyz" '"redis": *"ok"'
-expect "prices come through the web address" 200 "$web/api/v1/market/overview" '"synthetic"'
+# Not the overview: that needs stored prices, and a fresh install has none.
+expect "market data comes through the web address" 200 "$web/api/v1/market/instruments" '"synthetic"'
 expect "the paper account works" 200 "$web/api/v1/paper/account"
 expect "live trading is off" 200 "$web/api/v1/services" '"live_trading": *false'
 expect "metrics are hidden from the web address" 404 "$web/metrics"
