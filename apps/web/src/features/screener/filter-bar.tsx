@@ -12,14 +12,21 @@ import { PRESETS, togglePreset, type Filters, type PresetId, type Sort } from ".
 import { LONGEST_TEXT } from "./url-params";
 
 const ALL = "all";
+const HINTS: Partial<Record<PresetId, string>> = {
+  near_high: "Within 5% of the 52 week high",
+  high_volume: "Against the average of the 20 sessions before",
+  high_delivery: "Over 60% of the traded shares were delivered",
+};
 
 interface Props {
   filters: Filters;
   sectors: readonly string[];
+  /** Whether any stock has a delivery share to filter by. */
+  hasDelivery: boolean;
   onChange: (filters: Filters, sort?: Sort) => void;
 }
 
-export function FilterBar({ filters, sectors, onChange }: Props) {
+export function FilterBar({ filters, sectors, hasDelivery, onChange }: Props) {
   const onPreset = (id: PresetId) => {
     const presets = togglePreset(filters.presets, id);
     const turnedOn = presets.includes(id);
@@ -63,18 +70,24 @@ export function FilterBar({ filters, sectors, onChange }: Props) {
         aria-label="Quick filters"
         className="flex [scrollbar-width:none] gap-1 overflow-x-auto px-2 py-1.5 @2xl:flex-wrap"
       >
-        {PRESETS.map(({ id, label }) => (
-          <Toggle
-            key={id}
-            variant="outline"
-            pressed={filters.presets.includes(id)}
-            onPressedChange={() => onPreset(id)}
-            title={id === "near_high" ? "Within 5% of the 52 week high" : undefined}
-            className="h-6 min-w-0 shrink-0 border-border px-2 text-xs shadow-none hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
-          >
-            {label}
-          </Toggle>
-        ))}
+        {PRESETS.map(({ id, label }) => {
+          const pressed = filters.presets.includes(id);
+          const isEmpty = id === "high_delivery" && !hasDelivery;
+          return (
+            <Toggle
+              key={id}
+              variant="outline"
+              pressed={pressed}
+              // A link or a saved screen can turn it on, and then it must turn off again.
+              disabled={isEmpty && !pressed}
+              onPressedChange={() => onPreset(id)}
+              title={isEmpty ? "No delivery data is loaded" : HINTS[id]}
+              className="h-6 min-w-0 shrink-0 border-border px-2 text-xs shadow-none hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+            >
+              {label}
+            </Toggle>
+          );
+        })}
       </div>
     </div>
   );

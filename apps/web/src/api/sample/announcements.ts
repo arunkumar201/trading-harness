@@ -21,6 +21,7 @@ const metaOf = (market: SampleMarket): AnnouncementsData["meta"] => ({
   as_of: isoDate(market.session),
   synthetic: true,
   rejected: 0,
+  loaded: true,
   issues: ["Invented announcements for trying the app. No company made them."],
 });
 

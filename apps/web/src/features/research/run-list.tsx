@@ -51,6 +51,7 @@ export function RunList({ query, selectedId, onSelect }: RunListProps) {
               {run.question && <bdi className="w-full truncate text-xs">{run.question}</bdi>}
               <span className="text-xs text-muted-foreground">
                 {formatDateTime(run.created_at)}
+                {run.depth === "committee" && ", Committee"}
               </span>
             </button>
           </li>

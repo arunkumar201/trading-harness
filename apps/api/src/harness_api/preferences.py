@@ -30,7 +30,7 @@ class LayoutStore:
 
     async def all(self, user: str) -> list[dict[str, Any]]:
         async with self._sessions() as session:
-            owner = await _owner_id(session, user)
+            owner = await owner_id(session, user)
             rows = await session.scalars(
                 select(LayoutRow.layout)
                 .where(LayoutRow.owner == owner)
@@ -43,7 +43,7 @@ class LayoutStore:
         key = _key(layout.name)
         try:
             async with self._sessions.begin() as session:
-                owner = await _owner_id(session, user)
+                owner = await owner_id(session, user)
                 mine = LayoutRow.owner == owner
                 await session.execute(delete(LayoutRow).where(mine, LayoutRow.name_key == key))
                 count = await session.scalar(
@@ -68,7 +68,7 @@ class LayoutStore:
 
     async def remove(self, user: str, name: str) -> None:
         async with self._sessions.begin() as session:
-            owner = await _owner_id(session, user)
+            owner = await owner_id(session, user)
             gone = await session.scalar(
                 delete(LayoutRow)
                 .where(LayoutRow.owner == owner, LayoutRow.name_key == _key(name))
@@ -86,7 +86,7 @@ class WatchlistStore:
 
     async def get(self, user: str) -> WatchlistView:
         async with self._sessions() as session:
-            row = await session.get(WatchlistRow, await _owner_id(session, user))
+            row = await session.get(WatchlistRow, await owner_id(session, user))
         if row is None:
             return WatchlistView(symbols=None, version=0)
         return WatchlistView(symbols=row.symbols, version=row.version)
@@ -107,7 +107,7 @@ class WorkspaceStore:
 
     async def get(self, user: str) -> WorkspaceView:
         async with self._sessions() as session:
-            row = await session.get(WorkspaceRow, await _owner_id(session, user))
+            row = await session.get(WorkspaceRow, await owner_id(session, user))
         if row is None:
             return WorkspaceView(workspace=None, version=0)
         return WorkspaceView(workspace=Workspace.model_validate(row.workspace), version=row.version)
@@ -131,7 +131,7 @@ async def _save_on_top(
     values = changed | {"version": version + 1, "updated_at": datetime.now(UTC)}
     try:
         async with sessions.begin() as session:
-            owner = await _owner_id(session, user)
+            owner = await owner_id(session, user)
             if version == 0:
                 await session.execute(insert(table).values(owner=owner, **values))
                 return True
@@ -146,7 +146,7 @@ async def _save_on_top(
         return False
 
 
-async def _owner_id(session: AsyncSession, user: str) -> str:
+async def owner_id(session: AsyncSession, user: str) -> str:
     """By id and not by name, so a new user never gets what an earlier one of that name left."""
     if not user:
         return _THE_OWNER

@@ -81,10 +81,8 @@ it("hides and moves sections from the Customize window", async () => {
   await screen.findByRole("dialog", { name: "Customize" });
   await user.click(screen.getByRole("switch", { name: "Show Movers and sectors" }));
   expect(usePreferences.getState().sections.left).toEqual(["markets"]);
-  await user.selectOptions(
-    screen.getByRole("combobox", { name: "Column of Order ticket" }),
-    "Left",
-  );
+  await user.click(screen.getByRole("combobox", { name: "Column of Order ticket" }));
+  await user.click(await screen.findByRole("option", { name: "Left" }));
   expect(usePreferences.getState().sections).toMatchObject({
     left: ["markets", "trade"],
     right: ["ai"],

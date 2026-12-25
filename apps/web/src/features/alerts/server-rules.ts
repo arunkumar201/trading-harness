@@ -15,7 +15,12 @@ export type ServerCondition =
   | "move_down"
   | "move_any"
   | "volume_jump"
+  | "announcement"
+  | "news"
+  | "daily_loss"
   | `${"rsi" | "sma" | "ema" | "macd"}_${"above" | "below"}`;
+
+const LOSS = "% of the limit";
 
 type Choice = AlertChoice<ServerCondition>;
 type Trigger = AlertDraft["trigger"];
@@ -49,12 +54,33 @@ const indicator = (id: ServerCondition, label: string, rest: Partial<Choice>): C
 export const SERVER_CHOICES: readonly [Choice, ...Choice[]] = [
   ...PRICE_CHOICES,
   {
+    id: "announcement",
+    group: "News",
+    label: "Company announces something",
+    level: null,
+    help: "One message for each new announcement to NSE, soon after this app has loaded it.",
+  },
+  {
+    id: "news",
+    group: "News",
+    label: "News bears on it",
+    level: null,
+    help: "One message for each new story that names the company or that a rule links to it. A link is no forecast.",
+  },
+  {
+    id: "daily_loss",
+    group: "Your paper account",
+    label: "The account loses in a day",
+    level: LOSS,
+    help: "One message a day, when the account has lost this much of the daily loss limit.",
+  },
+  {
     id: "volume_jump",
     group: "Volume",
     label: "Volume jumps",
     level: "Times average",
-    intervals: ["5m", "1m", "15m"],
-    help: "A bar's volume beside the average of up to 20 bars before it today. Quiet for the first 5 bars.",
+    intervals: ["5m", "1m", "15m", "1d"],
+    help: "A bar's volume beside the average of up to 20 bars before it today. Quiet for the first 5 bars. With daily closing prices only, pick 1 day.",
   },
   indicator("rsi_above", "RSI above", { level: "RSI level", period: "14" }),
   indicator("rsi_below", "RSI below", { level: "RSI level", period: "14" }),
@@ -70,6 +96,7 @@ export function startLevel(condition: ServerCondition, quote: Quote | undefined)
   if (condition.startsWith("price")) return quote?.last.toFixed(2) ?? "";
   if (condition.startsWith("move")) return "2.00";
   if (condition === "volume_jump") return "3";
+  if (condition === "daily_loss") return "80";
   if (condition === "rsi_above") return "70";
   if (condition === "rsi_below") return "30";
   return condition.startsWith("macd") ? "0" : "";
@@ -100,6 +127,17 @@ function readIndicator(condition: ServerCondition, input: AlertInput): Trigger |
 }
 
 function readTrigger(condition: ServerCondition, input: AlertInput): Trigger | AlertProblem {
+  if (condition === "announcement" || condition === "news") {
+    const all = { tags: [], keywords: [], min_severity: 0, verified_only: false };
+    return { kind: "event", kinds: [condition], ...all };
+  }
+  if (condition === "daily_loss") {
+    const pct = toNumber(input.level);
+    if (pct === null || pct <= 0 || pct > 100) {
+      return wrong("level", "Enter a share of the limit above 0, up to 100.");
+    }
+    return { kind: "daily_loss", pct_of_limit: pct };
+  }
   if (condition === "price_above" || condition === "price_below") {
     const level = parseLevel("price_above", input.level);
     if (level === null) return wrong("level", "Enter a price above 0.");
@@ -135,8 +173,12 @@ export function readAlert(
 ): AlertDraft | AlertProblem {
   const trigger = readTrigger(condition, input);
   if ("field" in trigger) return trigger;
-  const instrument_id = toInstrumentId(symbol);
+  const instrument_id = trigger.kind === "daily_loss" ? null : toInstrumentId(symbol);
   const alert = { name: alertName(instrument_id, trigger), instrument_id, trigger };
+  // Each announcement, story or day of loss is another one to hear of.
+  if (trigger.kind === "event" || trigger.kind === "daily_loss") {
+    return { ...alert, repeat: "every" };
+  }
   if (trigger.kind === "volume_jump" || trigger.kind === "indicator") {
     // Nobody here knows whether it is true now. So the backend waits for it to become true.
     return { ...alert, fire_if_already_true: false };
@@ -154,4 +196,4 @@ export function readAlert(
 
 /** The name somebody gave an alert, or null when it only repeats the rule. */
 export const ownName = ({ name, instrument_id, trigger }: ServerAlert): string | null =>
-  instrument_id && name === alertName(instrument_id, trigger) ? null : name;
+  name === alertName(instrument_id, trigger) ? null : name;

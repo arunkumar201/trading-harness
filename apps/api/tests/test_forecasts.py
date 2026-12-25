@@ -18,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from api_support import make_provider
-from harness.calendar import IST, SessionCalendar
+from harness.calendar import IST, sample_calendar
 from harness_api.audit import Audit, verify
 from harness_api.db import create_engine, create_sessions
 from harness_api.forecasts import (
@@ -52,7 +52,7 @@ from job_support import MakeQueue, ended, until
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-CALENDAR = SessionCalendar(assume_weekdays=True)
+CALENDAR = sample_calendar()  # these tests use sample prices
 SPEC = ForecastSpec(horizon=5, target=0.03, loss=0.03)
 FAST = TrainSettings(
     min_train_sessions=150,

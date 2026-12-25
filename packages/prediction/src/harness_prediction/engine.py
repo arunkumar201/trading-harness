@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from .challengers import challenger_check, compare
 from .costs import round_trip_cost
 from .data import MarketData
 from .evaluate import (
@@ -29,13 +30,13 @@ from .evaluate import (
     past_range,
     promotion_checks,
 )
+from .feature_sets import CORE, builder_of, fingerprint_of
 from .features import (
     CONTEXT_COLUMNS,
+    FEATURES,
     MIN_HISTORY,
     LookaheadError,
     assert_no_lookahead,
-    build_features,
-    feature_fingerprint,
     feature_names,
 )
 from .labels import build_labels
@@ -135,12 +136,13 @@ def _build(
     now: Callable[[], datetime],
 ) -> tuple[ModelCard, dict[str, bytes]]:
     """Test by walk-forward, then fit on all known outcomes. Saves nothing."""
-    frame = build_features(data)
+    build = builder_of(settings.features)
+    frame = build(data)
     if frame.empty:
         raise ValueError("no stock has enough history to build features")
     names = feature_names(frame)
     try:
-        assert_no_lookahead(data, frame)
+        assert_no_lookahead(data, frame, build=build)
         lookahead = None
     except LookaheadError as error:
         lookahead = str(error).splitlines()[0]
@@ -150,6 +152,11 @@ def _build(
     tested = out_of_sample(frame, labels, names, calendar, embargo, settings, threads)
     report = build_report(tested, spec, settings)
     checks = release_checks(data, report, lookahead, horizon=spec.horizon)
+    if settings.features != CORE:
+        core = tuple(name for name in names if name in FEATURES)
+        usual = out_of_sample(frame, labels, core, calendar, embargo, settings, threads)
+        report["challenge"] = compare(tested, usual, spec, settings)
+        checks = (*checks, challenger_check(report["challenge"]))
 
     known = labels["ret"].notna().to_numpy()
     rows, truth = frame[known], labels[known]
@@ -166,7 +173,7 @@ def _build(
     artifacts = model.artifacts()
     code = source_fingerprint()
     fingerprint = data.fingerprint()
-    features = feature_fingerprint()
+    features = fingerprint_of(settings.features)
     identity = {
         "data": fingerprint,
         "features": features,
@@ -314,7 +321,8 @@ def answer(
     card, files = registry.load(model_id)
     if data.kind is not card.data_kind:
         raise ValueError(f"model was trained on {card.data_kind} data, but got {data.kind} data")
-    if feature_fingerprint() != card.feature_fingerprint:
+    settings = TrainSettings.model_validate(card.settings)
+    if fingerprint_of(settings.features) != card.feature_fingerprint:
         raise ReproductionError("the feature code has changed since the model was trained")
     created = utc(now())
     session = as_of or data.sessions[-1].date()
@@ -325,7 +333,7 @@ def answer(
         raise ValueError("next_session must be after as_of")
     known = data.truncated(session)
     fingerprint = known.fingerprint()
-    frame = build_features(known)
+    frame = builder_of(settings.features)(known)
     rows = frame[frame["session"] == pd.Timestamp(session)].reset_index(drop=True)
     model = ForecastModel.from_artifacts(files, threads)
     odd = pd.Series(model.seen.unusual(rows), index=rows["instrument_id"], dtype=object)
@@ -348,7 +356,6 @@ def answer(
     predicted = model.predict(rows)
     weights = model.top_features(rows)
     tested = card.report["heads"][Head.PROB_POSITIVE.value]["reliability"]
-    settings = TrainSettings.model_validate(card.settings)
     costs = round_trip_cost(
         rows["instrument_id"],
         rows["session"],

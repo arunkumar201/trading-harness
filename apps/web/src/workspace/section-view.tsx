@@ -1,7 +1,6 @@
 import { ChevronDownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { useIsAdmin } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,8 +8,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { OffMark } from "@/features/integrations";
 import { MarketStrip } from "@/features/market";
 
+import { useIsAllowed } from "./allowed";
 import { focusPanel } from "./focus-panel";
 import { PanelTabs } from "./panel-tabs";
 import { panelTitle, PanelView, type PanelId } from "./panels";
@@ -70,8 +71,7 @@ function ChartSection() {
 
 function Dock() {
   const { dockTab, setDockTab, dockPinned } = usePreferences();
-  const isAdmin = useIsAdmin();
-  const allowed = DOCK_TABS.filter((id) => id !== "admin" || isAdmin);
+  const allowed = DOCK_TABS.filter(useIsAllowed());
   const pinned = dockPinned.filter((id) => allowed.includes(id));
   const first = pinned[0] ?? "positions";
   // The browser may remember a tab from another version, or from someone who was an admin.
@@ -112,7 +112,10 @@ function More({ ids, onOpen }: { ids: readonly DockTab[]; onOpen: (id: DockTab) 
               focusPanel(id);
             }}
           >
-            {panelTitle(id)}
+            <span>
+              {panelTitle(id)}
+              <OffMark panel={id} />
+            </span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -130,8 +133,8 @@ function Single({ id }: { id: PanelId & SectionId }) {
       tabIndex={-1}
       className="flex h-full min-h-0 flex-col bg-card outline-none"
     >
-      <div className="flex h-7 shrink-0 items-center justify-between border-b pr-1 pl-3">
-        <h2 className="text-xs font-medium">{title}</h2>
+      <div className="flex h-8 shrink-0 items-center justify-between border-b bg-muted/20 pr-1.5 pl-3">
+        <h2 className="text-xs font-semibold tracking-tight">{title}</h2>
         <SectionMenu id={id} />
       </div>
       <div className="min-h-0 flex-1">

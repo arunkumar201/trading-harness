@@ -1,11 +1,21 @@
 import { useQueryState } from "nuqs";
+import { AlertTriangleIcon } from "lucide-react";
 
 import { ApiError } from "@/api/client";
 import { useBilling } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { Billing } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -28,10 +38,10 @@ function PlanAndUsage() {
       return <EmptyState title="No plans here">{error.message}</EmptyState>;
     }
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
-    return <LoadingState label="Loading the plan" />;
+    return <LoadingState label="Loading the plan" variant="cards" />;
   }
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-5">
       <CurrentPlan billing={data} />
       {data.plans.length === 0 ? (
         <UsageList billing={data} />
@@ -41,10 +51,10 @@ function PlanAndUsage() {
             <TabsTrigger value="usage">Usage</TabsTrigger>
             <TabsTrigger value="plans">Plans</TabsTrigger>
           </TabsList>
-          <TabsContent value="usage">
+          <TabsContent value="usage" className="pt-2">
             <UsageList billing={data} />
           </TabsContent>
-          <TabsContent value="plans">
+          <TabsContent value="plans" className="pt-2">
             <Plans billing={data} />
           </TabsContent>
         </Tabs>
@@ -60,31 +70,45 @@ function CurrentPlan({
 }) {
   const limited = usage.some((one) => one.limit !== null);
   return (
-    <section
-      aria-label="Your plan"
-      className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-lg border bg-card p-4 sm:p-5"
-    >
-      <div className="grid gap-1">
-        <h2 className="text-base font-semibold">{plan.name}</h2>
-        <p className="text-muted-foreground">{plan.about}</p>
-        {ends !== null && (
-          <p className={cn("font-medium", status === "trial_ended" && "text-destructive")}>
-            {status === "trial_ended"
-              ? `The trial ended on ${formatDate(ends)}. Nothing was deleted. Choose a plan to add people and use the assistant, research, alerts and backtests again.`
-              : `The trial ends on ${formatDate(ends)}.`}
-          </p>
+    <section aria-label="Your plan">
+      <Card className="gap-3 py-5">
+        <CardHeader>
+          <CardTitle>
+            <h2 className="text-base font-semibold tracking-tight">{plan.name}</h2>
+          </CardTitle>
+          <CardDescription>{plan.about}</CardDescription>
+          {provider?.sample && (
+            <CardAction>
+              <Badge variant="sample">Sample billing, nothing is charged</Badge>
+            </CardAction>
+          )}
+        </CardHeader>
+        {(ends !== null || !provider) && (
+          <CardContent className="grid gap-2">
+            {ends !== null &&
+              (status === "trial_ended" ? (
+                <Alert variant="destructive">
+                  <AlertTriangleIcon aria-hidden />
+                  <AlertDescription className="tabular-nums">
+                    The trial ended on {formatDate(ends)}. Nothing was deleted. Choose a plan to add
+                    people and use the assistant, research, alerts and backtests again.
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <p className={cn("text-sm font-medium text-foreground tabular-nums")}>
+                  The trial ends on {formatDate(ends)}.
+                </p>
+              ))}
+            {!provider && (
+              <p className="text-sm text-muted-foreground">
+                {limited
+                  ? "This server has no plans to buy. Whoever runs it set some limits for you."
+                  : "This server has no plans to buy, so nothing here is limited."}
+              </p>
+            )}
+          </CardContent>
         )}
-        {!provider && (
-          <p>
-            {limited
-              ? "This server has no plans to buy. Whoever runs it set some limits for you."
-              : "This server has no plans to buy, so nothing here is limited."}
-          </p>
-        )}
-      </div>
-      {provider?.sample && (
-        <Badge className="bg-sample-fill text-sample">Sample billing, nothing is charged</Badge>
-      )}
+      </Card>
     </section>
   );
 }

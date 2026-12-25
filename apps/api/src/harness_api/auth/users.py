@@ -18,6 +18,9 @@ from harness_api.auth import two_step
 from harness_api.auth.passwords import hash_password, matches, weakness
 from harness_api.context import Role, caller
 from harness_api.db import (
+    AssistantMemoryRow,
+    AssistantSettingsRow,
+    AssistantSkillRow,
     BrokerConnectionRow,
     CompanyIdentityRow,
     GoalRow,
@@ -37,7 +40,7 @@ from harness_api.http import ApiError
 from harness_api.tenancy import across, current_organisation
 
 _LOOK_EVERY = 5.0
-_KEEP: Any = object()
+KEEP: Any = object()
 _LAST_ADMIN = "This is the last admin who can sign in. Make another one first."
 
 
@@ -171,7 +174,7 @@ class Users:
         password: str | None = None,
         temporary: bool = False,
         disabled: bool | None = None,
-        email: str | None = _KEEP,
+        email: str | None = KEEP,
         by_link: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> UserRow:
         """A new role counts from the next request.
@@ -206,7 +209,7 @@ class Users:
             if disabled is not None and disabled != (before.disabled_at is not None):
                 values["disabled_at"] = datetime.now(UTC) if disabled else None
                 after["disabled"] = disabled
-            if email is not _KEEP and email != before.email:
+            if email is not KEEP and email != before.email:
                 values["email"] = email
                 after["email_changed"] = True  # not the address: every viewer reads the log
                 # What was sent to the old address must not open the account any more.
@@ -290,6 +293,15 @@ class Users:
             await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
             await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
             await session.execute(delete(WorkspaceRow).where(WorkspaceRow.owner == user.id))
+            await session.execute(
+                delete(AssistantSettingsRow).where(AssistantSettingsRow.owner == user.id)
+            )
+            await session.execute(
+                delete(AssistantSkillRow).where(AssistantSkillRow.owner == user.id)
+            )
+            await session.execute(
+                delete(AssistantMemoryRow).where(AssistantMemoryRow.owner == user.id)
+            )
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(delete(GoalRow).where(GoalRow.owner_id == user.id))
             # Their brokers end with the login. The keys of their assistants went with the sessions.

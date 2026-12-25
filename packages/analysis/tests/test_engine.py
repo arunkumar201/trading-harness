@@ -189,3 +189,26 @@ def test_unknown_instrument_and_empty_history() -> None:
     made.load(NAME, bars([100.0] * 5))
     view = made.view(NAME)
     assert view.technicals is None and view.notes
+
+
+def test_patterns_of_a_new_day_are_found_apart_from_the_scan() -> None:
+    made, _ = engine()
+    before = made.view(NAME).patterns
+    made.on_quote(quote("09:15", 141, volume=10, seq=1))
+    assert made.view(NAME, patterns=False).patterns == []
+    made.fill_patterns()
+    found = made.view(NAME, patterns=False).patterns
+    assert found == made.view(NAME).patterns
+    assert isinstance(before, list)
+
+
+def test_switched_off_it_follows_prices_and_tells_nothing_afterwards() -> None:
+    made, _ = engine()
+    made.on_quote(quote("09:15", 141, volume=10, seq=1))
+    made.watch(False)
+    for n, price in enumerate((100, 90, 200), start=2):
+        made.on_quote(quote(f"09:{14 + n}", price, volume=10 * n, seq=n))
+    assert made.view(NAME).price == 200 and made.events() == []
+    made.watch(True)
+    made.on_quote(quote("09:20", 90, volume=60, seq=9))
+    assert {e.kind for e in made.events()} <= {"breakout"}  # no change of a reading is made up

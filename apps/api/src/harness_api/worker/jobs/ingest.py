@@ -61,10 +61,10 @@ class DailySource:
     """Blocks. Raises ``httpx.HTTPError`` or ``OSError`` when the exchange can't be reached."""
 
 
-def daily_source(name: str, folder: Path) -> DailySource:
+def daily_source(name: str, folder: Path, *, timeout: float = 30.0) -> DailySource:
     if name == SAMPLE:
         return sample_source(folder, SampleSource())
-    files = (NseDailySource if name == "nse" else BseDailySource)(http_fetch())
+    files = (NseDailySource if name == "nse" else BseDailySource)(http_fetch(timeout))
     return DailySource(name, files.name, BarStore(folder, synthetic=False), files.day)
 
 

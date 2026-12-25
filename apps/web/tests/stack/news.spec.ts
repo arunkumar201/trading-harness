@@ -80,7 +80,8 @@ test("activity: says in plain words who did what", async ({ page }) => {
   await expect(activity).not.toContainText("session.login");
   await activity.getByRole("checkbox", { name: "Technical details" }).check();
   await expect(activity).toContainText("session.login");
-  await activity.getByRole("combobox").selectOption("Orders");
+  await activity.getByRole("combobox", { name: "Kind of activity" }).click();
+  await page.getByRole("option", { name: "Orders" }).click();
   await expect(page).toHaveURL(/activity=orders/);
 });
 
@@ -98,7 +99,8 @@ test.describe("with live prices", () => {
     await page.goto("/?dock=alerts");
     await signIn(page);
     const alerts = page.getByRole("tabpanel", { name: "Alerts" });
-    await alerts.getByRole("combobox", { name: "When ZELQORA" }).selectOption("RSI above");
+    await alerts.getByRole("combobox", { name: "When ZELQORA" }).click();
+    await page.getByRole("option", { name: "RSI above" }).click();
     await expect(alerts.getByRole("textbox", { name: "RSI level" })).toHaveValue("70");
     await alerts.getByRole("button", { name: "Add alert" }).click();
     const row = alerts.getByRole("listitem").filter({ hasText: "RSI(14) on 5m bars is above" });

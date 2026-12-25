@@ -1,7 +1,8 @@
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, ShieldAlertIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import type { NewLink } from "@/api/types";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -33,11 +34,11 @@ export function NewLinkBox({
     return (
       <section
         aria-label={title}
-        className="flex flex-wrap items-start justify-between gap-2 rounded-md border bg-background p-3"
+        className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border bg-muted/40 p-3.5"
       >
         <div role="status" className="grid min-w-0 gap-1">
-          <p className="font-medium">{title}</p>
-          <p className="break-words text-muted-foreground">
+          <p className="font-medium text-foreground">{title}</p>
+          <p className="text-xs break-words text-muted-foreground tabular-nums">
             Sent to {link.sent_to}. It works once, until {formatDateTime(link.expires_at)}.
           </p>
         </div>
@@ -48,20 +49,27 @@ export function NewLinkBox({
     );
   }
   return (
-    <section aria-label={title} className="grid gap-3 rounded-md border bg-background p-3">
+    <section
+      aria-label={title}
+      className="grid gap-3 rounded-lg border border-border bg-muted/40 p-3.5"
+    >
       {link.mail_failed && (
-        <p role="alert" className="text-destructive">
-          The e-mail couldn’t be sent. Pass the link on yourself, and tell whoever runs the server.
-        </p>
+        <Alert variant="destructive">
+          <ShieldAlertIcon aria-hidden />
+          <AlertDescription>
+            The e-mail couldn’t be sent. Pass the link on yourself, and tell whoever runs the
+            server.
+          </AlertDescription>
+        </Alert>
       )}
       <div className="grid gap-1">
         <Label htmlFor={id}>{title}</Label>
-        <p id={`${id}-hint`} className="text-muted-foreground">
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground tabular-nums">
           Copy it now, because it is shown only once. Send it to that one person yourself: whoever
           opens it gets in. It works once, until {formatDateTime(link.expires_at)}.
         </p>
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Input
           ref={field}
           id={id}
@@ -69,7 +77,7 @@ export function NewLinkBox({
           value={joinAddress(link.secret)}
           aria-describedby={`${id}-hint`}
           onFocus={(event) => event.target.select()}
-          className="h-8 font-mono text-xs"
+          className="h-8 min-w-0 flex-1 bg-background font-mono text-xs"
         />
         <Button size="sm" onClick={copy}>
           {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}

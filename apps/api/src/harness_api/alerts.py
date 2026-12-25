@@ -5,6 +5,11 @@ the in-app inbox belongs in the process that serves the browser. A lock beside t
 makes sure of it: with a second process on the same file, one checks and sends, and the other
 answers its tools and waits.
 
+With real daily prices and no live ones, the job ``worker/jobs/daily_alerts.py`` checks them on each
+day's close. It writes what fired to the same file, and this process sends it.
+
+Company announcements, news and the day's loss come from ``alert_events``.
+
 Each organisation has a file and a service of its own (``AlertsByOrganisation``), so a rule, a
 firing or a message can't reach another one. Where its messages go is its own too
 (``alert_targets``).
@@ -49,13 +54,13 @@ _RETRY_SECONDS = 5.0
 _LOOK_SECONDS = 5.0
 _STOP_SECONDS = 10.0
 
-_NOT_FED = {"event": "news", "daily_loss": "results of the paper account"}
 _NO_FORECASTS = frozenset(
     ("list_forecasts", "get_forecast", "get_forecast_scorecard", "list_model_states")
 )
 """Left out: the app keeps its forecasts in the database (``get_stock_forecast``), not in this file,
 so these would tell the chat that there are none."""
-_FROM_PRICES = ("price_level", "percent_move", "volume_jump", "indicator", "stale_feed")
+_FROM_LIVE_PRICES = ("indicator", "stale_feed")
+_FROM_PRICES = ("price_level", "percent_move", "volume_jump", *_FROM_LIVE_PRICES)
 
 
 class _NoPrices(MonitoringConnector):
@@ -63,6 +68,17 @@ class _NoPrices(MonitoringConnector):
 
     async def status(self) -> tuple[Health, str]:
         return Health.NOT_CONFIGURED, "No live prices, so price alerts are kept in your browser."
+
+
+class _DayCloses(MonitoringConnector):
+    async def status(self) -> tuple[Health, str]:
+        health, detail = await super().status()
+        if health is Health.OK:
+            detail = (
+                "Price and volume alerts are checked once, after each day's prices load."
+                " Announcements, news and the day's loss are looked at all day."
+            )
+        return health, detail
 
 
 class _Off:
@@ -96,19 +112,24 @@ class Alerts:
         prices: Feed | None,
         channels: Iterable[SwitchedChannel] = (),
         settings: Iterable[Channel] = (),
+        *,
+        closes: bool = False,
     ) -> None:
         """``settings`` are the channels of the server's settings. One that the organisation set up
-        itself takes its place."""
+        itself takes its place. ``closes`` says that the worker checks them on each day's close."""
         self.service = service
         self._channels = tuple(channels)
         self._settings = {channel.name: channel for channel in settings}
         self._targets: object = None
-        not_fed = dict(_NOT_FED)
+        not_fed: dict[str, str] = {}
+        kind = MonitoringConnector
         if prices is None:
-            not_fed |= dict.fromkeys(_FROM_PRICES, "live prices")
+            not_fed = dict.fromkeys(_FROM_LIVE_PRICES if closes else _FROM_PRICES, "live prices")
+            kind = _DayCloses if closes else _NoPrices
         # An alert that can never fire is refused, so that nobody relies on it.
-        kind = MonitoringConnector if prices is not None else _NoPrices
-        self.connector = kind(service, actor=lambda: caller().actor, not_fed=not_fed)
+        self.connector = kind(
+            service, actor=lambda: caller().actor, not_fed=not_fed, closes_only=closes
+        )
         self.tools = {
             tool.name: tool for tool in self.connector.tools() if tool.name not in _NO_FORECASTS
         }
@@ -226,8 +247,15 @@ def open_alerts(
         channels=channels,
         # Which models are in use is decided for the whole app. A customer can't stop one.
         model_channels=(),
+        live_prices=prices is not None,
     )
-    return Alerts(path, service, prices, channels, from_settings)
+    closes = checked_on_closes(provider, prices)
+    return Alerts(path, service, prices, channels, from_settings, closes=closes)
+
+
+def checked_on_closes(provider: MarketDataProvider, prices: object | None) -> bool:
+    """Whether the worker checks the alerts, on each day's real close. ``prices`` are live ones."""
+    return prices is None and not provider.synthetic
 
 
 class AlertsByOrganisation:

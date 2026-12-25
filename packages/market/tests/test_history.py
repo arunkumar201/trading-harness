@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -7,12 +8,24 @@ from typing import cast
 import pandas as pd
 import pytest
 from harness.connectors import MarketConnector
-from harness.market import MarketDataProvider, SyntheticProvider, market_overview
-from harness.tools import ToolRegistry
-from harness_market import BarStore, Flag, InstrumentId, StoredHistory, TimeBar, backfill
+from harness.market import MarketDataProvider, ShareAction, SyntheticProvider, market_overview
+from harness.tools import ToolError, ToolRegistry
+from harness_market import (
+    BarStore,
+    Flag,
+    InstrumentId,
+    ShareActionFile,
+    StoredHistory,
+    TimeBar,
+    backfill,
+)
+from harness_market.openquant_files import import_openquant
 from harness_market.providers import SampleSource, VibeSource
 from harness_market.session import IST, OPEN
 from market_support import DAY, INFY
+from oq_data import storage
+from oq_data.config import get_paths
+from oq_data.corporate_actions import save_actions
 
 
 def daily(
@@ -133,3 +146,65 @@ def test_paper_trading_reads_traded_prices_and_splits(tmp_path: Path) -> None:
     (split,) = history.share_actions(["INFY"], DAY, DAY)
     assert (split.symbol, split.ex_date, split.ratio) == ("INFY", DAY, 2.0)
     assert history.share_actions(["INFY"], date(2026, 12, 18), date(2026, 12, 18)) == []
+
+
+TCS = InstrumentId("NSE:TCS")
+
+
+def test_a_past_view_of_every_stock_knows_no_later_split(tmp_path: Path) -> None:
+    store = BarStore(tmp_path, synthetic=False)
+    before = date(2026, 12, 18)
+    other = [replace(daily(day, 300), instrument=TCS) for day in (before, DAY)]
+    store.write([daily(before, 1000), daily(DAY, 500), *other])
+    actions = ShareActionFile(tmp_path)
+    history = StoredHistory(store, actions=actions)
+    assert history.panel(["INFY"])["close"]["INFY"].tolist() == [1000.0, 500.0]
+    assert not history.meta().adjusted
+
+    # The worker writes the file while the API runs.
+    split = ShareAction(symbol="INFY", ex_date=DAY, ratio=2)
+    assert actions.add_actions([(split, "split")]) == 1
+    assert actions.add_actions([(split, "split")]) == 0
+    now = history.panel(["TCS", "INFY"])
+    assert now["close"].to_dict("list") == {"TCS": [300, 300], "INFY": [500, 500]}
+    assert now["volume"]["INFY"].tolist() == [200, 100]
+    past = history.panel(["INFY", "TCS"], end=before)["close"]
+    assert past.to_dict("list") == {"INFY": [1000], "TCS": [300]}
+    assert history.raw_closes(["INFY"])["INFY"].tolist() == [1000, 500]
+    assert history.meta().adjusted
+
+
+def test_only_stocks_of_the_newest_session_are_listed(tmp_path: Path) -> None:
+    store = BarStore(tmp_path, synthetic=False)
+    history = StoredHistory(store)
+    assert history.instruments() == []
+    with pytest.raises(ToolError, match="Whoever runs this server can load them"):
+        history.last_session()
+    store.write([daily(DAY, 500), replace(daily(date(2026, 12, 18), 300), instrument=TCS)])
+    assert [i.symbol for i in history.instruments()] == ["INFY"]
+    assert history.panel(["TCS"])["close"]["TCS"].tolist() == [300]
+
+
+def test_old_openquant_files_come_into_the_one_store(tmp_path: Path) -> None:
+    old = get_paths(tmp_path / "old")
+    row = {"isin": "INE009A01021", "series": "EQ", "open": 10.05, "high": 11.0, "low": 10.0}
+    row |= {"close": 10.55, "prev_close": 10.0, "volume": 7, "value": 1.0, "trades": 1}
+    days = [pd.Timestamp(2026, 12, 18), pd.Timestamp(DAY)]
+    rows = [{"date": day, "symbol": "INFY", **row} for day in days]
+    rows.append({"date": days[0], "symbol": "BAD", **row, "high": 1.0})
+    storage.write_eod(pd.DataFrame(rows), paths=old)
+    save_actions(
+        pd.DataFrame(
+            [{"symbol": "INFY", "ex_date": DAY, "action_type": "bonus", "ratio": 2, "amount": 0}]
+        ),
+        paths=old,
+    )
+    new = tmp_path / "new"
+    done = import_openquant(tmp_path / "old", new)
+    assert (done.bars, done.left_out, done.actions) == (2, 1, 1)
+    again = import_openquant(tmp_path / "old", new)
+    assert (again.bars, again.actions) == (0, 0)
+    store = BarStore(new, synthetic=False)
+    assert store.read("1d")[0].open == Decimal("10.05")
+    history = StoredHistory(store, actions=ShareActionFile(new))
+    assert history.panel(["INFY"])["close"]["INFY"].tolist() == [5.275, 10.55]

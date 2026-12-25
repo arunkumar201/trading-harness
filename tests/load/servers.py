@@ -103,13 +103,9 @@ def _connects(port: int) -> bool:
         return True
 
 
-def _start(servers: Servers, setup: dict[str, Any]) -> None:
-    folder, python = servers.folder, sys.executable
-    redis, database, market, core = (free_port() for _ in range(4))
-    servers.start(
-        "redis",
-        [find("redis-server"), "--port", str(redis), "--bind", "127.0.0.1", "--save", ""],
-    )
+def start_postgres(servers: Servers) -> int:
+    """An empty PostgreSQL in the folder of this run. Returns its port."""
+    folder, database = servers.folder, free_port()
     data = folder / "postgres"
     data.mkdir()
     user = None
@@ -131,8 +127,19 @@ def _start(servers: Servers, setup: dict[str, Any]) -> None:
         + [part for name, value in options.items() for part in ("-c", f"{name}={value}")],
         user,
     )
-    servers.wait("redis", lambda: _connects(redis))
     servers.wait("postgres", lambda: _connects(database))
+    return database
+
+
+def _start(servers: Servers, setup: dict[str, Any]) -> None:
+    folder, python = servers.folder, sys.executable
+    redis, market, core = (free_port() for _ in range(3))
+    servers.start(
+        "redis",
+        [find("redis-server"), "--port", str(redis), "--bind", "127.0.0.1", "--save", ""],
+    )
+    database = start_postgres(servers)
+    servers.wait("redis", lambda: _connects(redis))
 
     env = {
         "SETUP": json.dumps(setup),

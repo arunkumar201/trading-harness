@@ -1,10 +1,11 @@
-import { LoaderCircle, LogOutIcon } from "lucide-react";
+import { InfoIcon, LoaderCircle, LogOutIcon } from "lucide-react";
 import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useSession } from "@/api/queries";
 import { PasswordField } from "@/components/password-field";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +14,15 @@ import { useAdminAction } from "@/features/session/use-admin-action";
 import { useSignOut } from "@/features/session/use-sign-out";
 
 import { AuthFrame } from "./auth-frame";
-import { isLongEnough, MIN_PASSWORD, PasswordForm } from "./password-form";
+import {
+  checkPasswordPair,
+  EMPTY_PASSWORD_CHECK,
+  isLongEnough,
+  MIN_PASSWORD,
+  type PasswordCheck,
+  PasswordForm,
+  PasswordGuidance,
+} from "./password-form";
 import { TwoStepSetupFlow } from "./two-step-setup";
 
 export const USER_NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
@@ -97,8 +106,12 @@ export function FirstAdmin({ onSignedIn, onSkip }: SetupProps) {
   const password = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const [check, setCheck] = useState<PasswordCheck>(EMPTY_PASSWORD_CHECK);
   const [problem, setProblem] = useState<{ in: "name" | "password" | "again"; text: string }>();
   useEffect(() => nameField.current?.focus(), []);
+
+  const look = () =>
+    setCheck(checkPasswordPair(password.current?.value ?? "", again.current?.value ?? ""));
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -131,7 +144,7 @@ export function FirstAdmin({ onSignedIn, onSkip }: SetupProps) {
           <Button variant="ghost" size="sm" className="-ml-2 w-fit" onClick={onSkip}>
             {owner ? "Not now" : "Continue without an account"}
           </Button>
-          <p>
+          <p className="text-xs">
             {owner
               ? "You can do this later from the account menu. Until then only the owner password works."
               : "Only this computer can open the app until there is an account. You can make one later from the account menu."}
@@ -165,7 +178,7 @@ export function FirstAdmin({ onSignedIn, onSkip }: SetupProps) {
             </p>
           )}
           {!errorIn("name") && (
-            <p id={`${id}-name-hint`} className="text-muted-foreground">
+            <p id={`${id}-name-hint`} className="text-xs text-muted-foreground">
               You sign in with it. No spaces, such as asha.rao.
             </p>
           )}
@@ -176,7 +189,7 @@ export function FirstAdmin({ onSignedIn, onSkip }: SetupProps) {
           autoComplete="new-password"
           readOnly={action.busy}
           error={errorIn("password")}
-          hint={`${MIN_PASSWORD} characters or more. Four random words work well.`}
+          onInput={look}
         />
         <PasswordField
           label="Password again"
@@ -184,7 +197,9 @@ export function FirstAdmin({ onSignedIn, onSkip }: SetupProps) {
           autoComplete="new-password"
           readOnly={action.busy}
           error={errorIn("again")}
+          onInput={look}
         />
+        <PasswordGuidance check={check} />
         <Button ref={button} type="submit" disabled={action.busy}>
           {action.busy && <LoaderCircle className="animate-spin" aria-hidden />}
           {action.busy ? "Making the account" : "Make the account"}
@@ -203,11 +218,14 @@ export function NotSetUp({ onRetry }: { onRetry: () => void }) {
       lead="Nobody has an account here, so it only opens on the computer that it runs on."
       footer="If someone else runs it for you, ask them to do this."
     >
-      <div className="grid gap-3">
-        <p className="text-muted-foreground">
-          If you run it, open it on that computer and make the first admin account there. The README
-          has the other ways, under “The first sign-in”.
-        </p>
+      <div className="grid gap-4">
+        <Alert variant="info" role="status">
+          <InfoIcon aria-hidden />
+          <AlertDescription>
+            If you run it, open it on that computer and make the first admin account there. The
+            README has the other ways, under “The first sign-in”.
+          </AlertDescription>
+        </Alert>
         <Button variant="outline" className="w-fit" onClick={onRetry}>
           Look again
         </Button>

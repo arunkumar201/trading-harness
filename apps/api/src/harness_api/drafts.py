@@ -79,6 +79,31 @@ class Drafts:
         log.info("order_drafted", draft=draft_id)
         return {**saved, "expires_at": saved["expires_at"].isoformat()}
 
+    async def waiting(self) -> list[dict[str, Any]]:
+        """The caller's own drafts that a person can still confirm, newest first."""
+        async with self._sessions() as session:
+            rows = await session.scalars(
+                select(OrderDraftRow)
+                .where(
+                    OrderDraftRow.account_id == self._account_id,
+                    OrderDraftRow.owner_id == caller().owner,
+                    OrderDraftRow.status == "OPEN",
+                    OrderDraftRow.expires_at > datetime.now(UTC),
+                )
+                .order_by(OrderDraftRow.created_at.desc())
+            )
+            return [
+                {
+                    "id": row.id,
+                    "ticket": row.ticket,
+                    "estimated_value": row.estimated_value,
+                    "estimated_charges": row.estimated_charges,
+                    "draft_hash": self._hash(row.ticket),
+                    "expires_at": row.expires_at,
+                }
+                for row in rows
+            ]
+
     def _hash(self, ticket: dict[str, Any]) -> str:
         return draft_hash(self._account_id, OrderTicket.model_validate(ticket))
 
