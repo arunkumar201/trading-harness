@@ -21,8 +21,8 @@ import { chartTime } from "./series-data";
 import type { ChartStyle, IndicatorSettings } from "./settings";
 import type { StudyValues } from "./studies";
 import { formatCrosshairTime, formatTick } from "./time";
-import type { PaperActivity } from "./trades";
-import { carryRange, revealBar, zoomRange, type LogicalRange } from "./view-range";
+import { tradeMarkers, type PaperActivity, type Trade } from "./trades";
+import { carryRange, revealBar, spanRange, zoomRange, type LogicalRange } from "./view-range";
 
 /** Wide enough to tell candles apart, so a long history opens on its newest part. */
 const BAR_WIDTH = 7;
@@ -63,6 +63,7 @@ export class ChartEngine {
   private hovered: number | null = null;
   /** How many bars the canvas holds. The model can be ahead of it. */
   private drawn = 0;
+  private shownTrade: object | null = null;
   private stale = false;
 
   constructor(container: HTMLElement, options: EngineOptions) {
@@ -125,6 +126,15 @@ export class ChartEngine {
     this.report();
   }
 
+  /** A closed one-minute bar that changed takes the place of the old one, or joins the others. */
+  correct(symbol: string, bar: Bar): void {
+    const { model } = this;
+    if (!model?.shows(symbol, "1m")) return;
+    const others = model.bars.filter(({ time }) => time !== bar.time);
+    const bars = [...others, bar].sort((a, b) => a.time - b.time);
+    this.load({ symbol, timeframe: "1m", bars });
+  }
+
   /** Counts every quote, also the ones that arrive between frames or in a hidden tab. */
   receive(quote: Quote): void {
     if (this.model?.apply(quote)) this.stale = true;
@@ -184,6 +194,18 @@ export class ChartEngine {
     const moved = range && revealBar(range, barIndexAt(time, bars, timeframe));
     if (moved && moved !== range) scale.setVisibleLogicalRange(moved);
     this.price.showCrosshair(price, chartTime(time, timeframe));
+  }
+
+  /** Brings a trade's bars into view, once: fresh data must not undo where the person went next. */
+  showTrade(trade: readonly Trade[]): void {
+    if (!this.model || trade === this.shownTrade) return;
+    this.shownTrade = trade;
+    const { bars, timeframe } = this.model;
+    const at = tradeMarkers(trade, bars, timeframe).map(({ time }) =>
+      barIndexAt(time, bars, timeframe),
+    );
+    if (!at.length) return;
+    this.chart.timeScale().setVisibleLogicalRange(spanRange(Math.min(...at), Math.max(...at)));
   }
 
   hideCursor(): void {

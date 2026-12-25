@@ -44,6 +44,7 @@ import {
 import { goalList, goalReport, goalRuns } from "./goal-shapes";
 import { ideaBriefs, leadRecord, leadRuleTest, leads, leadMessages } from "./lead-shapes";
 import { layout, layoutList, savedWatchlist, workspaceState } from "./layout-shapes";
+import { listingLookup, listingSearch } from "./listing-shapes";
 import { macroDetail, macroList } from "./macro-shapes";
 import {
   experimentDetail,
@@ -201,6 +202,14 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     listInstruments: ({ signal } = {}) =>
       http.json("/api/v1/market/instruments", instrumentList, { signal }),
+    searchListings: (query, { signal, limit } = {}) => {
+      const asked = new URLSearchParams({ q: query, ...(limit && { limit: String(limit) }) });
+      return http.json(`/api/v1/market/search?${asked}`, listingSearch, { signal });
+    },
+    getListings: (symbols, { signal } = {}) => {
+      const asked = new URLSearchParams({ symbols: symbols.join(",") });
+      return http.json(`/api/v1/market/listings?${asked}`, listingLookup, { signal });
+    },
     getOverview: ({ signal } = {}) =>
       http.json("/api/v1/market/overview", marketOverview, { signal }),
     getRegime: ({ signal } = {}) => http.json("/api/v1/market/regime", marketRegime, { signal }),

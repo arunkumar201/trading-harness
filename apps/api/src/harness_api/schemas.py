@@ -277,6 +277,41 @@ class InstrumentList(BaseModel):
     meta: DataMeta
 
 
+class ListingView(BaseModel):
+    """One share on one exchange, as the exchange's list names it."""
+
+    symbol: str
+    name: str
+    exchange: Literal["NSE", "BSE"]
+    isin: str | None
+    scrip_code: str | None
+    status: Literal["listed", "delisted"]
+    has_prices: bool = Field(description="Whether real prices of it are stored.")
+    last_price_date: date | None
+
+
+class ListingDirectory(BaseModel):
+    """Where the list of shares comes from."""
+
+    source: str | None
+    """None until a list was synced."""
+    as_of: date | None
+    count: int
+    synthetic: bool
+
+
+class ListingSearch(BaseModel):
+    results: list[ListingView]
+    directory: ListingDirectory
+
+
+class ListingLookup(BaseModel):
+    listings: list[ListingView]
+    invented: list[str]
+    """Those asked for that are made-up demo companies, while the prices are real."""
+    directory: ListingDirectory
+
+
 Interval = Literal["1m", "5m", "15m", "1h"]
 
 
@@ -296,6 +331,8 @@ class BarSeries(BaseModel):
     bars: list[Bar] | list[IntradayBar]
     """``Bar`` for ``1d``, else ``IntradayBar``."""
     meta: DataMeta
+    label: str | None = None
+    """Said on the chart. Set when the bars are not the stored ones, such as Yahoo's."""
 
 
 class LiveQuote(BaseModel):
@@ -1803,6 +1840,16 @@ class LeadTotal(BaseModel):
     enough: bool
 
 
+class LeadEvenings(BaseModel):
+    """The trading days since the first saved list, and those whose evening saved none."""
+
+    saved: int
+    expected: int
+    """``saved`` and the missed ones. A day whose list can still be saved is not yet counted."""
+    missing: list[date]
+    """Newest first. A list is never made later, because it would know how the day went."""
+
+
 class LeadRecordView(BaseModel):
     synthetic: bool
     needed: int
@@ -1811,6 +1858,7 @@ class LeadRecordView(BaseModel):
     rows: list[LeadRecordRow]
     count: int
     """Leads in all, of which ``rows`` is one page."""
+    evenings: LeadEvenings
 
 
 class IdeaPoint(BaseModel):

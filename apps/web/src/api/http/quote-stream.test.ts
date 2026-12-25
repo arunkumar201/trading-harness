@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HarnessApi } from "../client";
-import type { FeedState, QuoteBatch } from "../types";
+import type { BarCorrection, FeedState, QuoteBatch } from "../types";
 import {
   dailyBars,
   eventStream,
@@ -28,17 +28,25 @@ const batch = (last: number, time?: string | number) => ({
   quotes: [quote(last, time)],
   meta: META,
 });
+const correction = {
+  symbol: "TCS",
+  interval: "1m",
+  bar: { time: "2026-12-21T04:30:00Z", open: 10, high: 12, low: 9, close: 11, volume: 700 },
+};
 
 function listen(api: HarnessApi, symbols = ["TCS"]) {
   const states: [FeedState, string?][] = [];
   const batches: QuoteBatch[] = [];
+  const corrected: BarCorrection[] = [];
   let alive = 0;
   const stop = api.streamQuotes(symbols, {
     onQuotes: (next) => void batches.push(next),
+    onCorrected: (next) => void corrected.push(next),
     onAlive: () => void (alive += 1),
     onState: (state, detail) => void states.push(detail ? [state, detail] : [state]),
   });
-  return { states, batches, stop, alive: () => alive, names: () => states.map(([state]) => state) };
+  const names = () => states.map(([state]) => state);
+  return { states, batches, corrected, stop, alive: () => alive, names };
 }
 
 const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
@@ -90,6 +98,40 @@ describe("the live stream", () => {
     feed.stop();
   });
 
+  it("asks for a long list in streams of at most 500 symbols, which count as one", async () => {
+    const names = Array.from({ length: 501 }, (_, n) => `X${n}`);
+    const streams = Array.from({ length: 4 }, eventStream);
+    const { fetch, calls, paths } = fakeBackend(
+      () => streams[calls.length - 1]?.response ?? "hang",
+    );
+    const feed = listen(createHttpApi({ fetch }), names);
+    await settle();
+    const asked = () => paths().map((path) => path.split("=")[1]?.split(","));
+    expect(asked()).toEqual([names.slice(0, 500), ["X500"]]);
+    streams[0]?.send("quotes", batch(1));
+    await settle();
+    expect([feed.names(), feed.batches]).toEqual([["connecting"], []]);
+    streams[1]?.send("quotes", batch(2));
+    await settle();
+    expect(feed.names()).toEqual(["connecting", "live"]);
+    expect(feed.batches.map(({ quotes }) => quotes[0]?.last)).toEqual([1, 2]);
+    // One lost part starts both again, so no price goes on next to others that stand still.
+    streams[1]?.fail();
+    await settle();
+    expect(feed.names().at(-1)).toBe("offline");
+    expect(streams[0]?.state.cancelled).toBe(true);
+    await settle(1000);
+    expect(asked().slice(2)).toEqual([names.slice(0, 500), ["X500"]]);
+    streams[2]?.send("quotes", batch(3));
+    streams[3]?.send("quotes", batch(4));
+    await settle();
+    expect(feed.names().at(-1)).toBe("live");
+    feed.stop();
+    await settle();
+    expect(streams.slice(2).map(({ state }) => state.cancelled)).toEqual([true, true]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("treats a bad price or a mistaken unit as a fault, not as a price", async () => {
     for (const bad of [{ quotes: [{ symbol: "TCS" }], meta: META }, batch(1, 1_798_000_000)]) {
       const stream = eventStream();
@@ -101,6 +143,67 @@ describe("the live stream", () => {
       expect(feed.names().at(-1)).toBe("offline");
       feed.stop();
     }
+  });
+
+  it("connects again when a number is missing, and keeps the prices it has", async () => {
+    const streams = [eventStream(), eventStream()];
+    const { fetch, calls } = fakeBackend(() => streams[calls.length - 1]?.response ?? "hang");
+    const feed = listen(createHttpApi({ fetch }));
+    streams[0]?.send("quotes", { seq: 1, ...batch(10) });
+    streams[0]?.send("bar.corrected", { seq: 2, ...correction });
+    streams[0]?.send("bar.corrected", { seq: 4, ...correction });
+    streams[0]?.send("quotes", { seq: 5, ...batch(11) });
+    await settle();
+    expect(streams[0]?.state.cancelled).toBe(true);
+    expect(feed.states.at(-1)).toEqual(["offline", expect.stringMatching(/Catching up/)]);
+    // Nothing from the broken stream counts any more.
+    expect([feed.batches.length, feed.corrected.length]).toEqual([1, 1]);
+    await settle(1000);
+    expect(calls).toHaveLength(2);
+    streams[1]?.send("quotes", { seq: 1, ...batch(12) });
+    await settle();
+    expect(feed.states.at(-1)).toEqual(["live"]);
+    expect(feed.batches.map(({ quotes }) => quotes[0]?.last)).toEqual([10, 12]);
+    feed.stop();
+  });
+
+  it("takes a corrected one-minute bar, with its time in Unix seconds", async () => {
+    const stream = eventStream();
+    const { fetch, calls } = fakeBackend(() => stream.response);
+    const feed = listen(createHttpApi({ fetch }));
+    stream.send("quotes", { seq: 1, ...batch(10) });
+    stream.send("bar.corrected", { seq: 2, ...correction, symbol: "NSE:TCS" });
+    await settle();
+    expect(feed.corrected).toEqual([
+      {
+        symbol: "TCS",
+        interval: "1m",
+        bar: {
+          time: Date.parse("2026-12-21T04:30:00Z") / 1000,
+          open: 10,
+          high: 12,
+          low: 9,
+          close: 11,
+          volume: 700,
+        },
+      },
+    ]);
+    expect(calls).toHaveLength(1);
+    feed.stop();
+  });
+
+  it("counts the numbers of each part of a long list on its own", async () => {
+    const names = Array.from({ length: 501 }, (_, n) => `X${n}`);
+    const streams = [eventStream(), eventStream()];
+    const { fetch, calls } = fakeBackend(() => streams[calls.length - 1]?.response ?? "hang");
+    const feed = listen(createHttpApi({ fetch }), names);
+    await settle();
+    for (const seq of [1, 2])
+      for (const part of streams) part.send("quotes", { seq, ...batch(seq) });
+    await settle();
+    expect(feed.names()).toEqual(["connecting", "live"]);
+    expect(feed.batches).toHaveLength(4);
+    feed.stop();
   });
 
   it("connects again when the connection goes silent", async () => {
@@ -195,6 +298,7 @@ describe("without a stream", () => {
         volume: 1002,
         time: Date.parse("2026-12-21T15:30:00+05:30"),
         is_close: true,
+        source: "NSE",
       },
     ]);
     const tcs = () => paths().filter((path) => path.includes("/TCS")).length;

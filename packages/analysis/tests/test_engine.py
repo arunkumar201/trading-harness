@@ -120,6 +120,16 @@ def test_price_goes_stale_when_nothing_arrives() -> None:
     assert made.view(NAME).status == "stale"
 
 
+def test_a_price_said_again_as_stale_ends_live_at_once() -> None:
+    made, _ = engine()
+    made.on_quote(quote("10:00:00", 141.0))
+    again = quote("10:00:00", 141.0, seq=2, quality=Quality.STALE)
+    assert made.on_quote(again), "listeners have to hear of it"
+    assert (made.view(NAME).status, made.view(NAME).price) == ("stale", 141.0)
+    assert made.on_quote(quote("10:00:01", 142.0, seq=3))
+    assert made.view(NAME).status == "live" and made.rejected == 0
+
+
 def test_quiet_after_the_last_minute_is_the_close() -> None:
     made, clock = engine()
     made.on_quote(quote("15:29:30", 141.0))

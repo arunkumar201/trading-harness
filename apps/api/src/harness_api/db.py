@@ -1230,6 +1230,47 @@ class DailyPriceDayRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class ListingRow(Base):
+    """One share on one exchange, as its lists name it. The same for everyone, and never deleted."""
+
+    __tablename__ = "listings"
+    __table_args__ = (
+        UniqueConstraint("exchange", "isin", name="uq_listings_isin"),
+        Index("ix_listings_symbol", "symbol"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # ours: a split changes the ISIN
+    exchange: Mapped[str] = mapped_column(String(3))
+    symbol: Mapped[str] = mapped_column(String(40))  # as the app writes it: INFY, BSE:INFY
+    ticker: Mapped[str] = mapped_column(String(32))
+    scrip_code: Mapped[str | None] = mapped_column(String(16))  # BSE only
+    isin: Mapped[str] = mapped_column(String(12))
+    name: Mapped[str] = mapped_column(String(200))
+    series: Mapped[str] = mapped_column(String(8))
+    board: Mapped[str] = mapped_column(String(4))  # main or sme
+    status: Mapped[str] = mapped_column(String(8))  # listed or delisted
+    first_seen: Mapped[date] = mapped_column(Date)
+    last_seen: Mapped[date] = mapped_column(Date)
+    missed_syncs: Mapped[int]
+    old_tickers: Mapped[list[str]] = mapped_column(JsonColumn)
+    source: Mapped[str] = mapped_column(String(32))
+
+
+class ListingSyncRow(Base):
+    """One exchange's list, taken in or refused."""
+
+    __tablename__ = "listing_syncs"
+
+    id: Mapped[int] = mapped_column(Sequence64, primary_key=True)
+    at: Mapped[datetime] = mapped_column(UtcDateTime)
+    exchange: Mapped[str] = mapped_column(String(3))
+    source: Mapped[str] = mapped_column(String(32))
+    file_date: Mapped[date] = mapped_column(Date)
+    counts: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
+    result: Mapped[str] = mapped_column(String(8))  # ok or refused
+    detail: Mapped[str] = mapped_column(Text)
+
+
 class WorldEventRow(Base):
     """A news story or world event as it was when this app first had it, see ``world_events``."""
 

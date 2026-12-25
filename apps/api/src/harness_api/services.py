@@ -89,7 +89,7 @@ from harness_api.lead_messages import LeadMessages
 from harness_api.lead_tests import LeadTests
 from harness_api.leads import LeadStore
 from harness_api.limits import RateLimits
-from harness_api.live import build_analysis, live_prices
+from harness_api.live import build_analysis, live_prices, real_source_set_up
 from harness_api.mail import Mail
 from harness_api.mcp_keys import McpKeys
 from harness_api.mcp_server import mcp_sessions
@@ -316,6 +316,7 @@ async def build_services(
         provider,
         settings.live_sample_ticks_per_second,
         settings.redis_url.get_secret_value() if settings.redis_url else None,
+        real_source=real_source_set_up(settings),
     )
     trades = sample_trades(provider, settings, prices, overrides.clock)
     paper_options: dict[str, Any] = {
@@ -418,7 +419,7 @@ async def build_services(
     registry.register(ProposalConnector(provider))
     registry.register(ScreenConnector(provider))
     leads = LeadStore(sessions)
-    registry.register(LeadConnector(leads, provider))
+    registry.register(LeadConnector(leads, provider, overrides.clock))
     brokers = BrokerConnections(
         sessions,
         audit,

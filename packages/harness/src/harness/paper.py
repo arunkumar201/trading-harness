@@ -70,7 +70,8 @@ from harness.execution.rules import BlockReason, band_block, band_limits, market
 from harness.intraday import OpenSession, Trade
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.limit_use import RiskView, limit_uses
-from harness.market import MarketDataProvider, ShareAction, listings
+from harness.market import MarketDataProvider, NoPrices, ShareAction, listings
+from harness.markets import US_MARKETS
 from harness.money import PAISE, ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
@@ -98,6 +99,9 @@ from harness.tools import ToolError
 
 KEEP_ORDERS = 1000
 SHOW_ORDERS = 100
+_NO_SESSION = date(1990, 1, 1)
+"""The session of an account made while no price is stored. It is in no event and no record of
+performance: the first stored price replaces it."""
 STATE_VERSION = 2
 SYSTEM = Actor(ActorKind.SYSTEM, "system")
 
@@ -328,7 +332,7 @@ class PaperAccount:
         self._ledger = Ledger.start(self.starting_cash)
         self._book = _Book(
             cash=self.starting_cash,
-            session=session or provider.last_session(),
+            session=session or _newest_session(provider),
             day_start_equity=self.starting_cash,
             peak_equity=self.starting_cash,
         )
@@ -960,8 +964,16 @@ class PaperAccount:
 
     def _catch_up(self) -> None:
         book = self._book
-        newest = max(self._provider.last_session(), self._traded_on or book.session)
+        try:
+            newest = max(self._provider.last_session(), self._traded_on or book.session)
+        except NoPrices:
+            if book.positions or self._working():
+                raise
+            return  # an account with nothing at stake has nothing to mark
         if newest <= book.session:
+            return
+        if book.session == _NO_SESSION:  # its first stored price: it starts like a new account
+            book.session = self._day = newest
             return
         symbols = sorted({o.symbol for o in self._working()} | set(book.positions))
         if symbols:
@@ -1883,8 +1895,20 @@ def _from_version_1(
     }
 
 
+def _newest_session(provider: MarketDataProvider) -> date:
+    """A new account's session. Without it a fresh install could not stop trading, or start."""
+    try:
+        return provider.last_session()
+    except NoPrices:
+        return _NO_SESSION
+
+
 def _symbol(ticket: OrderTicket) -> str:
-    return ticket.symbol.strip().upper()
+    symbol = ticket.symbol.strip().upper()
+    market = US_MARKETS.get(symbol.partition(":")[0])
+    if market is not None and not market.takes_orders:
+        raise ToolError(f"{market.name} takes no orders here. Nothing was placed.")
+    return symbol
 
 
 def _ratio(action: ShareAction) -> Fraction:

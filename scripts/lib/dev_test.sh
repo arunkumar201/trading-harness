@@ -22,7 +22,7 @@ printf '#!/bin/sh\nprintenv OPENQUANT_DATA_DIR >"%s/data_dir"\nwhile [ ! -s "%s/
 echo OPENQUANT_DATA_DIR=/from/dotenv >"$tmp/.env"
 chmod +x "$tmp/bin/pnpm" "$tmp/bin/uv" "$tmp/apps/web/node_modules/.bin/vite"
 
-(unset OPENQUANT_DATA_DIR && PATH="$tmp/bin:$PATH" "$tmp/scripts/dev.sh" >/dev/null 2>&1) || true
+(unset OPENQUANT_DATA_DIR MARKET_PROVIDER && PATH="$tmp/bin:$PATH" "$tmp/scripts/dev.sh" >"$tmp/log" 2>&1) || true
 
 if kill -0 "$(cat "$tmp/web.pid")" 2>/dev/null; then
   die "scripts/dev.sh stopped but left the web server running"
@@ -31,3 +31,6 @@ say "scripts/dev.sh stops the web server with it"
 
 [ "$(cat "$tmp/data_dir")" = /from/dotenv ] || die "scripts/dev.sh ignores OPENQUANT_DATA_DIR in .env"
 say "scripts/dev.sh reads OPENQUANT_DATA_DIR from .env"
+
+grep -qF "made-up companies" "$tmp/log" || die "scripts/dev.sh does not say that the app shows made-up companies"
+say "scripts/dev.sh says when .env still has the sample companies"

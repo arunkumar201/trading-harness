@@ -29,6 +29,7 @@ from harness.calendar import SessionCalendar
 from harness.market import MarketDataProvider
 from harness.tools import Health, Tool, ToolResult
 from harness_market import Flag
+from harness_market import Quality as PriceQuality
 from harness_market import Quote as LiveQuote
 from harness_monitoring.clock import SystemClock
 from harness_monitoring.db import STORAGE_ERRORS
@@ -250,6 +251,9 @@ class Alerts:
 
     async def _judge(self, quotes: Sequence[LiveQuote]) -> None:
         for quote in quotes:
+            # The alert checks can't see the quality, so a doubtful price stops here.
+            if quote.quality in (PriceQuality.STALE, PriceQuality.SUSPECT):
+                continue
             try:
                 self.service.on_quote(to_quote(quote))
             except STORAGE_ERRORS as error:  # the next quote tries again

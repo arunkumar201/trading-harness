@@ -2,12 +2,14 @@
 
 Prices end on a fixed day, so the run is the same on any date. A test writes a command to stdin:
 ``next-session`` closes one more trading day, ``expire`` ages every login past its end, and ``idle``
-leaves each 45 seconds until it ends for lack of use.
+leaves each 45 seconds until it ends for lack of use. ``STOCKS`` in the environment is how many
+stocks there are, for a test that needs more than the sample companies.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import sqlite3
 import sys
 import threading
@@ -20,6 +22,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 from harness.calendar import IST
+from harness.domain import Instrument
 from harness.market import SyntheticProvider
 from harness_api.app import create_app
 from harness_api.services import Overrides
@@ -32,6 +35,12 @@ FIRST_SESSION = date(2026, 12, 18)
 
 
 class Demo(SyntheticProvider):
+    def __init__(self, end: date, stocks: int) -> None:
+        super().__init__(end=end)
+        for n in range(stocks - len(self._instruments)):
+            name = f"MORE{n:03d}"
+            self._instruments.append(Instrument(symbol=name, name=f"{name} (demo)", sector="More"))
+
     def next_session(self) -> None:
         assert self._end is not None
         self._end = self._calendar.next_session(self._end)
@@ -93,7 +102,8 @@ def with_backtest_worker(app: FastAPI) -> None:
 
 def main() -> None:
     port, database = int(sys.argv[1]), Path(sys.argv[2])
-    provider, clock = Demo(end=FIRST_SESSION), Clock()
+    provider = Demo(FIRST_SESSION, stocks=int(os.environ.get("STOCKS", "0")))
+    clock = Clock()
     app = create_app(
         Settings(database_url=f"sqlite:///{database}"),
         Overrides(

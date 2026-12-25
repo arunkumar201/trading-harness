@@ -11,7 +11,7 @@ Only adds, so the version before this one keeps working next to it. It was numbe
 that it follows were.
 
 Revision ID: 0095
-Revises: 0114
+Revises: 0115
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from alembic import op
 from harness_api.migrations.isolation import isolate
 
 revision = "0095"
-down_revision = "0114"
+down_revision = "0115"
 branch_labels = None
 depends_on = None
 

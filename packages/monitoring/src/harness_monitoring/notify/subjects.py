@@ -23,6 +23,7 @@ _TRIGGERS: Mapping[str, Subject] = {
     "event": "news",
     "stale_feed": "feed",
     "daily_loss": "account",
+    "forecast_change": "forecast",
 }
 _KINDS: Mapping[str, Subject] = {"thesis": "forecast", "model": "forecast"}
 

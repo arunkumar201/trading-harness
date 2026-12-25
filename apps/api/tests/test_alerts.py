@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterable
+from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from api_support import PROVIDER, Client, Connect, ScriptedModel, Step, client_for, until
@@ -14,14 +16,19 @@ from harness.calendar import SessionCalendar
 from harness_api import alerts
 from harness_api.alert_storage import FileHome
 from harness_api.context import FIRST_ORGANISATION
+from harness_api.live import Feed
 from harness_api.settings import Settings
 from harness_api.worker import __main__ as worker
+from harness_market import InstrumentId, LiveHub, Phase, Quality
+from harness_market import Quote as LiveQuote
+from harness_market.session import IST
 from harness_monitoring.alerts.rules import AlertSpec
 from harness_monitoring.harness_bridge import HarnessCalendar, ProviderHistory
 from harness_monitoring.notify.base import Notification
-from harness_monitoring.notify.settings import SettingsError
+from harness_monitoring.notify.settings import NotifySettings, SettingsError
 from harness_monitoring.notify.webhook import WebhookChannel
 from harness_monitoring.service import MonitoringService
+from harness_monitoring.tools import MonitoringTools
 from pydantic import ValidationError
 
 SYMBOL = "ZELQORA"
@@ -326,3 +333,45 @@ def test_the_example_settings_send_nothing() -> None:
     settings = Settings(_env_file=example)  # type: ignore[call-arg]  # pydantic-settings takes it
     missing = settings.notify.describe_missing()
     assert all(missing[name] for name in ("telegram", "email", "webhook"))
+
+
+@pytest.mark.parametrize("doubt", [Quality.SUSPECT, Quality.STALE])
+async def test_a_doubtful_price_fires_no_alert(tmp_path: Path, doubt: Quality) -> None:
+    opened = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    hub = LiveHub()
+    prices = cast(Feed, SimpleNamespace(hub=hub, clock=lambda: opened + timedelta(seconds=2)))
+    home = FileHome(tmp_path / "monitoring.db")
+    run = alerts.open_alerts(home, FIRST_ORGANISATION, PROVIDER, prices, NotifySettings())
+    tools = MonitoringTools(run.service)
+    below = {"kind": "price_level", "side": "below", "level": "1350"}
+    alert = {"name": "Low", "instrument_id": "NSE:INFY", "trigger": below}
+    tools.call("create_alert", alert, actor="test")
+
+    def price(value: int, second: int, quality: Quality) -> LiveQuote:
+        at = opened + timedelta(seconds=second)
+        name = InstrumentId("NSE:INFY")
+        phase = Phase.CONTINUOUS
+        return LiveQuote(name, Decimal(value), at, at, phase, "test", 1, quality=quality)
+
+    def told() -> list[dict[str, Any]]:
+        found = tools.call("list_notifications", {}, actor="test").data
+        return list(found["notifications"])
+
+    async def listening() -> bool:
+        return hub.subscribers == 1
+
+    async def came() -> bool:
+        return bool(told())
+
+    run.start()
+    try:
+        await until(listening)
+        hub.publish_quote(price(140, 0, doubt))
+        await asyncio.sleep(0.05)  # taken on its own: the hub keeps one price of a stock
+        hub.publish_quote(price(1340, 1, Quality.OK))
+        await until(came)
+        (found,) = told()
+        assert "₹1,340.00" in found["title"], found
+    finally:
+        await run.close()
+        home.close()

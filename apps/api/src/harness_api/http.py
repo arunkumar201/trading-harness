@@ -13,6 +13,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from harness.tools import ToolError
+from harness_market import NoPrices
 from opentelemetry.trace import Span, StatusCode
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
@@ -294,7 +295,8 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(503, "unavailable", DATABASE_DOWN)
 
     async def on_tool_error(_: Request, exc: Exception) -> Response:
-        return error_response(400, "tool_error", str(exc))
+        code: ErrorCode = "no_prices_loaded" if isinstance(exc, NoPrices) else "tool_error"
+        return error_response(400, code, str(exc))
 
     async def on_validation(_: Request, exc: Exception) -> Response:
         assert isinstance(exc, RequestValidationError)  # noqa: S101

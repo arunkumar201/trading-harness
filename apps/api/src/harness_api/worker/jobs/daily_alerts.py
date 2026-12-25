@@ -122,9 +122,11 @@ class DailyAlerts:
 
     def _loaded(self, day: date) -> bool:
         try:
-            one = self._provider.instruments()[0].symbol
+            priced = self._provider.instruments()
+            if not priced:  # a fresh install: nothing is loaded
+                return False
             # Every stock has a row for each day in the files, also one that didn't trade.
-            return len(self._provider.panel([one], day, day)["close"]) == 1
+            return len(self._provider.panel([priced[0].symbol], day, day)["close"]) == 1
         except ToolError:  # nothing is loaded at all
             return False
 

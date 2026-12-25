@@ -37,8 +37,7 @@ AWARE = datetime(2026, 12, 22, 10, 0, tzinfo=IST)
 paise = st.integers(min_value=-(10**14), max_value=10**14).map(lambda n: Decimal(n).scaleb(-2))
 amounts = paise.map(Money)
 breakdowns = st.builds(
-    ChargeBreakdown,
-    **{name: amounts for name in ChargeBreakdown.model_fields},
+    ChargeBreakdown, items=st.dictionaries(st.sampled_from(["stt", "dp", "taf"]), amounts)
 )
 
 
@@ -120,7 +119,7 @@ def test_money_written_to_json_and_read_back_is_equal(value: Money) -> None:
 @given(st.lists(breakdowns, max_size=20))
 def test_adding_charges_never_loses_a_paisa(parts: list[ChargeBreakdown]) -> None:
     together = sum(parts, ChargeBreakdown())
-    paise_in = sum(int(getattr(p, f) * 100) for p in parts for f in ChargeBreakdown.model_fields)
+    paise_in = sum(int(item * 100) for p in parts for item in p.items.values())
     assert int(together.total * 100) == paise_in
 
 

@@ -1,4 +1,5 @@
-"""The alert engine: takes quotes, events and account figures. One alert for each occurrence.
+"""The alert engine: takes quotes, events, account figures and forecasts.
+One alert for each occurrence.
 
 How "once" holds, also across restarts and two engines on one storage:
 
@@ -23,6 +24,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, NamedTuple
 
 from ..calendar import CalendarError, Session, TradingCalendar
@@ -33,7 +35,7 @@ from ..notify.inapp import IN_APP
 from ..notify.outbox import Outbox
 from ..ops.audit import AuditLog
 from ..ops.metrics import Metrics
-from ..types import AccountDay, MarketEvent, Quote
+from ..types import AccountDay, ForecastUpdate, MarketEvent, Quote
 from .bars import Bar, BarBuilder
 from .checks import (
     BarCheck,
@@ -54,6 +56,7 @@ from .rules import (
     AlertSpec,
     DailyLoss,
     EventMatch,
+    ForecastChange,
     IndicatorCondition,
     Interval,
     PercentMove,
@@ -115,7 +118,7 @@ class _Book:
 
 @dataclass(slots=True, eq=False)
 class _EventRule:
-    """A rule that no price drives: news, or the account."""
+    """A rule that no price drives: news, the account or a forecast."""
 
     rule: StoredRule
     keywords: re.Pattern[str] | None
@@ -295,6 +298,20 @@ class AlertEngine:
             self._on_fired()
         return firings
 
+    def on_forecast(self, update: ForecastUpdate) -> tuple[Firing, ...]:
+        """Process one new forecast. Fires at most once for each horizon and session. A database
+        error is raised, so that the caller can send it again; a repeat is harmless."""
+        require_aware(update.made_at)
+        if not (0 <= update.probability <= 1 and 0 <= update.previous <= 1):
+            raise ValueError("a forecast's chances must be from 0 to 1")
+        now = self._clock.now()
+        with self._lock:
+            matches = [r for r in self._event_rules if self._changed(r, update, now)]
+            firings = self._fire_forecast(matches, update, now) if matches else ()
+        if firings and self._on_fired:
+            self._on_fired()
+        return firings
+
     def tick(self) -> tuple[Firing, ...]:
         """Call about once a second: closes finished bars, ends expired rules, sees new rules."""
         fired: list[Firing] = []
@@ -372,7 +389,7 @@ class AlertEngine:
         grouped: defaultdict[str, list[StoredRule]] = defaultdict(list)
         events: list[StoredRule] = []
         for rule in rules.values():
-            if isinstance(rule.spec.trigger, EventMatch | DailyLoss):
+            if isinstance(rule.spec.trigger, EventMatch | DailyLoss | ForecastChange):
                 events.append(rule)
             elif rule.spec.instrument_id is not None:
                 grouped[rule.spec.instrument_id].append(rule)
@@ -463,7 +480,7 @@ class AlertEngine:
                 check = IndicatorCheck(trigger)
             case StaleFeed():
                 check = StaleCheck(trigger)
-            case EventMatch() | DailyLoss():
+            case EventMatch() | DailyLoss() | ForecastChange():
                 return None
         # An outage is counted from when the rule was made, so it is never "already true" then.
         judged = saved is not None or isinstance(check, StaleCheck)
@@ -956,6 +973,72 @@ class AlertEngine:
         for entry, _, state in saved:
             entry.states[account.is_sample] = state
             self._metrics.firings.labels("daily_loss").inc()
+        return tuple(firing for _, firing, _ in saved)
+
+    # --- forecasts
+
+    def _changed(self, entry: _EventRule, update: ForecastUpdate, now: datetime) -> bool:
+        spec, trigger = entry.rule.spec, entry.rule.spec.trigger
+        if (
+            not isinstance(trigger, ForecastChange)
+            or spec.instrument_id != update.instrument_id
+            # Another model is another opinion, not a change of one.
+            or update.model_version != update.previous_model_version
+        ):
+            return False
+        state = entry.states[update.is_sample]
+        if spec.repeat == "once" and state.episode:
+            return False
+        # Through text, because 0.6 - 0.5 as floats is a little less than 0.1.
+        moved = abs(Decimal(str(update.probability)) - Decimal(str(update.previous))) * 100
+        changed = update.rises != update.previous_rises or moved >= trigger.points
+        return changed and not self._cooling(spec, state, now)
+
+    def _fire_forecast(
+        self, matches: Sequence[_EventRule], update: ForecastUpdate, now: datetime
+    ) -> tuple[Firing, ...]:
+        symbol = update.instrument_id.partition(":")[2]
+        what = "moved"
+        if update.rises != update.previous_rises:
+            what = "turned up" if update.rises else "turned down"
+        model = _storable(update.model_version)
+        direction = "rise" if update.rises else "fall"
+        saved: list[tuple[_EventRule, Firing, RuleState]] = []
+        with self._store.db.transaction(durable=True):
+            for entry in matches:
+                rule = entry.rule
+                if not self._store.is_current(rule.rule_id, rule.revision) or self._expired(
+                    rule, now
+                ):
+                    continue
+                state = RuleState(True, entry.states[update.is_sample].episode + 1, now)
+                firing = self._save(
+                    rule,
+                    title=f"{symbol} forecast {what}: chance of a gain"
+                    f" {update.previous:.1%} before, {update.probability:.1%} now",
+                    body=f"Over {update.horizon_sessions} sessions from"
+                    f" {update.session:%d %b %Y}, by model {model}. It now expects a"
+                    f" {direction}. A model's estimate, which can be wrong.",
+                    detail={
+                        "trigger": "forecast_change",
+                        "probability": update.probability,
+                        "previous": update.previous,
+                        "horizon_sessions": update.horizon_sessions,
+                        "session": update.session.isoformat(),
+                        "model_version": model,
+                    },
+                    occurrence=f"forecast:{update.horizon_sessions}:{update.session.isoformat()}",
+                    instrument_id=update.instrument_id,
+                    now=now,
+                    market_at=update.made_at,
+                    is_sample=update.is_sample,
+                    state=state,
+                )
+                if firing is not None:
+                    saved.append((entry, firing, state))
+        for entry, _, state in saved:
+            entry.states[update.is_sample] = state
+            self._metrics.firings.labels("forecast_change").inc()
         return tuple(firing for _, firing, _ in saved)
 
     # --- upkeep

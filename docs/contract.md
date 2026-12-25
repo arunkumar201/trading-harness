@@ -56,7 +56,8 @@ All JSON is snake_case. The web app's types come from this API: after a change t
 Money and prices of the paper account are decimal text, such as `"100000000.01"`, because a JSON number
 can't hold every amount: all rupee fields of `AccountSnapshot`, `OrderView`, `OrderTicket`, `RiskLimits` (also
 `tick_size`), `LimitUse` and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
-are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them.
+are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them; the trades of a
+backtest are decimal text too.
 
 Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 `X-Request-ID` is the trace id. The OpenAPI document is at `/api/openapi.json`, behind login.
@@ -76,10 +77,12 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}`. A BSE listing has the symbol `BSE:INFY` and comes after the NSE ones. That symbol works for bars, live prices, orders, alerts and the watchlist. Both listings of a company count as one stock for the largest position and for a stock that is switched off. Rankings, the screener, backtests of every stock and forecasts have each company once, by its NSE prices. Sample prices have both exchanges, `bhavcopy` only NSE |
+| `GET /api/v1/market/search?q=&exchange=NSE\|BSE&limit=10` | `ListingSearch` below: every listed share by name, ticker, scrip code, ISIN, old ticker or common name, the best match first. `limit` is at most 50. An empty `q` gives no results; see [The list of shares](#the-list-of-shares) |
+| `GET /api/v1/market/listings?symbols=INFY,BSE:INFY` | `ListingLookup` below: exactly these symbols, 100 at most, in the order asked. Unknown ones are left out |
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below |
 | `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |
-| `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
+| `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes` and `bar.corrected`: all asked for first, then what changed; see live prices below |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
@@ -151,7 +154,10 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // StatusView {"overall":"ok|limited|problems|down","checked_at","parts":[{"key","title","state":"ok|limited|down|off","detail"}],
 //   "data":[{"key":"daily|live|forecasts|news","title","state":"ok|late|sample|none","as_of":"date"|null,"at":"ISO"|null,"detail"}]}
 //   "off" is what nobody switched on, and is no fault. "down" overall means that nothing can be saved. "limited" background work
-//   means that a job has waited longer than 10 minutes. With the database down, "data" has no forecasts and news.
+//   means that a job has waited longer than 10 minutes. The part `account_check` is the daily check of the paper account
+//   against its trades and prices: "down" when the newest check found a difference, "off" when no worker has made a check
+//   yet. With the database down, "data" has no forecasts and news.
+//   "live" is "late" while the newest real price is stale: the feed is not sending.
 // GuideView {"hidden":bool,"workspace":[{"key","done"}],"you":[{"key","done"}]}. "workspace" is empty unless the caller is an admin,
 //   and "you" has only what the caller's role may do. "done" comes from what is stored, never from a tick.
 
@@ -161,8 +167,29 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // Live prices. With no live feed all three answers are 404 `not_found`: use daily prices. `symbols` takes `INFY`,
 // `NSE:INFY` or `BSE:INFY`. A stock that is unknown, has no live price yet or has no known previous close is left out,
 // so `quotes` can be empty. `open`, `high`, `low` and `volume` count from when the feed started.
-// The stream has no sequence numbers: a new connection starts with every price again. A slow reader skips to the newest
-// price. A price that grows old is sent again with `quality:"stale"`. A comment line comes at least every 15 seconds.
+// Sample prices have a live feed by themselves. With `MARKET_PROVIDER=bhavcopy` there is one only when a source of real
+// live prices has its key in `.env` and `REDIS_URL` is set: `market` streams it, `meta.synthetic` is false and a good
+// price is `ok`. No such source exists yet. One whose prices don't fit `MARKET_PROVIDER` is not streamed, and its
+// integration is `degraded`, so sample and real prices are never mixed.
+// Whether there is a live feed is decided by the key when the API starts, not by the integration's switch. Started with the
+// switch off, the three answers are 200 with no prices. Switched off later, they keep the last prices, marked `stale`.
+// Either way, price alerts wait for new ones.
+// When `market` loses its connection to a source, every price of a market that isn't shut is `stale` at once, and stays
+// so until a newer price of that stock comes in. The source is asked again by itself, after 1 second and then up to 30.
+// The stream. Each event's data has `seq`: 1 for the first of a connection, then one more each time, over both kinds of
+// event. A jump means that one was lost: close and connect again, which starts with every price.
+//   event: quotes         data: {"seq":1, ...QuoteBatch}   the first has every price asked for, later ones what changed
+//   event: bar.corrected  data: {"seq":2,"symbol":"INFY","interval":"1m","bar":{"time","open","high","low","close","volume"}}
+// `bar.corrected` is a one-minute candle that had closed and has changed: replace the one with the same `time`, or add it.
+// For a larger interval, ask for its bars again. A candle that only closes is not sent. Where prices come over Redis, a
+// trade older than the stock's newest price never arrives, so it corrects nothing.
+// A slow reader skips to the newest price. A price that grows old is sent again with `quality:"stale"`. When there is
+// nothing to send, a comment line `: still working`, without a `seq`, comes every 2 seconds. A client that takes nothing
+// for 5 seconds loses its stream, the answer unfinished, and others don't wait for it. Its connection closes only once
+// what was already sent has been read, or when a proxy gives up on it. The server notices a slow client when its send
+// buffers are full, so on a quiet stream that can take much longer.
+// A stream takes at most 500 symbols (422). One login session, or one caller without a login, has at most 20 streams
+// open (429 `too_many_requests`). The web app opens several for a longer list, and each counts its own `seq`.
 // Intraday bars are {"time":"ISO, UTC","open","high","low","close","volume"}, counted from 09:15 IST, the last one still
 // open. They cover the newest day the feed saw and `days` is ignored. They start with the feed, or with the API where
 // prices come over Redis, and there a high or low that lasted under 0.005 seconds can be missing. `meta.issues` says when
@@ -259,7 +286,21 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // BacktestReport: {"spec","metrics":{"net_cagr","gross_cagr","net_sharpe","net_max_drawdown","annual_turnover","cost_drag",
 //   "total_cost_inr","final_net_value"},"costs":{"brokerage","stt","exchange","sebi","gst","stamp_duty","slippage","dp"},
 //   "equity":[{"date","gross","net","benchmark"}],"folds":[{"fold","test_start","test_end","net_return","benchmark_return","net_sharpe"}],
-//   "warnings":[str],"meta":DataMeta,"engine":"quick|paper","strategy_version":1|null,"figures":{}|null,"run_card":{}|null}
+//   "warnings":[str],"meta":DataMeta,"engine":"quick|paper","strategy_version":1|null,"figures":{}|null,"run_card":{}|null,
+//   "trades":[{"symbol","quantity","entry_day","entry_price","exit_day":"date"|null,"exit_price":null,"charges",
+//   "net_profit":null}]|null,"trades_left_out":0,"closed_profit":null}
+// "trades", "trades_left_out" and "closed_profit" come with "paper" only: "quick" has null, 0 and null, and a run saved
+//   before the list was kept has none of the three. Their money is decimal text, as in the paper account whose ledger
+//   they are read from.
+//   They are in the order they ended; those still held come last, with no exit. Each sale is one trade, also one of
+//   part of a holding. "entry_day" is the first buy and "entry_price" the average of the buys, to the paisa, in the
+//   shares of the exit when a split or bonus came between. "charges" (of the sale and the buys of its shares) are
+//   taken off in "net_profit", and slippage is in the prices. At most the newest 1,000 trades are listed;
+//   "trades_left_out" counts the others.
+// "closed_profit" is what the account made on the shares it gave up, after their charges: "net_profit" of every closed
+//   trade, listed or not, plus the gain or loss on parts of a share paid in cash at a split or bonus, which are in no
+//   trade. When a split left no whole share, the buy charges are taken off there too. So it need not equal the sum of
+//   the listed "net_profit".
 // BacktestJob = {"id","created_at","state":"queued|running|done|failed|canceled","strategy","progress":{"done","total"},
 //   "cancel_requested":false,"error":null}
 // BacktestRun = BacktestJob and "report":BacktestReport|null;  summary = {"id","created_at","strategy","metrics","synthetic"}
@@ -357,11 +398,18 @@ With no Gemini key the chat runs in `commands` mode. Plain questions work there:
 (`harness_api/chat/understand.py`) pick the tools, and the answer is worded from their data (`chat/script.py`). What the
 rules can't place gets an answer that says so, naming no setting, since customers read it too. A message may hold up to 4 asks: each gets its tools and its answer in
 order, and what was left out is named. An order is still read from the whole message, never from a part of it. Text from outside is never repeated in such an
-answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
+answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote ZELQORA` (or `quote ZELQORA`),
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
-With a key, the app reads the finished answer once more. When it gives a chance in percent that no tool result, question or
-earlier message holds, or leaves out the track record of a forecast, the app adds a sentence that says so.
+ The sample companies are made up, so with sample prices a real one, such as RELIANCE, gets no price.
+With a key, the model's words are sent sentence by sentence. Each is checked first, and one that gives a chance no tool
+result or earlier message holds ("82%", "0.82", "4 in 5", "eighty percent") is replaced by a sentence that says so; in a table,
+only the cell is. A price move, a discount or a charge is no chance. A chance that the person wrote may be repeated only to turn
+it down or to call it theirs. A plan, a suggestion and a screen with a search text say back the model's words, so they prove no
+figure. A string in a call's `arguments` with such a chance is sent and saved as `left out, as no tool gave it` (the person's own
+figure stays); the tool gets it unchanged, and its result may say it back. The check reads wording, so it can miss a chance.
+An answer that fails or is stopped loses its unfinished sentence. When the finished answer leaves out the track record of a
+forecast, the app adds it. The app's own words, and `commands` mode, aren't checked.
 `propose_alert {symbol, condition, level}` and `propose_watchlist_change {action, symbols}` change nothing. Their data is
 `{"proposal":{"kind":"alert","symbol","alert":{"name","instrument_id","trigger"}}}` or
 `{"proposal":{"kind":"watchlist","action":"add"|"remove","symbols"}}`. The web app shows a card, and the person's press calls
@@ -413,6 +461,8 @@ sends a `: still working` comment line every 15 seconds.
   keeps its id for each person, and runs again only with `force`, or after it failed or was cancelled. No worker means it stays `queued`.
 - `run_backtest` in the chat is the quick estimate (`engine` is `quick`) and answers at once. Its numbers differ, so
   don't compare the two. `start_backtest` and `get_backtest` are the background run.
+- A backtest with charges starts on 2023-04-01 at the earliest, the first day with charge rates, and `warnings` says so
+  when that is later than was asked. Earlier prices still feed the first ranking.
 - `figures` and `run_card` come from `packages/backtest`; its README says what is in them. `dp` is the depository charge.
   The web app reads `orders_filled`, `orders_refused` and `orders_cancelled` (a count for each reason) and `stopped_on`
   of `figures`, its `whole_period`, and `versions`, `commit`, `uncommitted`, `result_hash` and `spec.limits` of `run_card`.
@@ -472,7 +522,8 @@ with the routes below. Alerts are tools, run with
 ```jsonc
 // AlertSpec {"name","instrument_id":"NSE:INFY","trigger":{"kind":"price_level","side":Side,"level"}
 //   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|stale_feed
-//   |{"kind":"indicator","indicator":"rsi|sma|ema|macd_histogram|bollinger_upper|bollinger_lower","side":Side,"period"?,"slow_period"?,"level"?,"interval"?},
+//   |{"kind":"indicator","indicator":"rsi|sma|ema|macd_histogram|bollinger_upper|bollinger_lower","side":Side,"period"?,"slow_period"?,"level"?,"interval"?}
+//   |{"kind":"forecast_change","points"?:10},
 //   "severity"?,"channels"?,"repeat"?:"once|every","cooldown_seconds"?,"expires_at"?,"quiet"?,"message"?:str (500), ...}
 // Side = "above|below|crossing_up|crossing_down|crossing"
 // Alert = AlertSpec with every field, and {"id","status":"active|paused|done|archived","created_at","fired_on_sample":bool}.
@@ -514,11 +565,17 @@ with the routes below. Alerts are tools, run with
   restart. What was there before the alert never fires it, nor does a story older than 6 hours or an announcement older than 5 days. They are
   linked to NSE shares only, so another exchange's `instrument_id` is refused (400). What comes from sample announcements has `is_sample`
   true and `[SAMPLE]` in the title, and never ends an alert that waits for real ones. Sample headlines fire nothing.
+- `forecast_change` alerts need an NSE `instrument_id` (another is refused, 400). Within about 30 seconds of a new forecast that the app
+  shows, of any horizon, it is compared with the one before it. The alert fires when the direction turned (`expected_return` of 0 or more
+  is a rise, below 0 a fall) or `probability` moved by `points` percentage points or more. Nothing fires when the one before is by another
+  model or more than 14 days older. It fires at most once for each horizon and session, also after a restart. Each new forecast is looked at
+  once: one that was looked at before the alert was made, or while it was off, never fires it, nor do those there at the very first look.
+  A late forecast and one by a model that was not in use don't count; one that a limit left out does. It needs no live prices.
 - `daily_loss` alerts look at the organisation's own paper account every 30 seconds and fire once a session. The loss of a session counts until
   the next one opens, because with daily prices it is known only after the close.
 - On sample prices without the live feed, alerts that need a price are refused (400), and the `monitoring` service says `not_configured`, so
   the web app keeps price alerts in the browser.
-- With real daily prices and no live ones, the worker checks alerts once each evening, after the day's prices load, and never on the prices
+- With real daily prices and no live ones (no live source has its key in `.env`), the worker checks alerts once each evening, after the day's prices load, and never on the prices
   of an earlier session. It takes `price_level`, `percent_move` without `window_seconds`, and `volume_jump` with `"interval":"1d"`, which is
   the day's volume beside the average of the last `lookback_bars` sessions. Others that need a price are refused (400), and so is `1d` for volume on live prices.
   A rule fires at most once for each session. The title and body name the day of the close, and the body has what the company told NSE that
@@ -540,7 +597,8 @@ with the routes below. Alerts are tools, run with
 - An address counts once its code came back, and has to be confirmed again when an admin changes it. What came before that isn't sent.
 - In quiet hours e-mail waits, also about a stop, and comes in one message afterwards. The app shows everything at once.
 - A failed e-mail is tried 8 times over about 20 minutes. One that was cut off can come twice.
-- One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.
+- One process checks and sends, held by a lock beside the file, or with PostgreSQL by a row that runs out
+  15 seconds after that process is gone. On sample prices, times are those of the sample clock.
 - From the chat, alerts can be read but not changed.
 
 ## When paper orders fill
@@ -563,8 +621,9 @@ with the routes below. Alerts are tools, run with
   the order is for (`TICK_SIZE`, `LOT_SIZE`, `CIRCUIT_BAND`), and a stock that isn't in the file is
   refused (`NOT_TRADABLE`). A narrower band in the account's limits still counts. Without the file,
   the account's limits count alone.
-- Each fill pays the NSE delivery charges of its day, each item rounded to the paisa. The DP charge
-  is taken once for each stock and day.
+- Each fill pays the delivery charges of its exchange and day, each item rounded to the paisa. The DP charge
+  is taken once for each stock and day. An order for a day without charge rates gives 400 `tool_error` with the reason,
+  and nothing is placed. The rates start on 2023-04-01 for NSE and on 2022-12-01 for BSE.
 - A split or bonus changes the shares held from the morning of its ex-date, pays cash for any part of
   a share, and cancels the orders placed before it (`reason_code` `CORPORATE_ACTION`).
 
@@ -752,7 +811,8 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 - In Docker, nginx also answers by itself in the same error shape: 429 `too_many_requests` over
   `WEB_REQUESTS_PER_SECOND` from one address, 413 for a body over 1 MB, and 503 `unavailable` while the API starts.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
-  So does every WebSocket handshake, with or without a cookie, unless it brings the token.
+  So does every WebSocket handshake, with or without a cookie, unless it brings the token. `/market/stream` refuses a foreign
+  `Origin` with 403 too, but works without one, because a browser sends none when a page reads from its own site.
 - Changing limits, users or integrations, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
 
@@ -920,11 +980,12 @@ these routes answer with the kind that `MARKET_PROVIDER` shows.
 | Method and path | Answer |
 |---|---|
 | `GET /api/v1/leads?day=YYYY-MM-DD` | `Leads = {"day":date\|null,"synthetic":bool,"recorded_at":datetime\|null,"unlisted_day":date\|null,"leads":[Lead],"issues":[str]}`. Without `day`, the newest list. `day` is null when nothing is saved. An empty `leads` with a `day` means that the rules found nothing that day. `unlisted_day`, only without `day`, is a newer session that has prices and no list |
-| `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int}`, newest first. `totals` is over all leads, `rows` is one page |
+| `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int,"evenings":LeadEvenings}`, newest first. `totals` is over all leads, `rows` is one page |
 
 - `Lead = {"instrument_id","symbol","name","rank":1-10,"rules":[str],"reasons":[str],"against":[str],"close":str,"invalid_below":str,"sources":[{"title","url":str\|null}]}`. `close` is the close of `day`. A source's title is untrusted text.
 - `LeadRecordRow = {"day","instrument_id","symbol","name","rank","rules","close","invalid_below","broken":bool\|null,"results":[{"horizon","status":"open\|done\|no_result","ended_on","return_pct","average_pct"}]}`
 - `LeadTotal = {"horizon","finished","open","without_result","beat_average","mean_return_pct","mean_average_pct","enough":bool}`
+- `LeadEvenings = {"saved":int,"expected":int,"missing":[date]}`, over every trading day of the exchange calendar since the first saved list, so holidays are never missed. A day is missed once the next session has opened without its list, and no list is made for it afterwards. `expected` is `saved` and the missed days. `missing` is newest first.
 - Both need a viewer. Nothing over HTTP writes a list.
 
 The rule behind a lead can be tested on past prices. The worker does it, one at a time. The same rule, prices and version of
@@ -1088,6 +1149,44 @@ the expected and the stored value. Going back to `ACTIVE` is refused with 409 un
 An order that was on its way when `core` stopped is never sent again. It ends `REJECTED` with
 `reason_code` `NOT_SENT`, or with the outcome that the execution adapter knows.
 
+## The list of shares
+
+Every share that NSE and BSE list, whether or not a price of it is stored. It is apart from
+`/market/instruments`, which has only what has a price: rankings, backtests and forecasts read that.
+
+```jsonc
+// ListingSearch
+{"results": [ListingView], "directory": ListingDirectory}
+// ListingLookup: `invented` names the made-up demo companies that were asked for while prices are real
+{"listings": [ListingView], "invented": ["ZELQORA"], "directory": ListingDirectory}
+// ListingView: `has_prices` is true only for stored real prices
+{"symbol": "BSE:INFY", "name": str, "exchange": "NSE"|"BSE", "isin": str|null, "scrip_code": str|null,
+ "status": "listed"|"delisted", "has_prices": bool, "last_price_date": "2026-12-18"|null}
+// ListingDirectory: `source` and `as_of` are null until a list was synced
+{"source": str|null, "as_of": "2026-12-18"|null, "count": int, "synthetic": bool}
+```
+
+- A symbol is `INFY` on NSE and `BSE:INFY` on BSE. A BSE share whose ticker is missing, repeated or not
+  allowed is `BSE:` and its scrip code.
+- With made-up prices (`MARKET_PROVIDER=synthetic`) the list is the demo companies and nothing else.
+- Ranking: exact ticker, ISIN or scrip code; exact old ticker or common name; ticker prefix; name prefix;
+  word prefix; ticker contains; name contains. NSE stands before BSE on a tie, and delisted shares last.
+  `bse tcs` and `BSE:TCS` ask for one exchange.
+- `python -m harness_api.listings sync` takes the list in, and so does the integration `stock_list` on
+  weekdays at 07:30 IST. A share is `delisted` after it was missing from five good syncs on different days.
+- `GET /market/bars/{symbol}` answers 404 `no_prices` for a listed share without a stored price, and
+  `unknown_symbol` for one that is not listed. A paper order for such a share is refused.
+- With no daily price stored at all, `/market/instruments` is an empty list and `meta.as_of` is null.
+  Routes that need prices answer 400 `no_prices_loaded`. So do the bars until a list was synced, since
+  nobody knows yet what is listed.
+  The paper account and the kill switch still answer, so a fresh install can be stopped and `core` starts.
+- Stored BSE prices are read by scrip code, through the list: `/market/bars/BSE:INFY` has them, and
+  `/market/instruments` does not.
+- `GET /market/bars/{symbol}?backup=true` is for the chart. For a listed share with no stored price it
+  answers with Yahoo Finance's daily bars and a `label` to show, if the integration `yahoo_prices` is on
+  and the caller is the owner at the screen. One share a request, cached for 15 minutes, never stored.
+  `has_prices` stays false, and paper orders, rankings, backtests and forecasts never see these bars.
+
 ## `apps/web` (React, Vite, shadcn/ui; dev port 3100)
 
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
@@ -1129,8 +1228,10 @@ the stock is used, not news about the whole market. A run is `queued`, `running`
 
 `plan_research` starts nothing and needs no key. It gives `{"plan":{"symbol","question","steps":[{"name",
 "title","does","sources":[str],"optional"}],"reviewer","gaps":[str],"cost"}}`, shown as a card. The person ticks
-who runs and presses Start, which calls `start_research` with `researchers`. `price`, `risk` and the reviewer
-always run. Without `researchers`, as when they type "research INFY", all run at once.
+who runs and presses Start, which calls `start_research` with `researchers`. The names are `price`, `market`,
+`company`, `news`, `risk`, `strategy` and `forecast`. `price`, `risk` and the reviewer always run, and whoever
+else is not in the list is left out, which the report's `warnings` then say. Without `researchers`, as when they
+type "research INFY", all run at once.
 
 `depth` is `standard` (the default) or `committee`, which the chat starts only when the person's message says
 "committee". A committee run adds a debate and a risk review after the reviewer, and its report has
@@ -1161,13 +1262,22 @@ The API runs queued research itself. Where `python -m harness_api.worker` runs, 
 `python -m harness_api.market` (port 8002), `.core` (8001) and `.worker` (8003). SIGTERM ends each one, and the API,
 within 30 seconds with exit code 0. `market` and `core` never import an AI client.
 
-`market` sends live prices on the Redis channel `harness:quotes`. Read them with `QuoteReader` from
-`harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
+`market` sends live prices on the Redis channel `harness:quotes`, and real ones on `harness:quotes:real`. Read them with
+`QuoteReader` (`synthetic=False` for the real ones) from `harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
 `market` or Redis is gone. `reader.quality()` also knows which prices are old, and `reader.builder` holds the one-minute
-bars made from the prices heard. Nothing queues, so a price can be skipped. Orders, fills and bars never go this way.
+bars made from the prices heard, and `reader.hub` passes on their corrections. Nothing queues, so a price can be skipped.
+Orders, fills and bars never go this way.
 
 `worker` asks WorldMonitor for news every five minutes, as the job `collect_events:<time>`, and stores what is new with
 the stocks it bears on. The API stores new events too when someone opens the news, so it also works without a worker.
+
+From 30 minutes after the close of each trading day it checks the paper account of every active organisation, as the job
+`paper_day:<day>:<organisation>`, and changes nothing in it: the books against the trades, and each fill since the check
+before against that day's prices. It waits until the day's prices are in and the account has reached the day, which
+without `core` takes someone using the account. The job's `progress` is the report: `{"account","checked_at","fills","ok",
+"difference_count","differences":[..50 at most]}`, where `fills` is how many fills it compared with the prices. A
+difference ends the job as `failed`. `GET /api/v1/status` shows the newest check. A day on which no worker ran has none,
+and is not checked later. `python -m harness_api.paper_run report` counts the clean days: [paper-run](validation/paper-run.md).
 
 | Method and path | Returns |
 |---|---|

@@ -80,5 +80,7 @@ export function triggerText(trigger: AlertTrigger | NewAlert["trigger"]): string
       const share = formatPercent(trigger.pct_of_limit, { signed: false });
       return `Today's loss reaches ${share} of the daily limit`;
     }
+    case "forecast_change":
+      return `Forecast turns, or its chance moves by ${trigger.points} points`;
   }
 }

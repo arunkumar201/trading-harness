@@ -12,16 +12,31 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import httpx
 import pytest
-from api_support import Connect, until
+from api_support import PROVIDER, Client, Connect, until
 from harness.sample import RECORDED_DAY
-from harness_api.market.__main__ import stream_prices, work
+from harness.tools import Health
+from harness_api.app import create_app
+from harness_api.integrations.catalogue import catalogue
+from harness_api.integrations.spec import AnySpec, EnvValue, IntegrationSpec, NoSettings
+from harness_api.market.__main__ import Feeds, stream_prices, work
 from harness_api.market.channel import QuoteReader, QuoteSender, connect
 from harness_api.runtime import Process
+from harness_api.services import Overrides
 from harness_api.settings import Settings
-from harness_market import InstrumentId, LiveHub, MarketFeed, Quality, Quote, Tick
+from harness_market import (
+    BarStore,
+    InstrumentId,
+    LiveHub,
+    MarketFeed,
+    Quality,
+    Quote,
+    Tick,
+    TimeBar,
+)
 from harness_market.providers import ReplaySource
 from harness_market.session import IST, Phase
 from prometheus_client import REGISTRY
@@ -102,6 +117,7 @@ class Provider:
 
     name = "test"
     synthetic = True
+    who = ONE
 
     def __init__(self) -> None:
         self.started = datetime.now(UTC)
@@ -120,7 +136,7 @@ class Provider:
                 raise ConnectionRefusedError
             self.sent += 1
             now, price = self.clock(), Decimal(100 + self.sent % 7)
-            yield Tick(ONE, price, 1, now, now, self.name, self.sent, synthetic=True)
+            yield Tick(self.who, price, 1, now, now, self.name, self.sent, synthetic=self.synthetic)
             await asyncio.sleep(0.05)
 
 
@@ -339,3 +355,171 @@ async def test_a_new_sample_feed_starts_when_the_session_is_over(
     finally:
         process.stop.set()
         await asyncio.wait_for(market, 10)
+
+
+INFY = InstrumentId("NSE:INFY")
+
+
+class LiveSource(Provider):
+    """A real one, as far as the app can tell."""
+
+    synthetic = False
+    who = INFY
+
+
+def live_prices_of(monkeypatch: pytest.MonkeyPatch, source: LiveSource) -> None:
+    """An integration with a live price source and a key, as a real provider's will be."""
+
+    async def feed(env: Settings, settings: NoSettings) -> MarketFeed:
+        made = MarketFeed(source, [INFY], clock=source.clock)
+        made.gate.prev_close[INFY] = Decimal(100)
+        return made
+
+    spec = IntegrationSpec(
+        id="test_prices",
+        title="Test prices",
+        summary="For tests",
+        category="data",
+        licence="MIT",
+        adds=("Live prices",),
+        settings=NoSettings,
+        env=(EnvValue("TEST_PRICES_KEY", "Key"),),
+        processes=("market",),
+        feed=feed,
+        on_by_default=lambda env: True,
+    )
+    monkeypatch.setitem(cast(dict[str, AnySpec], catalogue()), spec.id, spec)
+
+
+@asynccontextmanager
+async def running(settings: Settings, provider: Any = None) -> AsyncIterator[Client]:
+    """The market process and the API, as they run beside each other."""
+    process = Process(settings)
+    market = asyncio.create_task(work(process))
+    app = create_app(settings, Overrides(provider=provider, warm_up=False))
+    try:
+        async with (
+            app.router.lifespan_context(app),
+            Client(transport=httpx.ASGITransport(app), base_url="http://localhost") as client,
+        ):
+            client.services = app.state.services
+            yield client
+    finally:
+        process.stop.set()
+        await asyncio.wait_for(market, 10)
+
+
+def app_database(url: str, migrated: Path) -> None:
+    if url.startswith("sqlite"):
+        file = Path(url.removeprefix("sqlite+aiosqlite:///"))
+        file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(migrated, file)
+
+
+async def test_real_prices_go_from_a_live_source_to_the_api(
+    redis_server: RedisServer,
+    database_url: str,
+    migrated: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app_database(database_url, migrated)
+    one, opened = Decimal(100), datetime(2026, 12, 18, 9, 15, tzinfo=IST)
+    daily = TimeBar(INFY, "1d", opened, one, one, one, one, 1, "test")
+    BarStore(tmp_path / "prices", synthetic=False).write([daily])
+    source = LiveSource()
+    live_prices_of(monkeypatch, source)
+    settings = Settings(
+        database_url=database_url,  # type: ignore[arg-type]  # Pydantic makes it a secret
+        redis_url=redis_server.url,  # type: ignore[arg-type]
+        market_provider="bhavcopy",
+        market_data_dir=tmp_path / "prices",
+        market_sync=False,
+        integration_env={"TEST_PRICES_KEY": "key"},  # type: ignore[dict-item]
+    )
+    async with running(settings) as client:
+
+        async def shows(quality: str) -> bool:
+            batch = (await client.get("/api/v1/market/quotes?symbols=INFY")).json()
+            assert not batch["meta"]["synthetic"]
+            return [q["quality"] for q in batch["quotes"]] == [quality]
+
+        async def status_says() -> str:
+            data = (await client.get("/api/v1/status")).json()["data"]
+            (live,) = [item["state"] for item in data if item["key"] == "live"]
+            return str(live)
+
+        await until(lambda: shows("ok"), 30)
+        assert await status_says() == "ok"
+        source.up = False
+        await until(lambda: shows("stale"))
+        assert await status_says() == "late"
+        source.up = True
+        await until(lambda: shows("ok"), 20)
+        assert await status_says() == "ok"
+        assert source.subscribed == 2
+
+
+async def test_with_no_key_the_app_starts_on_sample_prices_and_says_so(
+    redis_server: RedisServer,
+    database_url: str,
+    migrated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app_database(database_url, migrated)
+    source = LiveSource()
+    live_prices_of(monkeypatch, source)
+    settings = Settings(
+        database_url=database_url,  # type: ignore[arg-type]  # Pydantic makes it a secret
+        redis_url=redis_server.url,  # type: ignore[arg-type]
+        live_sample_ticks_per_second=2000,
+    )
+    async with running(settings, PROVIDER) as client:
+        url = f"/api/v1/market/quotes?symbols={SYMBOL}"
+
+        async def heard() -> bool:
+            return bool((await client.get(url)).json()["quotes"])
+
+        await until(heard, 30)
+        batch = (await client.get(url)).json()
+        assert batch["meta"]["synthetic"] and batch["quotes"][0]["quality"] == "simulated"
+        assert source.subscribed == 0
+
+
+async def test_real_prices_are_not_streamed_beside_sample_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live_prices_of(monkeypatch, LiveSource())
+    spec = catalogue()["test_prices"]
+    for chosen, used in (("synthetic", False), ("bhavcopy", True)):
+        settings = Settings(market_provider=chosen)  # type: ignore[arg-type]
+        feeds = Feeds(settings)
+        await feeds.start(spec, NoSettings())
+        assert (feeds.first() is not None) is used
+        health, detail = await feeds.health(spec)
+        assert ("MARKET_PROVIDER=bhavcopy" in detail) is not used
+        assert health is (Health.DOWN if used else Health.DEGRADED)
+
+
+async def test_sample_and_real_prices_go_on_channels_of_their_own(
+    redis_server: RedisServer,
+) -> None:
+    hub, redis = LiveHub(), connect(redis_server.url)
+    hub.publish_quote(quote(ONE, 100, 1))
+    clock = lambda: datetime.now(UTC)  # noqa: E731
+    sender = asyncio.create_task(QuoteSender(hub, redis, clock).run())  # of sample prices
+    real = QuoteReader(connect(redis_server.url), synthetic=False)
+    reading_real = asyncio.create_task(real.run())
+    try:
+        async with reading(redis_server.url) as sample:
+
+            async def heard() -> bool:
+                return ONE in sample.hub.latest
+
+            await until(heard)
+            assert real.hub.latest == {} and not real.current
+    finally:
+        sender.cancel()
+        reading_real.cancel()
+        await asyncio.gather(sender, reading_real, return_exceptions=True)
+        await redis.aclose()

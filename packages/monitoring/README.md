@@ -28,6 +28,7 @@ background = asyncio.create_task(service.run(stop))  # sending, bar closes, scor
 service.on_quote(quote)  # each live price, on the same event loop
 service.on_event(event)  # each news item or filing; raises if it can't be saved: send it again
 service.on_account(account_day)  # after each change in the account's value, for daily_loss alerts
+service.on_forecast(update)  # each new forecast beside the one before, for forecast_change alerts
 service.record_forecast(record, actor="prediction")
 
 async with service.inbox.subscribe(after_seq=last_seen) as items:  # WebSocket or SSE
@@ -83,10 +84,11 @@ the next session opens, and a day that is checked again fires nothing more.
 | `event` | an announcement or news matches the kinds, tags, whole words, severity or stock you gave |
 | `stale_feed` | the market is open and no price has come for longer than your limit, 30 s to 1 h |
 | `daily_loss` | the day's loss is 80% (or your share) of the daily loss limit; once a session |
+| `forecast_change` | a new forecast turns from rise to fall or back, or its chance of a gain moved by 10 points (or yours) from the same model's one before |
 
 `quiet` (`start` and `end`, in IST) keeps an alert to the in-app inbox inside that window, unless it
-is `critical`. Nothing is sent to the other channels later. A forecast change needs no rule: the
-thesis check already raises it once.
+is `critical`. Nothing is sent to the other channels later. When the price or the news speaks
+against a saved forecast, the thesis check says so once, without a rule.
 
 `message` is the person's own text, first in what is sent. `alerts/message.py` fills in placeholders such
 as `{{ticker}}` and `{{price}}`, and refuses one that the trigger has no figure for.

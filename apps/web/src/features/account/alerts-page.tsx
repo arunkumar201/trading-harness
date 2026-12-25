@@ -21,7 +21,10 @@ const WORDS: Record<AlertKind, { name: string; about: string }> = {
   price: { name: "Prices", about: "A level, a move, a jump in volume or an indicator." },
   news: { name: "News", about: "Stories and filings that an alert looks for." },
   feed: { name: "Prices stopped coming", about: "A stock that an alert watches went quiet." },
-  forecast: { name: "Forecasts", about: "The reason behind a forecast got weaker or broke." },
+  forecast: {
+    name: "Forecasts",
+    about: "A forecast changed, or the reason behind one got weaker or broke.",
+  },
 };
 const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const ZONES = Intl.supportedValuesOf("timeZone");
