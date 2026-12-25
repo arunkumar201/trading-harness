@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -11,16 +11,18 @@ import numpy as np
 import pandas as pd
 import pytest
 from api_support import PROVIDER, Connect
+from harness.calendar import IST
 from harness.market import BhavcopyProvider
 from harness_analysis.leads import Lead, LeadDay
 from harness_api.lead_record import NEEDED, record
 from harness_api.leads import SavedDay
-from harness_api.schemas import LeadRecordView, LeadResult, LeadTotal
+from harness_api.schemas import LeadEvenings, LeadRecordView, LeadResult, LeadTotal
 from oq_data import storage
 from oq_data.config import DataPaths
 from oq_data.corporate_actions import CorporateAction, add_actions
 
 DAYS = [day.date() for day in pd.bdate_range("2024-06-03", periods=30)]
+LATER = datetime(2024, 8, 1, tzinfo=IST)
 Bar = tuple[float, float, float, float]
 Store = Callable[..., BhavcopyProvider]
 GONE = None
@@ -87,7 +89,7 @@ def saved(
 
 
 def read(provider: BhavcopyProvider, *days: SavedDay) -> LeadRecordView:
-    return record(days, provider, limit=500, offset=0)
+    return record(days, provider, now=LATER, limit=500, offset=0)
 
 
 def result(view: LeadRecordView, row: int = 0, horizon: int = 5) -> LeadResult:
@@ -189,7 +191,7 @@ def test_a_stock_at_its_lower_circuit_is_sold_when_someone_can_buy(store: Store)
 def test_a_page_is_newest_first_and_the_totals_cover_every_page(store: Store) -> None:
     provider = store(ACME=flat(100, 12), OTHER=flat(100, 12))
     days = [saved("ACME", "OTHER", day=day) for day in range(3)]
-    page = record(days, provider, limit=2, offset=1)
+    page = record(days, provider, now=LATER, limit=2, offset=1)
     assert [(row.day, row.symbol) for row in page.rows] == [(DAYS[2], "OTHER"), (DAYS[1], "ACME")]
     assert (page.count, total(page).finished) == (6, 6)
 
@@ -210,6 +212,34 @@ def test_no_leads_yet(store: Store) -> None:
     assert [(t.horizon, t.finished, t.open) for t in view.totals] == [(5, 0, 0), (20, 0, 0)]
 
 
+def evenings(provider: BhavcopyProvider, days: Sequence[date], now: datetime) -> LeadEvenings:
+    lists = [saved(day=DAYS.index(day)) for day in days]
+    return record(lists, provider, now=now, limit=1, offset=0).evenings
+
+
+def test_evenings_that_saved_no_list_are_named_and_holidays_are_not(store: Store) -> None:
+    provider = store(ACME=flat(100, 2))
+    june = {day: date(2024, 6, day) for day in (14, 18, 19, 20, 21)}
+    # 17 June 2024 was a holiday, and 15 and 16 a weekend. 18 June saved a list without a lead.
+    lists = [june[14], june[18], june[21]]
+    found = evenings(provider, lists, datetime(2024, 6, 24, 12, tzinfo=IST))
+    assert (found.saved, found.expected, found.missing) == (3, 5, [june[20], june[19]])
+
+
+def test_an_evening_is_missed_only_once_the_next_session_has_opened(store: Store) -> None:
+    provider = store(ACME=flat(100, 2))
+    lists = [date(2024, 6, 14), date(2024, 6, 18)]
+    waiting = evenings(provider, lists, datetime(2024, 6, 20, 9, 14, tzinfo=IST))
+    assert (waiting.saved, waiting.expected, waiting.missing) == (2, 2, [])
+    opened = evenings(provider, lists, datetime(2024, 6, 20, 9, 15, tzinfo=IST))
+    assert (opened.saved, opened.expected, opened.missing) == (2, 3, [date(2024, 6, 19)])
+
+
+def test_no_evening_is_counted_before_the_first_list(store: Store) -> None:
+    found = record([], store(ACME=flat(100, 2)), now=LATER, limit=1, offset=0).evenings
+    assert found == LeadEvenings(saved=0, expected=0, missing=[])
+
+
 async def test_the_route_serves_results(connect: Connect) -> None:
     symbols = [i.symbol for i in PROVIDER.instruments()]
     panel = PROVIDER.panel(symbols)
@@ -226,3 +256,7 @@ async def test_the_route_serves_results(connect: Connect) -> None:
     assert done["return_pct"] == pytest.approx(moves[symbols[0]] * 100 - 0.24, abs=0.05)
     assert done["average_pct"] == pytest.approx(float(np.mean(moves)) * 100 - 0.24, abs=0.05)
     assert reply["rows"][0]["broken"] is False
+    # Every session since that list, up to the one that opened last, has none.
+    missed = reply["evenings"]["missing"]
+    assert (reply["evenings"]["saved"], reply["evenings"]["expected"]) == (1, len(missed) + 1)
+    assert len(missed) > 20

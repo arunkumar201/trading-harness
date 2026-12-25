@@ -5598,6 +5598,18 @@ export interface components {
             /** Layouts */
             layouts: components["schemas"]["Layout"][];
         };
+        /**
+         * LeadEvenings
+         * @description The trading days since the first saved list, and those whose evening saved none.
+         */
+        LeadEvenings: {
+            /** Saved */
+            saved: number;
+            /** Expected */
+            expected: number;
+            /** Missing */
+            missing: string[];
+        };
         /** LeadMessage */
         LeadMessage: {
             /**
@@ -5680,6 +5692,7 @@ export interface components {
             rows: components["schemas"]["LeadRecordRow"][];
             /** Count */
             count: number;
+            evenings: components["schemas"]["LeadEvenings"];
         };
         /**
          * LeadResult

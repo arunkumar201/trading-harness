@@ -890,11 +890,12 @@ these routes answer with the kind that `MARKET_PROVIDER` shows.
 | Method and path | Answer |
 |---|---|
 | `GET /api/v1/leads?day=YYYY-MM-DD` | `Leads = {"day":date\|null,"synthetic":bool,"recorded_at":datetime\|null,"unlisted_day":date\|null,"leads":[Lead],"issues":[str]}`. Without `day`, the newest list. `day` is null when nothing is saved. An empty `leads` with a `day` means that the rules found nothing that day. `unlisted_day`, only without `day`, is a newer session that has prices and no list |
-| `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int}`, newest first. `totals` is over all leads, `rows` is one page |
+| `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int,"evenings":LeadEvenings}`, newest first. `totals` is over all leads, `rows` is one page |
 
 - `Lead = {"instrument_id","symbol","name","rank":1-10,"rules":[str],"reasons":[str],"against":[str],"close":str,"invalid_below":str,"sources":[{"title","url":str\|null}]}`. `close` is the close of `day`. A source's title is untrusted text.
 - `LeadRecordRow = {"day","instrument_id","symbol","name","rank","rules","close","invalid_below","broken":bool\|null,"results":[{"horizon","status":"open\|done\|no_result","ended_on","return_pct","average_pct"}]}`
 - `LeadTotal = {"horizon","finished","open","without_result","beat_average","mean_return_pct","mean_average_pct","enough":bool}`
+- `LeadEvenings = {"saved":int,"expected":int,"missing":[date]}`, over every trading day of the exchange calendar since the first saved list, so holidays are never missed. A day is missed once the next session has opened without its list, and no list is made for it afterwards. `expected` is `saved` and the missed days. `missing` is newest first.
 - Both need a viewer. Nothing over HTTP writes a list.
 
 The rule behind a lead can be tested on past prices. The worker does it, one at a time. The same rule, prices and version of
