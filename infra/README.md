@@ -29,6 +29,24 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 | http://localhost:16686 | Jaeger, the trace viewer, with `--metrics` |
 | http://localhost:3000 | WorldMonitor, with `--worldmonitor` |
 
+## WorldMonitor: one real run
+
+The tests use answers made by hand in `apps/api/tests/worldmonitor_answers.json`. On a computer with Docker, from the
+repository root:
+
+```bash
+scripts/worldmonitor.sh start   # the first data load takes several minutes
+uv run --all-packages python -m harness_api.worldmonitor.record
+```
+
+The second command saves the real answers in `data/worldmonitor-record/` (never commit them) and replaces the test data
+with a cleaned copy: made-up headlines, names, ids and links, and only the fields the app reads. Then:
+
+1. Run `cd apps/api && uv run --all-packages pytest -k "worldmonitor or world"`, read the diff of the test data and commit it.
+2. Paste the printed date, both commits and the event counts into the pull request. With the app restarted, say there too
+   whether its news page shows the events and the stocks linked to them.
+3. A feed with 0 events may use other field names than the app does: compare them with the names it left out.
+
 ## HTTPS
 
 `scripts/start.sh --https` puts [Caddy](https://caddyserver.com) in front of the app. It sends http on to https, and gets
