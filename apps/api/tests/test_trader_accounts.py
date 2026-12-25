@@ -23,7 +23,7 @@ from harness.paper import OrderTicket
 from harness_api.app import create_app
 from harness_api.audit import verify
 from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as
-from harness_api.core.commands import PlaceOrder, Request, Sender
+from harness_api.core.commands import PlaceOrder, Request, Sender, SetTradingState
 from harness_api.core.halt import ask
 from harness_api.core.reconcile import examine
 from harness_api.db import JsonColumn, create_engine, migrate
@@ -52,6 +52,7 @@ Open = Callable[..., AbstractAsyncContextManager[Desk]]
 _ROLES = ("harness_api", "harness_core")
 LIMITS = f"{PAPER}/limits"
 STATE = f"{PAPER}/trading-state"
+HALT = {"state": "HALTED", "reason": "Something is wrong"}
 
 
 @pytest.fixture
@@ -383,8 +384,8 @@ async def test_nobody_eases_a_stop_for_an_account_that_missed_it(
         await company.give_own_accounts()
         order = await buy(company["ravi"])
         key = await _away(company, "ravi")
-        stop = {"state": "HALTED", "reason": "Something is wrong"}
-        assert (await company["asha"].post(STATE, json=stop)).status_code == 200
+        for _ in range(2):  # the second one finds the other accounts stopped already
+            assert (await company["asha"].post(STATE, json=HALT)).status_code == 200
         only_sells = {"state": "REDUCING", "reason": "I want to sell"}
         reply = await company["mira"].post(STATE, json=only_sells)
         assert reply.json()["trading_state"] == "REDUCING"
@@ -450,8 +451,7 @@ async def test_a_start_that_the_halt_file_refuses_starts_nothing(
     async with desk(connect, core) as company:
         assert company.core is not None
         await company.give_own_accounts()
-        stop = {"state": "HALTED", "reason": "Something is wrong"}
-        assert (await company["mira"].post(STATE, json=stop)).status_code == 200
+        assert (await company["mira"].post(STATE, json=HALT)).status_code == 200
         file = company.core.folder / "HALT"
         file.touch()
         go = {"state": "ACTIVE", "reason": "Go on"}
@@ -460,6 +460,30 @@ async def test_a_start_that_the_halt_file_refuses_starts_nothing(
         late = await company.add("nina", Role.TRADER)  # follows the company and nothing else
         assert (await buy(late))["reason_code"] == "TRADING_HALTED"
         assert (await company["asha"].post(STATE, json=go)).status_code == 200
+
+
+async def test_a_start_that_comes_after_a_new_stop_starts_no_account(opened: Open) -> None:
+    """An admin starts the company, and someone stops it again before the account is reached."""
+    async with opened() as company:
+        await company.give_own_accounts()
+        users = company.client.services.logins.users
+        asha = await users.find("asha")
+        assert asha is not None
+        assert (await company["mira"].post(STATE, json=HALT)).status_code == 200
+        admin = Sender(kind="session", role=Role.ADMIN, user="asha", user_id=asha.id, fresh=True)
+        key = await company.key("asha")
+        with acting_as(admin.caller()), pytest.raises(ApiError, match="stopped again") as refused:
+            if company.core is None:
+                await company.client.services.papers.open(key).set_trading_state("ACTIVE", "Go")
+            else:
+                go = Request(command=SetTradingState(state="ACTIVE", reason="Go"), sender=admin)
+                await company.core.fleet._on(key, go)
+        assert refused.value.status == 409
+        async with company.client.services.sessions() as session:
+            saved = await session.scalars(
+                text("SELECT state->'trading_state'->>'state' FROM paper_accounts")
+            )
+            assert set(saved) == {"HALTED"}
 
 
 async def test_a_start_says_when_only_ones_own_account_is_away(

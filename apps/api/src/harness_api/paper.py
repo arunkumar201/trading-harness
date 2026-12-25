@@ -247,9 +247,9 @@ class PaperService:
             company_rules = await self._company_rules(session)
             _, state = await self._load(session)
         now, reason = ("ACTIVE", None) if state is None else _trading(state)
-        if company_rules is not None and freer(now, company_rules.state):
+        if company_rules is not None and freer(now, company_rules.on_entry[0]):
             # It is saved with the next change of this account.
-            now, reason = company_rules.state, company_rules.state_reason
+            now, reason = company_rules.on_entry
         return now, reason, self.books
 
     # --- using the account ----------------------------------------------------------------------
@@ -542,6 +542,7 @@ class PaperService:
                         if not changed or await self._save(session, version, before, after, use):
                             if changed:
                                 _only_a_person_loosens(before, after)
+                                _no_freer_than_its_company(after, company_rules)
                                 _only_an_admin_changes_limits(before, after, company_rules)
                                 _only_an_admin_resets(before, after)
                                 if company_rules is not None and action == "trading.halted":
@@ -874,6 +875,13 @@ def _only_a_person_loosens(before: State | None, after: State) -> None:
         return
     if freer(_trading(after)[0], _trading(before)[0]):
         raise ApiError(403, "forbidden", "Only a person who is logged in can start trading again.")
+
+
+def _no_freer_than_its_company(after: State, company_rules: CompanyRules | None) -> None:
+    """The company starts first and then each account. Someone may have stopped it in between."""
+    if company_rules is not None and freer(_trading(after)[0], company_rules.state):
+        why = company_rules.state_reason
+        raise ApiError(409, "conflict", f"Trading was stopped again just now: {why}")
 
 
 def _only_an_admin_changes_limits(

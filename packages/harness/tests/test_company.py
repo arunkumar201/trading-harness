@@ -97,6 +97,12 @@ def test_a_stop_that_it_missed_leaves_no_order_waiting() -> None:
     assert shown.trading_state == "ACTIVE"
 
 
+def test_sells_only_after_a_stop_that_it_missed_is_still_a_stop() -> None:
+    made = account([100, 100])
+    made.follow(replace(RULES, state="REDUCING", state_reason="x", missed_stop=True))
+    assert made.trading_state == "HALTED"
+
+
 def test_it_stops_with_the_company_and_never_starts_with_it() -> None:
     made = account([100, 100])
     assert order(made, 1) is None

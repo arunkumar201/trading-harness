@@ -42,7 +42,6 @@ log = structlog.get_logger("harness_api.core")
 # Ten accounts of the usual size, all invested, and ten at their own daily loss limit.
 MAX_AT_STAKE = Decimal("10000000.00")
 MAX_DAY_LOSS = Decimal("300000.00")
-_MISSED = "Your company stopped all paper trading, and this account hears of it only now."
 TARGET = "company"
 """What the activity log names for a change that is for every account of the company."""
 _LOCK = 7_203_115
@@ -117,15 +116,12 @@ async def rules(
     row, at_stake, day, loss, is_open, missed = found
     if own and not (row.own_accounts and is_open):
         raise ApiError(409, "conflict", "This practice account is closed. Nothing was changed.")
-    state, reason = cast("TradingState", row.state), row.state_reason
-    if missed and state == "REDUCING":  # a trader may do that after a stop, for their own account
-        state, reason = "HALTED", _MISSED
     return CompanyRules(
         limits=RiskLimits.model_validate(row.limits),
         limits_by=row.limits_by,
         limits_reason=row.limits_reason,
-        state=state,
-        state_reason=reason,
+        state=cast("TradingState", row.state),
+        state_reason=row.state_reason,
         state_by=Actor(ActorKind(row.state_by["kind"]), row.state_by["id"]),
         totals=CompanyTotals(
             at_stake=_rupees(at_stake or 0),

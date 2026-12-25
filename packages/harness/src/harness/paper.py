@@ -193,6 +193,14 @@ class CompanyRules:
     missed_stop: bool = False
     """The company stopped since this account last changed, also when it trades again now."""
 
+    @property
+    def on_entry(self) -> tuple[TradingState, str]:
+        """The state that the account can't be freer than when a change of it begins, and why. A
+        trader may go from a stop to sells only, but not for an account that hasn't stopped yet."""
+        if self.missed_stop and self.state == "REDUCING":
+            return "HALTED", "Paper trading was stopped for the whole company."
+        return self.state, self.state_reason
+
 
 class AccountSnapshot(BaseModel):
     """The whole account. ``realised_pnl`` and ``unrealised_pnl`` are before charges."""
@@ -821,8 +829,9 @@ class PaperAccount:
                     "reason": company.limits_reason,
                 },
             )
-        if freer(self._state, company.state):
-            self._move_state(company.state, company.state_reason, company.state_by)
+        state, reason = company.on_entry
+        if freer(self._state, state):
+            self._move_state(state, reason, company.state_by)
         elif company.missed_stop:
             self._cancel_all(
                 self._working(),
