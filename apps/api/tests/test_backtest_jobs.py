@@ -8,14 +8,18 @@ from __future__ import annotations
 import asyncio
 import multiprocessing
 import os
+import pickle
 import signal
+import struct
 import subprocess
 import sys
+import threading
 import time
 from datetime import timedelta
 from typing import Any
 
 import pytest
+import uvloop
 from api_support import (
     BACKTESTS,
     Client,
@@ -175,6 +179,22 @@ async def test_a_backtest_whose_process_is_killed_is_tried_again(
         await backtest_in(client, run["id"], "done")
     job = await JobQueue(client.services.sessions).get(job_key(run["id"]))
     assert job is not None and job.attempts == 2
+
+
+def test_a_message_still_being_written_is_waited_for_on_uvloop_too() -> None:
+    incoming, outgoing = multiprocessing.Pipe(duplex=False)
+    body = pickle.dumps(("report", {}))
+    # A Connection writes the length of a long report first, and then the report.
+    os.write(outgoing.fileno(), struct.pack("!i", len(body)))
+    rest = threading.Timer(0.2, os.write, (outgoing.fileno(), body))
+    rest.start()
+    try:
+        read = backtest._next(incoming)
+        assert asyncio.run(read, loop_factory=uvloop.new_event_loop) == ("report", {})
+    finally:
+        rest.join()
+        incoming.close()
+        outgoing.close()
 
 
 async def test_only_so_many_backtests_wait(connect: Connect) -> None:
