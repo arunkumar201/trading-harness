@@ -10,7 +10,7 @@ before the check started is not caught, and neither is today's stock list from `
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -20,7 +20,16 @@ from typing import cast
 import numpy as np
 import pandas as pd
 from harness.construction import Sizing, equal_weight
-from harness.market import FIELDS, Bar, DataMeta, Instrument, MarketDataProvider, Panel, ShareAction
+from harness.market import (
+    FIELDS,
+    Bar,
+    DataMeta,
+    Instrument,
+    MarketDataProvider,
+    Panel,
+    ShareAction,
+    listings,
+)
 from harness.strategy import BarView, PortfolioView, Signal, Strategy
 
 from harness_backtest.engine import run_backtest
@@ -32,10 +41,16 @@ class ScrambledFuture:
     """``source`` up to ``after``, then noise, or nothing at all if ``seed`` is ``None``.
 
     Noise keeps the later dates and gaps. Cutting them off also hides when the data ends and which
-    stocks stop trading.
+    stocks stop trading. ``also`` names stocks that the source has prices for but no longer lists.
     """
 
-    def __init__(self, source: MarketDataProvider, after: date, seed: int | None = 0) -> None:
+    def __init__(
+        self,
+        source: MarketDataProvider,
+        after: date,
+        seed: int | None = 0,
+        also: Iterable[str] = (),
+    ) -> None:
         self._source = source
         # Kept, as the source is stood in for later.
         self._share_actions, self._meta = source.share_actions, source.meta
@@ -43,7 +58,7 @@ class ScrambledFuture:
         self.after = after
         self.name = source.name
         self.synthetic = source.synthetic
-        symbols = [i.symbol for i in source.instruments()]
+        symbols = list(dict.fromkeys([*(i.symbol for i in listings(source)), *also]))
         panel = source.panel(symbols)
         raw = source.raw_closes(symbols)
         if seed is None:
@@ -56,17 +71,27 @@ class ScrambledFuture:
         # One factor per day and stock for the four prices, so a day's high stays above its low.
         price_noise, volume_noise = np.exp(rng.normal(0.0, 0.5, (2, *close.shape)))
         past = close.index <= pd.Timestamp(after)
-        price_noise[past] = volume_noise[past] = 1.0
+
+        def noisy(frame: pd.DataFrame, noise: np.ndarray, digits: int) -> pd.DataFrame:
+            # The past stays to the last digit. Adjusted prices are no whole paise, and rounding
+            # them can swap two stocks that rank close together.
+            later = (frame * noise).round(digits)
+            later.loc[past] = frame.loc[past]
+            return later
+
         self._panel = {
-            name: (frame * volume_noise).round()
+            name: noisy(frame, volume_noise, 0)
             if name == "volume"
-            else (frame * price_noise).round(2)
+            else noisy(frame, price_noise, 2)
             for name, frame in panel.items()
         }
-        self._raw = (raw * price_noise).round(2)
+        self._raw = noisy(raw, price_noise, 2)
 
     def instruments(self) -> list[Instrument]:
         return self._source.instruments()
+
+    def bse_listings(self) -> list[Instrument]:
+        return [i for i in listings(self._source) if i.exchange != "NSE"]
 
     def last_session(self) -> date:
         return self._last_session
@@ -151,6 +176,8 @@ class _UntilItBreaks:
             if self._strategy is None:
                 self._strategy = self._make()
             return self._strategy.on_bar(bars, portfolio)
+        except MemoryError:  # says nothing about the strategy
+            raise
         except Exception as error:
             self.error = f"{type(error).__name__}: {error}"
             return None
@@ -177,12 +204,15 @@ def check_lookahead(
     end: date | None = None,
     checks: int = 5,
     seeds: tuple[int, ...] = (1, 2),
+    also: Iterable[str] = (),
 ) -> list[Lookahead]:
     """Decisions that changed when the future did. An empty list means none were found.
 
     A strategy that works on the real prices but raises once the future changed is reported too,
     with its error. Up to ``checks`` decision days are tested, spread over the run. Passing is
     evidence, not proof: a peek that happens to leave every tested decision the same is missed.
+
+    ``also`` names the stocks the strategy reads that ``source`` no longer lists.
     """
     real = run_backtest(source, make_strategy(source), sizing=sizing, start=start, end=end)
     days = list(real.decisions)
@@ -192,7 +222,7 @@ def check_lookahead(
     found = []
     for day in picked:
         for seed in (*seeds, None):
-            future = ScrambledFuture(source, day, seed)
+            future = ScrambledFuture(source, day, seed, also)
             strategy = _UntilItBreaks(partial(make_strategy, future))
             with _standing_in(source, future):
                 again = run_backtest(
