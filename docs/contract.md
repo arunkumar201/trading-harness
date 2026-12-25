@@ -56,7 +56,8 @@ All JSON is snake_case. The web app's types come from this API: after a change t
 Money and prices of the paper account are decimal text, such as `"100000000.01"`, because a JSON number
 can't hold every amount: all rupee fields of `AccountSnapshot`, `OrderView`, `OrderTicket`, `RiskLimits` (also
 `tick_size`), `LimitUse` and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
-are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them.
+are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them; the trades of a
+backtest are decimal text too.
 
 Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 `X-Request-ID` is the trace id. The OpenAPI document is at `/api/openapi.json`, behind login.
@@ -259,7 +260,18 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // BacktestReport: {"spec","metrics":{"net_cagr","gross_cagr","net_sharpe","net_max_drawdown","annual_turnover","cost_drag",
 //   "total_cost_inr","final_net_value"},"costs":{"brokerage","stt","exchange","sebi","gst","stamp_duty","slippage","dp"},
 //   "equity":[{"date","gross","net","benchmark"}],"folds":[{"fold","test_start","test_end","net_return","benchmark_return","net_sharpe"}],
-//   "warnings":[str],"meta":DataMeta,"engine":"quick|paper","strategy_version":1|null,"figures":{}|null,"run_card":{}|null}
+//   "warnings":[str],"meta":DataMeta,"engine":"quick|paper","strategy_version":1|null,"figures":{}|null,"run_card":{}|null,
+//   "trades":[{"symbol","quantity","entry_day","entry_price","exit_day":"date"|null,"exit_price":null,"charges",
+//   "net_profit":null}]|null,"trades_left_out":0,"closed_profit":null}
+// "trades", "trades_left_out" and "closed_profit" come with "paper" only: "quick" has null, 0 and null, and a run saved
+//   before the list was kept has none of the three. Their money is decimal text, as in the paper account whose ledger
+//   they are read from.
+//   They are in the order they ended; those still held come last, with no exit. Each sale is one trade, also one of
+//   part of a holding. "entry_day" is the first buy and "entry_price" the average of the buys, to the paisa, in the
+//   shares of the exit when a split or bonus came between. "charges" (of the sale and the buys of its shares) are
+//   taken off in "net_profit", and slippage is in the prices. The cash paid for part of a share at a split or bonus is
+//   in no trade. "closed_profit" adds up "net_profit" of every closed trade. At most the newest 1,000 trades are
+//   listed; "trades_left_out" counts the others, which are still in "closed_profit".
 // BacktestJob = {"id","created_at","state":"queued|running|done|failed|canceled","strategy","progress":{"done","total"},
 //   "cancel_requested":false,"error":null}
 // BacktestRun = BacktestJob and "report":BacktestReport|null;  summary = {"id","created_at","strategy","metrics","synthetic"}

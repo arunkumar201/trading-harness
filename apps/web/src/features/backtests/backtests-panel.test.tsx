@@ -430,6 +430,61 @@ it("shows the days it traded and the whole period of a run that a limit stopped"
   expect(compare(run.report).equity.at(-1)).toMatchObject({ date: "2026-12-20", net: 1_210_000 });
 });
 
+it("lists the trades newest first and opens one on the chart", async () => {
+  const run = makePaperRun("a");
+  const trade = {
+    symbol: "TCS",
+    quantity: 10,
+    entry_day: "2026-01-05",
+    entry_price: "100.00",
+    exit_day: "2026-02-09",
+    exit_price: "110.00",
+    charges: "5.00",
+    net_profit: "95.00",
+  };
+  const held = {
+    ...trade,
+    symbol: "BSE:INFY",
+    entry_day: "2026-03-02",
+    exit_day: null,
+    exit_price: null,
+    net_profit: null,
+  };
+  const long = { trades: [trade, held], trades_left_out: 1234, closed_profit: "-4321.50" };
+  Object.assign(run.report, long);
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => run,
+  });
+  const table = within(await screen.findByRole("table", { name: /^Trades, newest first/ }));
+  const [, first, second] = table.getAllByRole("row");
+  expect(first).toHaveTextContent(/INFY BSE.*Still held/);
+  expect(second).toHaveTextContent(/TCS.*100\.00.*110\.00.*95/);
+  expect(screen.getByText(/Closed trades made -₹4,321\.50 after costs/)).toHaveTextContent(
+    "1,234 older trades are not in this list, but are in that sum.",
+  );
+
+  usePreferences.setState({ symbol: "RELIANCE", timeframe: "5m" });
+  await user.click(table.getByRole("button", { name: /^Show the TCS trade of/ }));
+  expect(usePreferences.getState()).toMatchObject({ symbol: "TCS", timeframe: "1d" });
+  expect(useIntents.getState()).toMatchObject({ chartTrade: trade, panel: { id: "chart" } });
+});
+
+it("says why a run has no list of trades", async () => {
+  const run = makePaperRun("a");
+  const { unmount } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => run,
+  });
+  expect(await screen.findByText(/did not record its trades/)).toBeVisible();
+  unmount();
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("b")],
+    getBacktest: async () => makeRun("b"),
+  });
+  expect(await screen.findByText("A quick estimate keeps no list of trades.")).toBeVisible();
+});
+
 it("says that a quick estimate has no orders and no limits", async () => {
   renderPanel(<BacktestsPanel />, {
     listBacktests: async () => [summary("a")],

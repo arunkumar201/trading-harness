@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 import { belongsToPerson, keptForPerson, personalKey } from "@/lib/belongings";
 
 import { sameName } from "@/api/layout";
-import type { OrderType, SavedScreen, Side, Timeframe } from "@/api/types";
+import type { BacktestTrade, OrderType, SavedScreen, Side, Timeframe } from "@/api/types";
 import { INTEGRATION_TABS, type IntegrationTab } from "@/features/integrations/panels";
 import type { PortfolioView } from "@/features/trading/url-params";
 
@@ -358,6 +358,8 @@ interface Intents {
   chatDraft: { id: number; text: string } | null;
   /** The backtest the results panel should open. */
   backtestId: string | null;
+  /** A trade of a backtest to mark on the chart. A new object each time, so asking twice still counts. */
+  chartTrade: BacktestTrade | null;
   /** The research run the research panel should open. */
   researchId: string | null;
   /** The panel to bring to the front. A new object each time, so asking twice still counts. */
@@ -374,6 +376,7 @@ interface Intents {
   askInChat: (text: string) => void;
   openAlert: (alert: { symbol: string; side: "above" | "below"; level: number }) => void;
   openBacktest: (id: string) => void;
+  showTrade: (trade: BacktestTrade) => void;
   openResearch: (id: string) => void;
 }
 
@@ -383,6 +386,7 @@ export const useIntents = create<Intents>()((set) => ({
   ticket: null,
   chatDraft: null,
   backtestId: null,
+  chartTrade: null,
   researchId: null,
   panel: null,
   alertDraft: null,
@@ -414,6 +418,12 @@ export const useIntents = create<Intents>()((set) => ({
   openBacktest: (backtestId) => {
     set({ backtestId, panel: { id: "backtests" } });
     reveal("backtests");
+  },
+  showTrade: (trade) => {
+    set({ chartTrade: { ...trade }, panel: { id: "chart" } });
+    // A backtest trades once a day, at the close.
+    usePreferences.setState({ symbol: trade.symbol, timeframe: "1d" });
+    reveal("chart");
   },
   openResearch: (researchId) => {
     set({ researchId, panel: { id: "research" } });
