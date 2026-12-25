@@ -840,6 +840,8 @@ function describeAlertTrigger(alert: ServerAlert): string {
       return `Feed silent for ${t.seconds}s`;
     case "daily_loss":
       return `${t.pct_of_limit}% of daily loss limit`;
+    case "forecast_change":
+      return `Forecast turns or moves ${t.points} points`;
   }
 }
 

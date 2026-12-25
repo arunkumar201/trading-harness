@@ -2,7 +2,8 @@
 
     python -m harness_api.worker.backfill nse 2026-01-01 2026-12-18
 
-Asking again is safe: sessions that are complete are left alone.
+Asking again is safe: sessions that are complete are left alone. For ``nse`` it asks for the splits
+and bonuses of those days too, so that they don't show as price jumps.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from harness.calendar import CalendarGap
 
 from harness_api.db import create_engine, create_sessions
 from harness_api.settings import Settings
+from harness_api.worker.jobs import share_actions
 from harness_api.worker.jobs.ingest import backfill_job
 from harness_api.worker.queue import JobQueue
 
@@ -24,15 +26,20 @@ async def ask(settings: Settings, source: str, start: date, end: date) -> str:
     job = backfill_job(source, start, end)
     engine = create_engine(settings.database_url.get_secret_value())
     try:
-        new = await JobQueue(create_sessions(engine)).run_again(job)
+        queue = JobQueue(create_sessions(engine))
+        new = await queue.run_again(job)
+        actions = source == "nse" and await queue.run_again(share_actions.for_days(start, end))
     finally:
         await engine.dispose()
+    too = " So are the splits and bonuses of those days." if actions else ""
     if source not in settings.daily_prices:
         return (
-            f"{job.key} is queued. It waits until {source} is on, in Admin > Integrations or in "
-            "DAILY_PRICES."
+            f"{job.key} is queued.{too} It waits until {source} is on, in Admin > Integrations or "
+            "in DAILY_PRICES."
         )
-    return f"{job.key} is queued." if new else f"{job.key} is already waiting, or was cancelled."
+    if new:
+        return f"{job.key} is queued.{too}"
+    return f"{job.key} is already waiting, or was cancelled."
 
 
 def main() -> None:

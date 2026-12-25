@@ -50,8 +50,8 @@ export function SignedInAs({
   className,
 }: {
   /**
-   * The avatar alone, for a bar. Who it is stays for a screen reader and heads the menu. "Sample
-   * mode" and "Sign in" are still written out from the tablet up.
+   * The avatar alone, for a bar. Who it is stays for a screen reader and heads the menu. "Sign in"
+   * is still written out from 640px up, and "Sample mode" from 768px up.
    */
   compact?: boolean;
   className?: string;
@@ -153,7 +153,13 @@ export function SignedInAs({
               {avatarGlyph}
             </AvatarFallback>
           </Avatar>
-          <span className={cn("truncate", compact && (worded ? "max-sm:sr-only" : "sr-only"))}>
+          <span
+            className={cn(
+              "truncate",
+              // A tablet's bar has no room for "Sample mode": the sample mark is under the bar there.
+              compact && (worded ? (sample ? "max-md:sr-only" : "max-sm:sr-only") : "sr-only"),
+            )}
+          >
             {isAuthSession && <span className="sr-only">Signed in as </span>}
             {triggerText}
           </span>

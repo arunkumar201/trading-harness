@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Coroutine
-from datetime import date
+from collections.abc import Callable, Coroutine
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
 from compare import Decision, Event, story
 from core_support import ReplayedCore, rows
-from days import Play
+from day_fills import Market
+from days import Play, close_of
+from harness.calendar import IST
+from harness.money import money
 from harness.orders import OrderTicket, OrderView
 from harness.paper import AccountSnapshot, OrderPreview, PaperAccount, RiskLimits
 from harness.strategy import BarView, PortfolioView, Signal, Strategy
@@ -62,10 +65,16 @@ def backtest(play: Play, folder: Path) -> tuple[RunResult, list[Event]]:
 
 
 def _step_through(
-    run: TradingRun, play: Play, market: ReplayProvider
+    run: TradingRun,
+    play: Play,
+    market: ReplayProvider,
+    during: Callable[[date], None] = lambda day: None,
 ) -> dict[date, dict[str, float]]:
+    """``during`` is what happens in each later session, before its close is known."""
     targets = {}
-    for day in play.days():
+    for number, day in enumerate(play.days()):
+        if number:
+            during(day)
         market.advance_to(day)
         _, decided = run.step()
         if decided is not None:
@@ -86,9 +95,16 @@ def paper_in_memory(play: Play, folder: Path) -> list[Event]:
 class ParityCore(ReplayedCore):
     entry = Path(__file__).with_name("parity_core.py")
 
-    def __init__(self, url: str, folder: Path, name: str, play: Play, bug: str) -> None:
-        super().__init__(url, folder)
-        self._extra = {"PARITY_PLAY": name, "PARITY_BUG": bug}
+    def __init__(
+        self, url: str, folder: Path, name: str, play: Play, bug: str, redis_url: str = ""
+    ) -> None:
+        super().__init__(url, folder, redis_url)
+        self._extra = {
+            "PARITY_PLAY": name,
+            "PARITY_BUG": bug,
+            "PARITY_FILLS": "day" if redis_url else "",
+            "PYTHONPATH": str(Path(__file__).parents[2] / "apps" / "api" / "tests"),
+        }
         if (path := instrument_file(play, folder)) is not None:
             self._extra["INSTRUMENTS_FILE"] = str(path)
 
@@ -108,11 +124,11 @@ class RemoteAccount:
         self._loop = asyncio.get_running_loop()
         self._placed = 0
 
-    def _wait[T](self, asked: Coroutine[Any, Any, T]) -> T:
+    def wait[T](self, asked: Coroutine[Any, Any, T]) -> T:
         return asyncio.run_coroutine_threadsafe(asked, self._loop).result(60)
 
     def _ask(self, method: str, path: str, **options: Any) -> bytes:
-        reply = self._wait(self._core.http.request(method, path, **options))
+        reply = self.wait(self._core.http.request(method, path, **options))
         reply.raise_for_status()
         return reply.content
 
@@ -135,31 +151,61 @@ class RemoteAccount:
         assert strategy_id is None  # a command to core can't carry one
         self._placed += 1
         sent = self._core.client.send(PlaceOrder(ticket=ticket), f"parity-{self._placed}")
-        return OrderView.model_validate(self._wait(sent))
+        return OrderView.model_validate(self.wait(sent))
 
     def cancel_order(self, order_id: str) -> OrderView:
         return OrderView.model_validate(
-            self._wait(self._core.client.send(CancelOrder(order_id=order_id)))
+            self.wait(self._core.client.send(CancelOrder(order_id=order_id)))
         )
 
 
+async def _trade(core: ParityCore, prices: Market, play: Play, day: date) -> None:
+    """One session in which every stock trades at what will be its close, and then the close."""
+    source = play.source()
+    symbols = [i.symbol for i in source.instruments()]
+    morning = datetime.combine(day, time(10), IST)
+    closes = source.raw_closes(symbols, start=day, end=day).iloc[-1]
+    for symbol, price in closes.dropna().items():
+        prices.price(str(symbol), money(float(price)), morning)
+    await prices.publish(core.http, morning)
+    await prices.publish(core.http, close_of(day))  # by now the prices are old
+
+
 async def paper_in_core(
-    play: Play, name: str, engine: AsyncEngine, folder: Path, bug: str = ""
+    play: Play,
+    name: str,
+    engine: AsyncEngine,
+    folder: Path,
+    bug: str = "",
+    redis_url: str = "",
 ) -> list[Event]:
-    """Through the real process. The events are read from PostgreSQL, as it saved them."""
-    core = ParityCore(engine.url.render_as_string(hide_password=False), folder, name, play, bug)
+    """Through the real process. The events are read from PostgreSQL, as it saved them.
+
+    With ``redis_url`` the orders fill during the day, at prices sent over that Redis.
+    """
+    url = engine.url.render_as_string(hide_password=False)
+    core = ParityCore(url, folder, name, play, bug, redis_url)
+    prices = Market(redis_url) if redis_url else None
     try:
         await core.start(feed=False)
         market, strategy = ReplayProvider(play.source(), play.start), Heard(play.strategy())
+        account = RemoteAccount(core, market)
         run = TradingRun(
-            RemoteAccount(core, market),  # type: ignore[arg-type]
+            account,  # type: ignore[arg-type]
             market,
             strategy,
             sizing=play.sizing,
             automatic=False,
             pause=lambda _: None,  # the replay clock spaces the orders, as in the backtest
         )
-        targets = await asyncio.to_thread(_step_through, run, play, market)
+
+        def during(day: date) -> None:
+            if prices is not None:
+                account.wait(_trade(core, prices, play, day))
+
+        targets = await asyncio.to_thread(_step_through, run, play, market, during)
+        if prices is not None:
+            await prices.close()
         await core.http.aclose()
         await core.client.close()
     finally:

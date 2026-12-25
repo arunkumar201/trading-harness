@@ -30,6 +30,7 @@ from harness_analysis.score import Reading, read, volume_state
 RULES = ("breakout", "announcement")
 HISTORY = 60  # sessions read, so the list does not depend on how much history is loaded
 WINDOW = 20
+MIN_TRADED_VALUE = 100_000_000.0  # rupees a day
 JUMP = 0.20  # the widest daily price band of NSE
 GAP_DOWN = 0.15  # an opening this far down is more often a bonus issue than a real fall
 
@@ -40,7 +41,7 @@ def pick(
     announcements: Sequence[Announcement] = (),
     *,
     only: Collection[str] = RULES,
-    min_traded_value: float = 100_000_000,
+    min_traded_value: float = MIN_TRADED_VALUE,
     unusual_volume: float = 2.0,
 ) -> Picks:
     """At most ten leads from the bars up to ``day``, best score first.

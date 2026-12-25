@@ -138,7 +138,9 @@ export function sampleLeadRecord(market: SampleMarket): LeadRecord {
       enough: false,
     };
   });
-  return { synthetic: true, needed: 100, count: rows.length, totals, rows };
+  const saved = new Set(rows.map((row) => row.day)).size;
+  const evenings = { saved, expected: saved, missing: [] };
+  return { synthetic: true, needed: 100, count: rows.length, totals, rows, evenings };
 }
 
 /** Invented figures, not a test of anything. The id of a test is its rule. */
