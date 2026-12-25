@@ -976,8 +976,8 @@ async def test_only_the_chosen_researchers_run_and_price_and_risk_always_do(
 
     assert done and done.status is RunStatus.DONE and done.report
     assert {c.agent for c in done.report.claims} == {"price", "news", "risk"}
-    left_out = "Left out of this run, as you chose: market, company, strategy, forecast."
-    assert left_out in done.report.warnings
+    left_out = "market, company, strategy, forecast"
+    assert f"Left out of this run, as you chose: {left_out}." in done.report.warnings
     assert not any("did not finish" in w for w in done.report.warnings)
 
 

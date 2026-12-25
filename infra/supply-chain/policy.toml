@@ -104,6 +104,16 @@ id = "@fontsource-variable/anek-latin@5.3.1"
 reason = "OFL-1.1 font: may ship with the app, may not be sold by itself"
 until = 2027-03-31
 
+[[exception]]
+id = "@fontsource-variable/outfit@5.3.1"
+reason = "OFL-1.1 font: may ship with the app, may not be sold by itself"
+until = 2027-03-31
+
+[[exception]]
+id = "@fontsource/red-hat-mono@5.3.1"
+reason = "OFL-1.1 font: may ship with the app, may not be sold by itself"
+until = 2027-03-31
+
 # Accepted by the owner on 2026-12-23: no release without these holes existed. Take each out when one does.
 [[exception]]
 id = "GHSA-fhjh-xqqj-cjf5"
