@@ -27,6 +27,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `ids.py` | `NSE:RELIANCE` everywhere |
 | `session.py` | Trading days and hours, closing auction, muhurat, settlement days |
 | `harness/data/calendar/` in `packages/harness` | One file per exchange and year, naming the circulars it came from |
+| `harness/data/calendar_us/` in `packages/harness` | The same for NYSE (2026, 2027) and Nasdaq (2026), with days that close early. Add Nasdaq 2027 once it is published |
 | `quality.py` | Rejects or flags each tick; lists missing bars |
 | `bars.py` | Bars that close by exchange time; late ticks make corrections |
 | `live.py` | Snapshot and deltas with bounded queues. `harness_api.market` passes it on to other processes |
@@ -37,10 +38,12 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `reference.py` | Instrument master with dates: tick, lot, band, sector, renames |
 | `indices.py` | Who was in an index on a day, as known at a moment, and how complete that list is |
 | `asof.py` | Prices, instruments, actions and index members as known at one moment |
+| `exchange_rates/` | Rates with source and time as known at a moment, made-up USD/INR ones, and amounts and totals across currencies |
 | `list_files.py` | NSE and BSE list files into the master, every row checked |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
 | `real_data.py` | `names` beside the collected prices, and `check` (with `price_check.py`): see `docs/real-data.md` |
-| `testing.py` | The checks every daily source must pass |
+| `company_accounts/` | Sales, profit, debt and cash of a company as known at one moment, with made-up sample accounts |
+| `testing.py` | The checks every daily source and every live tick source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
 | `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |
 | `announcements.py` | What companies told NSE, from the files of `oq sync-announcements`, as known at a moment |
@@ -49,6 +52,9 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 ## Rules
 
 - A tick outside a known session is rejected. A year with no holiday list is rejected too.
+- A made-up tick from a real source is rejected, and the reverse.
+- When a live source's stream ends or fails, every price of a market that isn't shut is `stale` at once,
+  until a newer price of that stock comes.
 - From 3 August 2026, stocks in the closing auction stop continuous trading at 15:15 and get their
   closing price from the auction. Pass their ids as `TickGate(closing_auction=...)`. The list
   comes from the exchange's security file, which this package does not download yet.
@@ -118,13 +124,28 @@ IndexHistory.from_csv("members.csv", "spans.csv")
 - No index history comes with this package. The terms of niftyindices.com (read on 23 December
   2026) don't allow copying its lists without written permission.
 
+## The list of shares
+
+`listings.py` reads the real list of NSE and BSE shares. `download_list("NSE")` gets Upstox's public instrument file,
+and `read_list` takes a file saved by hand: the same Upstox files, NSE's `EQUITY_L.csv` and `SME_EQUITY_L.csv`
+(`merge` joins the two), or BSE's `BSE_EQ_SCRIP_*.csv`. Only shares are kept, SME shares too. `app_symbols` names
+them as the app does: `INFY` on NSE, `BSE:INFY` on BSE, and `BSE:<scrip code>` where the ticker is missing, repeated
+or not allowed. `write_names` puts `names.csv` beside the prices, which `StoredHistory` reads through `ListNames` to
+fill a blank name or ISIN. It never writes `instruments.csv`, which paper orders may read. No real file has been
+read yet, so try `--dry-run` of the sync first. Check the terms of use of the source before you download.
+
 ## Joining the API
 
 With `MARKET_PROVIDER=bhavcopy` the API, the worker and `core` read `StoredHistory` over the store that
 the worker fills, with the splits and bonuses of `actions/NSE.csv` beside it (`harness_api/prices.py`).
 That file can be corrected by hand. Prices that `oq sync` saved come over once with
-`python -m harness_market --import-openquant ~/.openquant --out data/market`. The live feed below is only
-wired for sample prices.
+`python -m harness_market --import-openquant ~/.openquant --out data/market`.
+
+Real live prices are wired too, though no provider exists yet. A `TickSource` with `synthetic = False` comes
+in as the `feed` of an integration (`apps/api/src/harness_api/integrations/catalogue/`) that names its key in
+`env`. With that key, `MARKET_PROVIDER=bhavcopy` and `REDIS_URL`, the market process streams it and the API
+reads it. The source must raise when its connection dies, also when it dies without a word (a ping with a
+time limit): only then are the prices marked old at once and the connection made again.
 
 ```python
 # sample data: clock = practice_clock(), passed to both SampleSource and MarketFeed

@@ -192,6 +192,9 @@ class LiveAnalysisEngine:
     def on_quote(self, quote: LiveQuote) -> bool:
         """Fold in one price. False if it was not used (unknown, late, repeated or doubtful)."""
         book = self._books.get(quote.instrument)
+        if book is not None and book.live and quote.quality is Quality.STALE:
+            book.received = -math.inf  # the feed lost its source: not live from this moment
+            return True
         minute = self._minute(quote) if book else None
         if book is None or minute is None:
             self.rejected += 1

@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { researchAnswer, researchRuns } from "../../http/analyst-shapes";
 import { alertNotifications, serverAlerts } from "../../http/tool-shapes";
 import type { HarnessApi } from "../../client";
+import type { ResearchPlan } from "../../types";
+import { SampleMarket } from "../market/market";
 import { testApi, testClock } from "../testing";
+import { SampleResearch } from "./research";
 
 const read = async (api: HarnessApi) => ({
   alerts: serverAlerts((await api.runTool("list_alerts", {})).data, "data").alerts,
@@ -90,6 +93,20 @@ describe("sample research", () => {
     // Too late to stop it.
     await api.runTool("cancel_research", { run_id });
     expect((await readRuns(api))[0]?.status).toBe("done");
+  });
+
+  it("offers every researcher on a plan, and runs only the ticked ones", async () => {
+    const { now } = testClock();
+    const market = new SampleMarket({ seed: 7, now, tickMs: 1000 });
+    const research = new SampleResearch(market, null, now);
+    const { plan } = research.plan({ symbol: "TCS" }).data as { plan: ResearchPlan };
+    const names = plan.steps.map(({ name }) => name);
+    const listed = async (researchers: string[]) => {
+      const run = research.start({ symbol: "TCS", researchers }).data as { run_id: string };
+      return (await research.follow(run.run_id).next()).value;
+    };
+    expect(await listed(names)).toMatchObject({ steps: [...names, "review"] });
+    expect(await listed(["news"])).toMatchObject({ steps: ["price", "news", "risk", "review"] });
   });
 
   it("stops a run, and refuses a stock or a run that it doesn't know", async () => {

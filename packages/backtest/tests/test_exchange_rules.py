@@ -31,7 +31,7 @@ class Weekdays:
 
 class OneRupee:
     def charges(self, trade: ChargeableTrade, /) -> ChargeBreakdown:
-        return ChargeBreakdown(stt=Money("1.00"))
+        return ChargeBreakdown(items={"stt": Money("1.00")})
 
 
 class Rules:
@@ -106,3 +106,10 @@ def test_an_account_of_one_s_own_brings_its_own_rules() -> None:
             account_factory=PaperAccount,
             rules=Rules(),
         )
+
+
+def test_a_run_with_rules_needs_charge_rates_whatever_the_broker_takes() -> None:
+    prices = FrameProvider(frame({"A": [100.0] * 5}, start="2023-03-30"))
+    result = run_backtest(prices, BuyOnce(), sizing=a_tenth, rules=Rules(), costs="zero")
+    assert result.equity.index[0].date() == date(2023, 4, 3)
+    assert result.starts_late

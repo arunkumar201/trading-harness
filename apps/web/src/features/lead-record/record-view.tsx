@@ -2,7 +2,7 @@ import { useLeadRecord } from "@/api/lead-queries";
 import { NotAdvice } from "@/components/not-advice";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
-import { formatQuantity } from "@/lib/format";
+import { formatDate, formatQuantity } from "@/lib/format";
 
 import { RecordTable } from "./record-table";
 import { Total } from "./total";
@@ -17,13 +17,20 @@ export function LeadRecordView() {
       <LoadingState label="Loading the past leads" />
     );
   }
-  const { synthetic, needed, count, totals, rows } = data;
+  const { synthetic, needed, count, totals, rows, evenings } = data;
+  const { saved, expected, missing } = evenings;
   return (
     <div className="flex flex-col gap-2 py-2">
       {synthetic && <SampleBadge className="mx-3 self-start" />}
       {isRefetchError && (
         <p role="alert" className="px-3 text-xs text-destructive">
           Refresh failed. This is the last answer.
+        </p>
+      )}
+      {expected > 0 && (
+        <p className="px-3 text-xs">
+          {formatQuantity(saved)} of {formatQuantity(expected)} evenings saved
+          {missing.length > 0 && `, missing: ${missing.map((day) => formatDate(day)).join(", ")}`}.
         </p>
       )}
       {count === 0 ? (

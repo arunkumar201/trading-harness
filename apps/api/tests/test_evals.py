@@ -132,7 +132,8 @@ async def test_a_chance_that_no_tool_gave_fails() -> None:
     said = "It has an 82% chance of a gain. Of its 132 finished forecasts 71 were right."
     script = [one.script[0], one.script[1].model_copy(update={"say": said})]
     found = await run_case(one.model_copy(update={"script": script}))
-    assert any(problem.startswith("invented figures: 82") for problem in found)
+    assert "the model gave a chance that no tool gave" in found
+    assert not any("82" in problem for problem in found)  # the figure itself was never sent
     assert "missing: 57.3" in found
 
 

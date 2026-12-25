@@ -118,10 +118,14 @@ class AnalysisService:
         by_company = await asyncio.to_thread(self._companies)
         found = [i for i in by_company.get(bare, ()) if exchange in ("", i.exchange)]
         if not found:
-            demo = ""
-            if self.provider.synthetic:
-                demo = f" Sample data has only made-up companies, such as {self._listed[0].symbol}."
-            raise UnknownSymbol(f"There is no stock named {symbol.strip().upper()}.{demo}")
+            asked = symbol.strip().upper()
+            if not self.provider.synthetic:
+                if not by_company:  # raises when no price is stored at all, and says so
+                    await asyncio.to_thread(self.provider.last_session)
+                # The share may well be listed: the price list has only what has a price.
+                raise UnknownSymbol(f"There are no prices for {asked}.")
+            demo = f" Sample data has only made-up companies, such as {self._listed[0].symbol}."
+            raise UnknownSymbol(f"There is no stock named {asked}.{demo}")
         chosen = min(found, key=lambda i: i.exchange != "NSE")
         name = _name(chosen)
         session = self.engine.session_of(name)

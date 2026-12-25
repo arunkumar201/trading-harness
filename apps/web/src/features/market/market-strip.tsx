@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { errorMessage } from "@/api/client";
+import { errorMessage, isNoPrices } from "@/api/client";
 import { useAccountIsSample, useOverview, useRegime } from "@/api/queries";
 import type { MarketOverview, MarketRegime } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
@@ -44,7 +44,8 @@ export function MarketStrip() {
     >
       {regime.data ? (
         <Regime regime={regime.data} failed={regime.isRefetchError} />
-      ) : (
+      ) : // One sentence for the two is enough, and the summary below has it.
+      isNoPrices(regime.error) ? null : (
         <Missing what="Market regime" error={regime.error} onRetry={() => void regime.refetch()} />
       )}
       {overview.data ? (
@@ -204,6 +205,13 @@ function Missing({
   error: Error | null;
   onRetry: () => void;
 }) {
+  if (isNoPrices(error)) {
+    return (
+      <span role="status" className="text-muted-foreground">
+        No daily prices loaded yet. Load past days in the Data panel.
+      </span>
+    );
+  }
   if (!error) {
     return (
       <span role="status" className="text-muted-foreground">

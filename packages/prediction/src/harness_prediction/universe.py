@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from .adapters import market_data_from_panel
-from .data import MAX_TRAILING_GAP, MIN_YEARLY_LEAVERS, MarketData
+from .data import MAX_TRAILING_GAP, MIN_YEARLY_LEAVERS, MarketData, NotEnoughHistory
 
 WINDOW = 60
 """Sessions of turnover behind each choice."""
@@ -42,7 +42,7 @@ def most_traded(
     turnover = (close * volume.loc[:, seen]).where(traded)
     sessions = pd.DatetimeIndex(close.index)
     if len(sessions) <= WINDOW:
-        raise ValueError(f"not enough history: need more than {WINDOW} sessions of prices")
+        raise NotEnoughHistory(f"not enough history: need more than {WINDOW} sessions of prices")
 
     members, first = [], [WINDOW, *_quarter_starts(sessions)]
     for start, following in zip(first, [*first[1:], None], strict=True):
@@ -54,7 +54,7 @@ def most_traded(
         for symbol in usual.sort_index().sort_values(ascending=False, kind="stable").index[:most]:
             members.append((f"NSE:{symbol}", sessions[start], end))
     if not members:
-        raise ValueError("no stock traded on enough sessions")
+        raise NotEnoughHistory("no stock traded on enough sessions")
 
     # The newest session on which each stock traded.
     last = pd.Series(sessions[::-1][traded.to_numpy()[::-1].argmax(axis=0)], index=close.columns)

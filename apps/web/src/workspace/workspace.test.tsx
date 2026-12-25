@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, within, waitFor } from "@testing-library/react";
 import { Toaster } from "sonner";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -44,18 +44,22 @@ it("finds a stock from the keyboard", async () => {
   const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, sample());
   await user.keyboard("{Control>}k{/Control}");
   const palette = await screen.findByRole("dialog", { name: "Search or run" });
-  await within(palette).findByRole("option", { name: /TCS NSE/ });
-  await user.keyboard("Tata Consultancy{Enter}");
+  await user.keyboard("Tata Consultancy");
+  await within(palette).findByRole("option", { name: /^TCS NSE/, selected: true });
+  await user.keyboard("{Enter}");
   expect(usePreferences.getState().symbol).toBe("TCS");
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.keyboard("{Control>}k{/Control}reliance");
-  const stocks = within(screen.getByRole("group", { name: "Stocks" })).getAllByRole("option");
+  const group = await screen.findByRole("group", { name: "Stocks" });
+  const stocks = within(group).getAllByRole("option");
   expect(stocks.map((option) => option.textContent)).toEqual([
     "RELIANCE NSEReliance Industries",
     "RELIANCE BSEReliance Industries",
   ]);
   await user.clear(screen.getByRole("combobox"));
-  await user.keyboard("bse tcs{Enter}");
+  await user.keyboard("bse tcs");
+  await screen.findByRole("option", { name: /^TCS BSE/, selected: true });
+  await user.keyboard("{Enter}");
   expect(usePreferences.getState().symbol).toBe("BSE:TCS");
 }, 15_000);
 
@@ -215,8 +219,9 @@ it("fills the ticket from a phrase and sends nothing", async () => {
   const api = sample();
   const placeOrder = vi.fn(api.placeOrder);
   const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, { ...api, placeOrder });
+  // The phrase can only be read once the symbols are in.
+  await screen.findAllByText("Reliance Industries");
   await user.keyboard("{Control>}k{/Control}");
-  await screen.findByRole("option", { name: /TCS NSE/ });
   await user.keyboard("buy TCS 10");
   expect(await screen.findByRole("option", { name: "Fill the ticket: Buy 10 TCS" })).toBeVisible();
   await user.keyboard("{Enter}");
@@ -234,7 +239,8 @@ it("moves between the assistant's own pages", async () => {
   await user.click(await screen.findByRole("button", { name: "Goals" }));
   await user.click(pages().getByRole("button", { name: "Instructions" }));
   expect(await screen.findByLabelText("Instructions")).toBeVisible();
-  expect(view()).toBe("assistant");
+  // The address is written a moment after the screen changes.
+  await waitFor(() => expect(view()).toBe("assistant"));
   await user.click(pages().getByRole("button", { name: "Approvals" }));
   expect(await screen.findByText("Nothing is waiting for you")).toBeVisible();
   await user.click(pages().getByRole("button", { name: "Schedules" }));

@@ -14,6 +14,7 @@ import httpx
 import pandas as pd
 import pytest
 from harness.calendar import IST
+from harness.charges import NoRates
 from harness.domain import ChargeableTrade, InstrumentId, Price, Quantity
 from harness.execution import BlockReason, StockDay
 from harness.execution.rules import Ask
@@ -224,17 +225,36 @@ def test_an_order_after_a_short_special_session_does_not_fill_at_its_close() -> 
 
 @pytest.mark.parametrize(
     ("day", "total"),
-    [(date(2024, 9, 30), "119.04"), (date(2024, 10, 1), "118.74"), (date(2020, 1, 1), "119.07")],
+    [(date(2024, 9, 30), "119.04"), (date(2024, 10, 1), "118.74"), (date(2023, 4, 1), "119.07")],
 )
 def test_charges_are_those_of_the_day(day: date, total: str) -> None:
-    trade = ChargeableTrade(
+    assert DatedCharges().charges(bought_on(day)).total == Decimal(total)
+
+
+def test_an_order_on_a_day_without_charge_rates_is_refused_and_nothing_is_booked() -> None:
+    with pytest.raises(NoRates, match="No NSE charge rates for 2023-03-31"):
+        DatedCharges().charges(bought_on(date(2023, 3, 31)))
+    early = date(2023, 3, 28)
+    market = Market({early: 1500, date(2023, 3, 29): 1500, date(2023, 4, 3): 1500})
+    account = market.account()
+    market.at(early, 10)
+    before = account.to_state()
+    for ask in (account.place_order, account.preview):
+        with pytest.raises(NoRates, match="starts on 2023-04-01"):
+            ask(ticket(1500))
+    assert account.to_state() == before
+    market.at(date(2023, 4, 3), 10, closes=2)
+    assert account.place_order(ticket(1500)).status == "OPEN"
+
+
+def bought_on(day: date) -> ChargeableTrade:
+    return ChargeableTrade(
         day=day,
         instrument_id=InstrumentId("NSE:INFY"),
         side="BUY",
         quantity=Quantity(100),
         price=Price("1000"),
     )
-    assert DatedCharges().charges(trade).total == Decimal(total)
 
 
 def test_the_dp_charge_is_taken_once_for_each_stock_and_day() -> None:

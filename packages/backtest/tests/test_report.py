@@ -316,9 +316,9 @@ SETS_OFF: dict[str, tuple[str, Callable[[], RunResult]]] = {
         "chose 1 stocks on days they were not known members",
         lambda: run(STEADY, {"B": 0.1}, universe=_universe(Coverage.COMPLETE, "A")),
     ),
-    "rates older than the table": (
-        "Charges before 2023-04-01",
-        lambda: run(FrameProvider(frame(STEADY, start="2022-01-03")), {"A": 0.1}),
+    "days before the table of rates": (
+        "no charge rates before 2023-04-01, so trading starts on 2023-04-03",
+        lambda: run(FrameProvider(frame(STEADY, start="2023-03-30")), {"A": 0.1}),
     ),
     "charges not confirmed": (
         "Not confirmed from an official source: the depository charge, how amounts are rounded",

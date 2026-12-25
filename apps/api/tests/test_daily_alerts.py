@@ -238,6 +238,15 @@ async def test_nothing_loaded_at_all_is_waited_for(
             await check(client)
 
 
+async def test_a_store_with_no_stock_is_waited_for(
+    start: Start, prices: Prices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with start() as client:
+        monkeypatch.setattr(prices, "instruments", lambda: [])
+        with pytest.raises(NotYet, match="not there yet"):
+            await check(client)
+
+
 async def test_a_missing_session_never_makes_a_days_move(start: Start, prices: Prices) -> None:
     prices.drop(date(2026, 12, 22))
     async with start() as client:

@@ -22,6 +22,7 @@ import { sampleForecasts } from "./forecasts";
 import { SampleGoals } from "./goals";
 import { SampleLayouts } from "./layouts";
 import { sampleIdeas, sampleLeadRecord, sampleLeads, sampleRuleTest } from "./leads";
+import { sampleLookup, sampleSearch } from "./listings";
 import { sampleMacroDetail, sampleMacroList } from "./macro";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
@@ -116,6 +117,10 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       })),
       meta: sampleMeta(market.session),
     })),
+    searchListings: (query, { signal, limit } = {}) =>
+      respond(({ market }) => sampleSearch(market, query, limit), signal),
+    getListings: (symbols, { signal } = {}) =>
+      respond(({ market }) => sampleLookup(market, symbols), signal),
     getOverview: read(({ views }) => views.overview()),
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
