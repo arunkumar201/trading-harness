@@ -2,11 +2,11 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { ApiError } from "@/api/client";
-import { useAccount, useBars, useEvents, useRefreshBars } from "@/api/queries";
+import { useAccount, useBars, useEvents, useListings, useRefreshBars } from "@/api/queries";
 import type { AccountSnapshot, BarSeries } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
-import { labelOf, tickerOf } from "@/lib/instrument";
+import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -50,6 +50,11 @@ export function ChartPanel() {
         onReset={() => chart.current?.reset()}
         canShow={(drawing) => chart.current?.canShow(drawing) ?? false}
       />
+      {ready && bars.data?.label && (
+        <p className="shrink-0 border-b px-2 py-0.5 text-xs text-muted-foreground">
+          {bars.data.label}
+        </p>
+      )}
       {ready && bars.isError && <RefreshFailed onRetry={() => void bars.refetch()} />}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <ChartCanvas
@@ -88,12 +93,24 @@ function ChartStatus({ query }: { query: UseQueryResult<BarSeries> }) {
       </EmptyState>
     );
   }
+  // Not an error to try again: the share is listed, and nobody has its prices.
+  if (error instanceof ApiError && error.code === "no_prices")
+    return <NoPriceYet symbol={symbol} />;
   if (error) return <ErrorState error={error} onRetry={() => void query.refetch()} />;
   if (query.isPending)
     return <LoadingState label={`Loading the ${labelOf(symbol)} chart`} rows={8} />;
   return (
     <EmptyState title={`No prices for ${labelOf(symbol)} yet`}>
       The data source has no bars for this timeframe. Try another timeframe or symbol.
+    </EmptyState>
+  );
+}
+
+function NoPriceYet({ symbol }: { symbol: string }) {
+  const name = useListings([symbol]).data?.listings[0]?.name;
+  return (
+    <EmptyState title={name || labelOf(symbol)}>
+      Listed on {exchangeOf(symbol)}. No price loaded yet
     </EmptyState>
   );
 }
