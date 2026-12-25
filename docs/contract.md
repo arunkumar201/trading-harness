@@ -1139,8 +1139,10 @@ the stock is used, not news about the whole market. A run is `queued`, `running`
 
 `plan_research` starts nothing and needs no key. It gives `{"plan":{"symbol","question","steps":[{"name",
 "title","does","sources":[str],"optional"}],"reviewer","gaps":[str],"cost"}}`, shown as a card. The person ticks
-who runs and presses Start, which calls `start_research` with `researchers`. `price`, `risk` and the reviewer
-always run. Without `researchers`, as when they type "research INFY", all run at once.
+who runs and presses Start, which calls `start_research` with `researchers`. The names are `price`, `market`,
+`company`, `news`, `risk`, `strategy` and `forecast`. `price`, `risk` and the reviewer always run, and whoever
+else is not in the list is left out, which the report's `warnings` then say. Without `researchers`, as when they
+type "research INFY", all run at once.
 
 `depth` is `standard` (the default) or `committee`, which the chat starts only when the person's message says
 "committee". A committee run adds a debate and a risk review after the reviewer, and its report has
