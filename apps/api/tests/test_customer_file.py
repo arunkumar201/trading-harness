@@ -82,6 +82,7 @@ async def test_out_away_and_back(
     engine: AsyncEngine, customers: CustomerFile, tmp_path: Path
 ) -> None:
     before = {name: await rows(engine, name) for name in ("aaa", "bbb")}
+    await run_for("bbb", engine, "UPDATE organisations SET home_market = 'BSE' WHERE slug = 'bbb'")
     file = tmp_path / "bbb.zip"
     counts = await customers.export("bbb", file)
     assert counts["ledger_lines"] == counts["messages"] == counts["research_runs"] == 1
@@ -98,9 +99,38 @@ async def test_out_away_and_back(
     assert {name: await rows(engine, name) for name in ("aaa", "bbb")} == before
     suspended = "SELECT suspended_at IS NOT NULL FROM organisations WHERE slug = 'bbb'"
     assert await run_for("bbb", engine, suspended)
+    market = "SELECT home_market FROM organisations WHERE slug = 'bbb'"
+    assert await run_for("bbb", engine, market) == "BSE"
     assert (await verify(create_sessions(engine))).ok
     with pytest.raises(Refused, match="already"):
         await customers.restore(file)
+
+
+async def test_a_file_from_the_version_before_the_company_settings(
+    engine: AsyncEngine, customers: CustomerFile, tmp_path: Path
+) -> None:
+    """That version runs next to the new one during an update, on the database of the new one."""
+    new, old = tmp_path / "new.zip", tmp_path / "old.zip"
+    await customers.export("bbb", new)
+    await close(engine, "bbb")
+    await customers.delete("bbb")
+    four = ("country", "home_market", "currency", "time_zone")
+
+    def make_older() -> None:
+        with zipfile.ZipFile(new) as source, zipfile.ZipFile(old, "w") as target:
+            for name in source.namelist():
+                content = source.read(name)
+                if name == "about.json":
+                    about = json.loads(content)
+                    for setting in four:
+                        del about["organisation"][setting]
+                    content = json.dumps(about).encode()
+                target.writestr(name, content)
+
+    await asyncio.to_thread(make_older)
+    assert await customers.restore(old) == "bbb"
+    settings = f"SELECT concat_ws(' ', {', '.join(four)}) FROM organisations WHERE slug = 'bbb'"
+    assert await run_for("bbb", engine, settings) == "IN NSE INR Asia/Kolkata"
 
 
 async def test_only_a_closed_one_goes_and_only_after_a_while(
