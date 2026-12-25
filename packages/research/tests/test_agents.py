@@ -97,6 +97,9 @@ async def report_on(
         "Keep a stop-loss at ₹90.",
         "There is a 70% chance of a rise.",
         "The probability of a fall is high.",
+        "There is a four in five chance that it rises.",
+        "A gain is 82 percent probable.",
+        "We are 82% confident that it rises.",
         "Put 5% of your portfolio in it.",
     ],
 )
@@ -113,6 +116,7 @@ async def test_advice_targets_odds_and_sizes_are_caught(text: str) -> None:
         "The stock could not hold its gains.",
         "It has a strong hold on the market for power grids.",
         "The board is likely to meet in January.",
+        "Four out of five directors are independent.",
         "The falls came after a sell-off in IT stocks.",
         "It is 20.9% below its highest close.",
     ],

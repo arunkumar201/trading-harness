@@ -272,12 +272,15 @@ CLAIM = "The chance of a gain is 82%."
         {"proposal": {"kind": "memory", "fact": CLAIM}},
         {"filters": {"text": CLAIM}},
         {"runs": [{"question": CLAIM}]},
+        {"removed": [f"The figure 82 is not in the cited source: {CLAIM}"]},
+        {"debate": {"removed": [f"No source: {CLAIM}"]}},
     ],
-    ids=["plan", "proposal", "screen", "runs"],
+    ids=["plan", "proposal", "screen", "runs", "report", "debate"],
 )
 def test_words_that_a_tool_only_says_back_prove_nothing(data: dict[str, Any]) -> None:
-    echo = ToolResult(summary=f"Suggested: {CLAIM}" if "runs" not in data else "1 run.", data=data,
-                      source="Your request")  # fmt: skip
+    says_back = data.keys() & {"plan", "proposal", "filters"}
+    summary = f"Suggested: {CLAIM}" if says_back else "1 run."
+    echo = ToolResult(summary=summary, data=data, source="Your request")
     assert "82" not in sent(CLAIM, [echo])
 
 
