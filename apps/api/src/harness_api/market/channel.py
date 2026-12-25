@@ -248,4 +248,6 @@ class QuoteReader:
             source=quote.source,
             day_volume=quote.day_volume,
         )
-        self.builder.add(tick, Accepted(session, quote.phase, quote.flags))
+        for made in self.builder.add(tick, Accepted(session, quote.phase, quote.flags)):
+            if made.kind == "correction":  # for the screens. Closed bars have no listener here
+                self.hub.publish_bar(made)

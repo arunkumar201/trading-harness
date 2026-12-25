@@ -79,7 +79,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below |
 | `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |
-| `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
+| `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes` and `bar.corrected`: all asked for first, then what changed; see live prices below |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
@@ -161,8 +161,19 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // Live prices. With no live feed all three answers are 404 `not_found`: use daily prices. `symbols` takes `INFY`,
 // `NSE:INFY` or `BSE:INFY`. A stock that is unknown, has no live price yet or has no known previous close is left out,
 // so `quotes` can be empty. `open`, `high`, `low` and `volume` count from when the feed started.
-// The stream has no sequence numbers: a new connection starts with every price again. A slow reader skips to the newest
-// price. A price that grows old is sent again with `quality:"stale"`. A comment line comes at least every 15 seconds.
+// The stream. Each event's data has `seq`: 1 for the first of a connection, then one more each time, over both kinds of
+// event. A jump means that one was lost: close and connect again, which starts with every price.
+//   event: quotes         data: {"seq":1, ...QuoteBatch}   the first has every price asked for, later ones what changed
+//   event: bar.corrected  data: {"seq":2,"symbol":"INFY","interval":"1m","bar":{"time","open","high","low","close","volume"}}
+// `bar.corrected` is a one-minute candle that had closed and has changed: replace the one with the same `time`, or add it.
+// For a larger interval, ask for its bars again. A candle that only closes is not sent. Where prices come over Redis, a
+// trade older than the stock's newest price never arrives, so it corrects nothing.
+// A slow reader skips to the newest price. A price that grows old is sent again with `quality:"stale"`. When there is
+// nothing to send, a comment line `: still working`, without a `seq`, comes every 2 seconds. A client that takes nothing
+// for 5 seconds is disconnected, the answer unfinished, and others don't wait for it. The server notices when its send
+// buffers are full, so on a quiet stream that can take much longer.
+// A stream takes at most 500 symbols (422). One login session, or one caller without a login, has at most 20 streams
+// open (429 `too_many_requests`). The web app opens several for a longer list, and each counts its own `seq`.
 // Intraday bars are {"time":"ISO, UTC","open","high","low","close","volume"}, counted from 09:15 IST, the last one still
 // open. They cover the newest day the feed saw and `days` is ignored. They start with the feed, or with the API where
 // prices come over Redis, and there a high or low that lasted under 0.005 seconds can be missing. `meta.issues` says when
@@ -722,7 +733,8 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 - In Docker, nginx also answers by itself in the same error shape: 429 `too_many_requests` over
   `WEB_REQUESTS_PER_SECOND` from one address, 413 for a body over 1 MB, and 503 `unavailable` while the API starts.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
-  So does every WebSocket handshake, with or without a cookie, unless it brings the token.
+  So does every WebSocket handshake, with or without a cookie, unless it brings the token. `/market/stream` refuses a foreign
+  `Origin` with 403 too, but works without one, because a browser sends none when a page reads from its own site.
 - Changing limits, users or integrations, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
 
@@ -1134,7 +1146,8 @@ within 30 seconds with exit code 0. `market` and `core` never import an AI clien
 `market` sends live prices on the Redis channel `harness:quotes`. Read them with `QuoteReader` from
 `harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
 `market` or Redis is gone. `reader.quality()` also knows which prices are old, and `reader.builder` holds the one-minute
-bars made from the prices heard. Nothing queues, so a price can be skipped. Orders, fills and bars never go this way.
+bars made from the prices heard, and `reader.hub` passes on their corrections. Nothing queues, so a price can be skipped.
+Orders, fills and bars never go this way.
 
 `worker` asks WorldMonitor for news every five minutes, as the job `collect_events:<time>`, and stores what is new with
 the stocks it bears on. The API stores new events too when someone opens the news, so it also works without a worker.

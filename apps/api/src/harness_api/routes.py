@@ -41,7 +41,7 @@ from harness_api.db import AuditRow, is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.integrations.catalogue import catalogue
-from harness_api.quotes import LivePrices
+from harness_api.quotes import MAX_SYMBOLS, LivePrices
 from harness_api.services import Services
 from harness_api.setup_hints import setup_hint
 from harness_api.world_events import Wanted
@@ -131,7 +131,7 @@ async def trading_now(app: Services) -> dict[str, Any]:
 
 def event_stream(
     app: Services, request: Request, needed: Role, body: AsyncGenerator[bytes]
-) -> Response:
+) -> StreamingResponse:
     """Server-sent events that stop within seconds of a sign-out or a lost role."""
     access: Access = request.app.state.access
     return StreamingResponse(
@@ -419,7 +419,11 @@ async def quotes(app: App, symbols: Symbols) -> Response:
 async def quote_stream(app: App, request: Request, symbols: Symbols) -> Response:
     """Live prices: all of ``symbols`` first, then each change."""
     live = _live(app)
-    return event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
+    if len(set(symbols.split(","))) > MAX_SYMBOLS:
+        raise ApiError(422, "invalid_request", f"Ask for at most {MAX_SYMBOLS} stocks at once.")
+    stream = event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
+    who = caller_of(request)
+    return live.limited(stream, f"{who.rate_key}:{who.session}")
 
 
 @api.get(
