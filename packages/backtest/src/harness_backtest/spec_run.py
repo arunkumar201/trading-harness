@@ -33,7 +33,7 @@ from harness.tools import ToolError
 
 from harness_backtest.engine import OnSession, RunResult, run_backtest
 from harness_backtest.metrics import before_costs
-from harness_backtest.replay import sessions
+from harness_backtest.replay import charged, sessions
 from harness_backtest.report import build_report
 from harness_backtest.run_card import run_card
 from harness_backtest.strategy import RankedStrategy
@@ -55,6 +55,9 @@ class Plan:
 
     spec: BacktestSpec
     strategy: StrategyEntry
+    ranked_from: date
+    """The first day with enough prices to rank the stocks. ``start`` is later if that day has no
+    charge rates."""
     start: date
     end: date
     sessions: int
@@ -76,7 +79,9 @@ def plan_run(
     days = sessions(source, None, spec.end)
     lookback = 0 if spec.strategy == "equal_weight" else spec.lookback
     # The days that only feed the first ranking are not part of the test.
-    first = max(lookback, 0 if spec.start is None else sum(day < spec.start for day in days))
+    ranked = max(lookback, 0 if spec.start is None else sum(day < spec.start for day in days))
+    unpaid = 0 if spec.costs == "zero" else len(days) - len(charged(days))
+    first = max(ranked, unpaid)
     if len(days) - first < MIN_SESSIONS:
         raise ToolError(
             f"There are only {len(days)} sessions of prices here. This test needs at least "
@@ -86,6 +91,7 @@ def plan_run(
     return Plan(
         spec=spec,
         strategy=strategy,
+        ranked_from=days[ranked],
         start=days[first],
         end=days[-1],
         sessions=len(days) - first,
@@ -104,7 +110,7 @@ def run_spec(
     result = run_backtest(
         source,
         plan.strategy.make(plan.spec),
-        start=plan.start,
+        start=plan.ranked_from,  # so that the report can say why it starts later
         end=plan.end,
         starting_cash=Decimal(str(spec.initial_capital)),
         slippage_bps=spec.slippage_bps,
@@ -120,7 +126,7 @@ def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> Backte
     figures = build_report(result, lookahead=check_version(source, plan.strategy))
     warnings: list[str] = figures.pop("warnings")
     del figures["equity"]  # in the report itself, beside the other two curves
-    if spec.start is not None and (plan.start - spec.start).days > 7:
+    if spec.start is not None and not result.starts_late and (plan.start - spec.start).days > 7:
         warnings.append(
             f"Trading starts on {plan.start}, because earlier prices are needed to rank."
         )

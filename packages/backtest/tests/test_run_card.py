@@ -177,3 +177,13 @@ def test_too_few_sessions_or_choices_is_an_error() -> None:
         walk_forward(_turns(40), CHOICES, train=70, test=20)
     with pytest.raises(ValueError, match="nothing to choose"):
         walk_forward(_turns(40), {})
+
+
+def test_the_first_period_learns_from_no_day_without_charge_rates() -> None:
+    old = FrameProvider(frame({"A": [100.0] * 80, "B": [50.0] * 80}, start="2023-03-01"))
+    walk = walk_forward(old, CHOICES, train=20, test=20)
+    assert walk.periods[0].train[0] == date(2023, 4, 3)
+    assert walk.to_state()["starts_late"] is True
+    free = walk_forward(old, CHOICES, train=20, test=20, costs="zero")
+    assert free.periods[0].train[0] == date(2023, 3, 1)
+    assert free.to_state()["starts_late"] is False

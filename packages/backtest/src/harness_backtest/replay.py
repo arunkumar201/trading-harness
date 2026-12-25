@@ -13,6 +13,7 @@ from typing import cast
 
 import pandas as pd
 from harness.calendar import IST
+from harness.charges import earliest_day, rates_on
 from harness.domain import Coverage, IndexMembers
 from harness.market import (
     Bar,
@@ -125,3 +126,10 @@ def sessions(source: MarketDataProvider, start: date | None, end: date | None) -
     symbols = [i.symbol for i in source.instruments()]
     index = source.panel(symbols, start=start, end=end)["close"].index
     return [d.date() for d in cast("pd.DatetimeIndex", index)]
+
+
+def charged(days: list[date]) -> list[date]:
+    """``days`` from the first one with charge rates on. Raises ``NoRates`` when none has any."""
+    if days:
+        rates_on(days[-1])
+    return [day for day in days if day >= earliest_day()]

@@ -461,6 +461,8 @@ sends a `: still working` comment line every 15 seconds.
   keeps its id for each person, and runs again only with `force`, or after it failed or was cancelled. No worker means it stays `queued`.
 - `run_backtest` in the chat is the quick estimate (`engine` is `quick`) and answers at once. Its numbers differ, so
   don't compare the two. `start_backtest` and `get_backtest` are the background run.
+- A backtest with charges starts on 2023-04-01 at the earliest, the first day with charge rates, and `warnings` says so
+  when that is later than was asked. Earlier prices still feed the first ranking.
 - `figures` and `run_card` come from `packages/backtest`; its README says what is in them. `dp` is the depository charge.
   The web app reads `orders_filled`, `orders_refused` and `orders_cancelled` (a count for each reason) and `stopped_on`
   of `figures`, its `whole_period`, and `versions`, `commit`, `uncommitted`, `result_hash` and `spec.limits` of `run_card`.
@@ -588,8 +590,9 @@ with the routes below. Alerts are tools, run with
   the order is for (`TICK_SIZE`, `LOT_SIZE`, `CIRCUIT_BAND`), and a stock that isn't in the file is
   refused (`NOT_TRADABLE`). A narrower band in the account's limits still counts. Without the file,
   the account's limits count alone.
-- Each fill pays the NSE delivery charges of its day, each item rounded to the paisa. The DP charge
-  is taken once for each stock and day.
+- Each fill pays the delivery charges of its exchange and day, each item rounded to the paisa. The DP charge
+  is taken once for each stock and day. An order for a day without charge rates gives 400 `tool_error` with the reason,
+  and nothing is placed. The rates start on 2023-04-01 for NSE and on 2022-12-01 for BSE.
 - A split or bonus changes the shares held from the morning of its ex-date, pays cash for any part of
   a share, and cancels the orders placed before it (`reason_code` `CORPORATE_ACTION`).
 

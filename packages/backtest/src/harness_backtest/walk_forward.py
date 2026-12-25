@@ -17,7 +17,7 @@ from harness.strategy import Strategy
 
 from harness_backtest.engine import RunResult, run_backtest
 from harness_backtest.metrics import Figures, measure
-from harness_backtest.replay import sessions
+from harness_backtest.replay import charged, sessions
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +35,8 @@ class WalkForward:
     figures: Figures
     """Of the test periods, one after the other. Each starts in cash and buys again."""
     benchmark: Figures
+    starts_late: bool = False
+    """Days that were asked for are left out, since they have no charge rates."""
 
     def to_state(self) -> dict[str, Any]:
         rows = []
@@ -57,6 +59,7 @@ class WalkForward:
             "metrics": self.figures.values,
             "benchmark": self.benchmark.values,
             "not_defined": self.figures.not_defined,
+            "starts_late": self.starts_late,
         }
 
 
@@ -81,7 +84,9 @@ def walk_forward(
         raise ValueError("there is nothing to choose from")
     if train <= 0 or test <= 0:
         raise ValueError("train and test must be above 0")
-    index = pd.DatetimeIndex(sessions(source, start, end))
+    asked = sessions(source, start, end)
+    free = options.get("costs") == "zero" and options.get("rules") is None
+    index = pd.DatetimeIndex(asked if free else charged(asked))
     periods = []
     for at in range(train, len(index) - test + 1, test):
         learn = index[at - train].date(), index[at - 1].date()
@@ -101,6 +106,7 @@ def walk_forward(
         periods,
         measure(_chain(returns), 1.0),
         measure(_chain([(1 + p.result.benchmark).cumprod() for p in periods]), 1.0),
+        starts_late=len(index) < len(asked),
     )
 
 

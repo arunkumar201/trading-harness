@@ -22,8 +22,8 @@ class DatedPaperAccount(PaperAccount):
     """Charges by :mod:`harness.charges` (NSE delivery). ``costs`` only decides the
     brokerage on top of them, and ``zero`` leaves out everything.
 
-    Days before the table starts pay its first row, and the backtest report says so. The DP charge
-    is taken once per stock per day, so a sale sent in parts pays it on the first part only.
+    An order on a day before the table starts raises ``NoRates``. The DP charge is taken once per
+    stock per day, so a sale sent in parts pays it on the first part only.
 
     An order does not fill while ``bands`` has the stock locked at its limit. The paper account's
     own band still applies too. Set ``bands`` again after ``from_state``.
