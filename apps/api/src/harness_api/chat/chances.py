@@ -55,6 +55,11 @@ _COMPARES = re.compile(r"\b(?:than|above|below|over|under|between|versus|vs)\.?\
 _OR_MORE = re.compile(r"\s*or (?:more|less|higher|lower|above|below)\b", re.IGNORECASE)
 
 
+# What a research run holds of a model's own words: the question, and claims that were taken out,
+# some because their figure is in no source.
+_NO_PROOF = frozenset({"question", "removed"})
+
+
 class ChanceGate:
     """Lets the model's text through sentence by sentence, without the chances it made up.
 
@@ -272,7 +277,7 @@ def _chances(value: Any, field: str = "") -> Iterator[float]:
     """Every chance in a tool result, in percent: by its field's name, or by the words around it."""
     if isinstance(value, dict):
         for name, item in value.items():
-            if name != "question":  # written into a research run, maybe by the model
+            if name not in _NO_PROOF:
                 yield from _chances(item, str(name))
     elif isinstance(value, list):
         for item in value:
@@ -289,7 +294,7 @@ def _chances(value: Any, field: str = "") -> Iterator[float]:
 def _numbers(value: Any) -> Iterator[float]:
     """Every share in a tool result, in percent. One may be kept as 0.57 or as 57."""
     if isinstance(value, dict):
-        yield from _numbers([item for name, item in value.items() if name != "question"])
+        yield from _numbers([item for name, item in value.items() if name not in _NO_PROOF])
     elif isinstance(value, list):
         for item in value:
             yield from _numbers(item)
