@@ -83,8 +83,12 @@ class Company(ReplayedCore):
         """Until every account takes orders."""
         await self.start(feed=False)
 
+        assert self.process is not None
+        # Not those of the process that was killed, which last a few seconds longer.
+        mine = f"holder LIKE '%:{self.process.pid}:%'"
+
         async def everyone() -> bool:
-            held = "SELECT count(*) FROM account_leases WHERE expires_at > now()"
+            held = f"SELECT count(*) FROM account_leases WHERE {mine}"  # noqa: S608
             answer = (await self.http.get("/readyz")).json()
             return answer["accounts_not_ready"] == 0 and await one(self.engine, held) > TRADERS
 
