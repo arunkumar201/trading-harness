@@ -5,6 +5,15 @@ import type { Quote } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { labelOf } from "@/lib/instrument";
 import { useFeed, useQuoteValue } from "@/live/hooks";
 
@@ -21,10 +30,6 @@ export interface AlertChoice<Id extends string> {
   intervals?: readonly [AlertInterval, ...AlertInterval[]];
   /** When it is judged, in a sentence. */
   help?: string;
-  /** The box holds words, so it is wide. */
-  words?: boolean;
-  /** Why it can't be set here. It can still be chosen, to read this. */
-  unavailable?: string | null;
 }
 
 /** What the person typed. */
@@ -51,8 +56,6 @@ const INTERVAL_WORDS: Record<AlertInterval, string> = {
   "1h": "1 hour",
   "1d": "1 day",
 };
-const SELECT_CLASS =
-  "h-8 rounded-md border border-input bg-card px-2 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 interface Props<Id extends string> {
   symbol: string;
@@ -75,6 +78,7 @@ const selectHasPrice = (quote: Quote | undefined) => (quote ? 1 : 0);
 /** Starts from the price when it opens, or from the first one to come. Later ticks don't change what is typed. */
 export function AlertForm<Id extends string>(props: Props<Id>) {
   const { symbol, choices, startLevel, onAdd, seed = null, adding = false, failure = null } = props;
+  const { refusal = null } = props;
   const { quotes } = useFeed();
   const [choice, setChoice] = useState(
     () => choices.find(({ id }) => id === seed?.choice) ?? choices[0],
@@ -94,7 +98,6 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
     if (hasPrice && !level) setLevel(startLevel(choice.id, quotes.get(symbol)));
   }
   const id = useId();
-  const refusal = props.refusal ?? choice.unavailable ?? null;
   const error = problem?.message ?? failure;
   const invalid = (field: AlertProblem["field"]) =>
     problem?.field === field
@@ -117,12 +120,10 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex min-w-40 flex-1 flex-col gap-1.5 @lg:max-w-60">
           <Label htmlFor={`${id}-condition`}>When {labelOf(symbol)}</Label>
-          <select
-            id={`${id}-condition`}
+          <Select
             value={choice.id}
-            className={SELECT_CLASS}
-            onChange={(event) => {
-              const next = choices.find((item) => item.id === event.target.value) ?? choice;
+            onValueChange={(pickedId) => {
+              const next = choices.find((item) => item.id === pickedId) ?? choice;
               const quote = quotes.get(symbol);
               const start = startLevel(next.id, quote);
               // The same kind of number keeps what was typed.
@@ -134,22 +135,28 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
               setProblem(null);
             }}
           >
-            {groups.map((group) => {
-              const options = choices
-                .filter((item) => item.group === group)
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ));
-              if (!group) return options;
-              return (
-                <optgroup key={group} label={group}>
-                  {options}
-                </optgroup>
-              );
-            })}
-          </select>
+            <SelectTrigger id={`${id}-condition`} size="sm" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {groups.map((group) => {
+                const options = choices
+                  .filter((item) => item.group === group)
+                  .map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.label}
+                    </SelectItem>
+                  ));
+                if (!group) return options;
+                return (
+                  <SelectGroup key={group}>
+                    <SelectLabel>{group}</SelectLabel>
+                    {options}
+                  </SelectGroup>
+                );
+              })}
+            </SelectContent>
+          </Select>
         </div>
         {choice.period !== undefined && (
           <div className="flex w-16 flex-col gap-1.5">
@@ -170,20 +177,14 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
           </div>
         )}
         {choice.level !== null && (
-          <div
-            className={
-              choice.words
-                ? "flex min-w-40 flex-1 flex-col gap-1.5 @lg:max-w-60"
-                : "flex w-28 flex-col gap-1.5"
-            }
-          >
+          <div className="flex w-28 flex-col gap-1.5">
             <Label htmlFor={`${id}-level`}>{choice.level}</Label>
             <Input
               id={`${id}-level`}
               value={level}
               inputMode={choice.level === PRICE ? "decimal" : "text"}
               autoComplete="off"
-              className={choice.words ? "h-8 shadow-none" : "h-8 text-right shadow-none"}
+              className="h-8 text-right shadow-none"
               {...invalid("level")}
               onFocus={(event) => event.target.select()}
               onChange={(event) => {
@@ -196,20 +197,23 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
         {choice.intervals && (
           <div className="flex w-28 flex-col gap-1.5">
             <Label htmlFor={`${id}-interval`}>Length of a bar</Label>
-            <select
-              id={`${id}-interval`}
+            <Select
               value={interval}
-              className={SELECT_CLASS}
-              onChange={(event) =>
-                setPicked(choice.intervals?.find((item) => item === event.target.value) ?? null)
+              onValueChange={(picked) =>
+                setPicked(choice.intervals?.find((item) => item === picked) ?? null)
               }
             >
-              {choice.intervals.map((item) => (
-                <option key={item} value={item}>
-                  {INTERVAL_WORDS[item]}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id={`${id}-interval`} size="sm" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                {choice.intervals.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {INTERVAL_WORDS[item]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         )}
         <Button

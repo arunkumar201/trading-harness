@@ -16,18 +16,24 @@ from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, Literal, cast
+from decimal import Decimal
+from typing import Any, Literal, Protocol, cast
 
 import structlog
 from harness.connectors import PaperAccountInput, PaperConnector
 from harness.exchange import ExchangeRules
+from harness.intraday import OpenSession, Trade
 from harness.limit_use import RiskView
 from harness.market import MarketDataProvider
-from harness.orders import Order
+from harness.orders import WORKING, Order, OrderState
 from harness.paper import (
     AccountSnapshot,
     Clock,
+    DayResult,
     DomainEvent,
+    FinishedOrders,
+    OrderChange,
+    OrderIdReused,
     OrderTicket,
     OrderView,
     PaperAccount,
@@ -37,6 +43,7 @@ from harness.paper import (
 from harness.performance import PaperPerformance, paper_performance
 from harness.risk import RiskLimits
 from harness.tools import Health, Tool, ToolError, ToolResult
+from pydantic import ValidationError
 from sqlalchemy import func, insert, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -78,6 +85,14 @@ class Books:
     status: Literal["pending", "ok", "differences", "unreadable"]
     detail: str
     differences: tuple[str, ...] = ()
+
+
+class Trades(Protocol):
+    """The newest trades that may fill orders: ``intraday.SampleTrades`` in the app."""
+
+    def session(self) -> OpenSession | None: ...
+
+    def of(self, symbols: Iterable[str], /) -> dict[str, Trade]: ...
 
 
 _PENDING = Books("pending", "The account is still being checked after a start.")
@@ -125,8 +140,11 @@ class PaperService:
         rules: ExchangeRules | None = None,
         organisation: str = FIRST_ORGANISATION,
         check_on_use: bool = False,
+        trades: Trades | None = None,
     ) -> None:
         """``rules`` is what the exchange has set for each day: ``core.india`` in the app.
+
+        ``trades`` fill orders during the day. Without them, orders fill at closes only.
 
         ``check_on_use``: nobody calls ``recover``, so the first use of the account does.
         """
@@ -141,9 +159,12 @@ class PaperService:
         self._audit = audit
         self._clock = clock
         self.rules = rules
+        self.trades = trades
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
         self._saved: tuple[int, State] | None = None
+        self._finished = FinishedOrders()
+        """Used under ``_lock`` only."""
         # Set by ``core``: the last step before a commit, which refuses a writer without the lease.
         self.fence: Step | None = None
         # Set by ``core``: the order tables, written in the same transaction as the account.
@@ -223,25 +244,15 @@ class PaperService:
     async def snapshot(self) -> AccountSnapshot:
         return await self.apply(lambda account: account.snapshot(), "account.refresh")
 
+    async def day_result(self) -> DayResult:
+        return await self.apply(lambda account: account.day_result(), "account.refresh")
+
     async def risk(self) -> RiskView:
         return await self.apply(lambda account: account.risk(), "account.refresh")
 
-    async def peek(self) -> RiskView | None:
-        """``risk`` for work in the background: it saves nothing and makes no account.
-
-        None when there is no account yet, or when its books can't be read.
-        """
-        await self._checked()
-        if self.books.status in ("pending", "unreadable"):
-            return None
-        async with self._sessions() as session:
-            _, state = await self._load(session)
-        if state is None:
-            return None
-        return (await asyncio.to_thread(self._work, state, PaperAccount.risk))[0]
-
     async def performance(self) -> PaperPerformance:
-        """The equity curve and what follows from it, from the sessions in the saved events."""
+        """The equity curve and what follows from it, from the sessions that were saved since the
+        last reset."""
 
         def look(account: PaperAccount) -> tuple[AccountSnapshot, list[State]]:
             return account.snapshot(), _sessions_started(account.pending_events)
@@ -249,9 +260,18 @@ class PaperService:
         shown, new = await self.apply(look, "account.refresh")
         row = DomainEventRow
         async with self._sessions() as session:
+            reset = await session.scalar(
+                select(func.max(row.seq)).where(
+                    row.account_id == self.account_id, row.type == "AccountReset"
+                )
+            )
             saved = await session.scalars(
                 select(row.payload)
-                .where(row.account_id == self.account_id, row.type == "SessionStarted")
+                .where(
+                    row.account_id == self.account_id,
+                    row.type == "SessionStarted",
+                    row.seq > (reset or 0),
+                )
                 .order_by(row.seq)
             )
             # When ``core`` writes, sessions it hasn't saved yet are only in ``new``.
@@ -265,7 +285,35 @@ class PaperService:
         )
 
     async def place(self, ticket: OrderTicket) -> OrderView:
-        return await self.apply(lambda account: account.place_order(ticket), "order.place")
+        try:
+            return await self.apply(lambda account: account.place_order(ticket), "order.place")
+        except OrderIdReused as error:
+            raise ApiError(409, "conflict", str(error)) from error
+
+    async def match(self) -> None:
+        """Let the newest trades fill waiting orders. Only the process that writes the account may
+        call this. It costs nothing while no order waits or no trades come in."""
+        if self.trades is None or self.books.status in ("pending", "unreadable"):
+            return
+        if self.trades.session() is None:
+            return
+        saved = self._saved
+        if saved is None:
+            async with self._sessions() as session:
+                _, state = await self._load(session)
+        else:
+            state = saved[1]
+        waiting = {
+            o["symbol"]
+            for o in (state or {}).get("orders", ())
+            if OrderState(o["state"]) in WORKING
+        }
+        if state is None or not waiting:
+            return
+        # Read before the account is: an order placed from here on is newer than all of them.
+        found = self.trades.of(waiting | state["positions"].keys())
+        if waiting & found.keys():
+            await self.apply(lambda account: account.match(found), "order.fill")
 
     async def orders(
         self, limit: int, before: str | None = None
@@ -295,13 +343,18 @@ class PaperService:
         page = found[:limit]
         return page, page[-1].id if len(found) > limit else None
 
-    async def placed(self, key: str | None) -> OrderView | None:
+    async def placed(self, ticket: OrderTicket) -> OrderView | None:
         """The order that this idempotency key placed, also one the account has forgotten."""
+        key = ticket.client_order_id
         if self.repository is None or key is None:
             return None
         async with self._sessions() as session:
             order = await self.repository.placed(session, key)
-        return None if order is None else order.view(synthetic=self.provider.synthetic)
+        if order is None:
+            return None
+        if not order.is_for(ticket):
+            raise ApiError(409, "conflict", str(OrderIdReused()))
+        return order.view(synthetic=self.provider.synthetic)
 
     async def has_order(self, order_id: str) -> bool:
         async with self._sessions() as session:
@@ -309,6 +362,44 @@ class PaperService:
 
     async def cancel(self, order_id: str) -> OrderView:
         return await self.apply(lambda account: account.cancel_order(order_id), "order.cancel")
+
+    async def modify(
+        self,
+        order_id: str,
+        *,
+        quantity: int | None = None,
+        price: Decimal | None = None,
+        trigger_price: Decimal | None = None,
+    ) -> OrderView:
+        """Change a waiting order in one step, after every check that a new order passes."""
+
+        def change(account: PaperAccount) -> OrderChange:
+            return account.modify_order(
+                order_id, quantity=quantity, price=price, trigger_price=trigger_price
+            )
+
+        try:
+            done = await self.apply(change, "order.modify")
+        except ValidationError as error:
+            why = error.errors()[0]["msg"].removeprefix("Value error, ")
+            raise ApiError(422, "invalid_request", f"The order can't be changed: {why}.") from error
+        if done.refused is None:
+            return done.order
+        # Raised here and not in ``change``, because a refusal for a loss also stops trading.
+        waits = done.order.status in ("OPEN", "PARTIAL")
+        rest = "The order waits as it was." if waits else "The order was cancelled."
+        raise ApiError(409, "conflict", f"{done.refused.reason} {rest}")
+
+    async def reset(self, starting_cash: Decimal, reason: str) -> AccountSnapshot:
+        """Start again with this much cash. Only an admin who just logged in, never a script."""
+        who = caller()
+        check_role(who, Role.ADMIN)
+        check_fresh_login(who)
+        return await self.apply(
+            lambda account: account.reset(starting_cash, operator=who.actor, reason=reason),
+            "trading.reset",
+            reason,
+        )
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
         """Any trader but the chat can stop. Allowing more needs a person who just logged in, and
@@ -434,6 +525,7 @@ class PaperService:
                             if changed:
                                 _only_a_person_loosens(before, after)
                                 _only_an_admin_changes_limits(before, after)
+                                _only_an_admin_resets(before, after)
                                 await self._record(session, version + 1, before, after, events)
                                 await self._write_audit(session, action, reason, before, after)
                             if last is not None:
@@ -467,7 +559,11 @@ class PaperService:
     ) -> tuple[R, State, list[DomainEvent]]:
         if before is None:
             account = PaperAccount(
-                self.provider, account_id=self.account_id, clock=self._clock, rules=self.rules
+                self.provider,
+                account_id=self.account_id,
+                clock=self._clock,
+                rules=self.rules,
+                finished=self._finished,
             )
         else:
             try:
@@ -477,11 +573,14 @@ class PaperService:
                     account_id=self.account_id,
                     clock=self._clock,
                     rules=self.rules,
+                    finished=self._finished,
                 )
             except (ValueError, KeyError, TypeError, ArithmeticError) as error:
                 raise _Unreadable(str(error)) from error
         if self.prepare is not None:
             self.prepare(account)
+        if self.trades is not None:
+            account.offer(self.trades.session())
         outcome = change(account)
         return outcome, account.to_state(), account.drain_events()
 
@@ -625,7 +724,7 @@ class PaperService:
                         PaperOrderRow.account_id == self.account_id,
                         PaperOrderRow.id == order["id"],
                     )
-                    .values(status=order["status"], detail=order)
+                    .values(quantity=order["quantity"], status=order["status"], detail=order)
                 )
         if added:
             await session.execute(insert(PaperOrderRow), added)
@@ -686,6 +785,12 @@ def _only_an_admin_changes_limits(before: State | None, after: State) -> None:
         check_fresh_login(caller())
 
 
+def _only_an_admin_resets(before: State | None, after: State) -> None:
+    if after.get("reset_at") != (before or {}).get("reset_at"):
+        check_role(caller(), Role.ADMIN)
+        check_fresh_login(caller())
+
+
 class PaperAccounts:
     """One account for each organisation, opened when somebody of it first asks."""
 
@@ -699,6 +804,9 @@ class PaperAccounts:
         if organisation not in self._accounts:
             self._accounts[organisation] = self._make(organisation)
         return self._accounts[organisation]
+
+    def opened(self) -> Iterable[PaperService]:
+        return tuple(self._accounts.values())
 
     async def close(self) -> None:
         for account in self._accounts.values():

@@ -63,14 +63,18 @@ class PercentMove(_Model):
 
 
 class VolumeJump(_Model):
-    """The current bar's volume is a multiple of this session's recent average."""
+    """The current bar's volume is a multiple of this session's recent average.
+
+    With ``1d`` it is the whole day's volume beside the average of the sessions before it, which
+    only an app that checks each day's close can tell.
+    """
 
     kind: Literal["volume_jump"] = "volume_jump"
     multiple: float = Field(gt=1, le=1000)
-    interval: Literal[Interval.M1, Interval.M5, Interval.M15] = Interval.M5
+    interval: Literal[Interval.M1, Interval.M5, Interval.M15, Interval.D1] = Interval.M5
     lookback_bars: int = Field(default=20, ge=2, le=200)
     min_bars: int = Field(default=5, ge=2, le=200)
-    """Stay quiet until this many finished bars of the session are known."""
+    """Stay quiet until this many finished bars, of the session or of a day each, are known."""
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -177,6 +181,19 @@ Trigger = Annotated[
 ]
 
 
+def works_on_closes(trigger: Trigger) -> bool:
+    """Whether a day's closing price and volume are enough to judge it."""
+    match trigger:
+        case PriceLevel():
+            return True
+        case PercentMove():
+            return trigger.window_seconds is None
+        case VolumeJump():
+            return trigger.interval is Interval.D1
+        case _:
+            return False
+
+
 class AlertSpec(_Model):
     name: Word
     instrument_id: InstrumentId | None = None
@@ -207,9 +224,4 @@ class AlertSpec(_Model):
             t = self.trigger
             if not (t.kinds or t.tags or t.keywords or t.min_severity):
                 raise ValueError("an event rule for any instrument needs at least one filter")
-        elif not self.instrument_id.startswith("NSE:") and self.trigger.kind in (
-            "event",
-            "forecast_change",
-        ):
-            raise ValueError("news and forecasts are for NSE listings only")
         return self

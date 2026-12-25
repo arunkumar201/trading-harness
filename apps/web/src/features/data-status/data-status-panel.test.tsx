@@ -31,6 +31,8 @@ const BAR = { time: 1, open: 1, high: 1, low: 1, close: 1, volume: 1 };
 const NSE: DailySource = {
   source: "nse",
   synthetic: false,
+  collecting: true,
+  on_screen: false,
   last_complete_session: "2026-12-21",
   expected_session: "2026-12-22",
   late: true,
@@ -41,6 +43,8 @@ const NSE: DailySource = {
   ],
   rows: 2000,
   rejected_rows: 1,
+  rejected: [{ line: 7, symbol: "INFY", reason: "No price." }],
+  updated_at: null,
   problem: null,
 };
 const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({
@@ -54,6 +58,7 @@ const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({
   }),
   getServices: async () => services,
   getDailySources: async () => [NSE],
+  listBackfills: async () => [],
   getEvents: async () => news({ health: "down", detail: "It stopped answering at 10:00." }),
   ...extra,
 });
@@ -78,7 +83,10 @@ const part = (title: RegExp | string) => {
   return item;
 };
 
-beforeEach(() => usePreferences.setState(usePreferences.getInitialState(), true));
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+  usePreferences.setState(usePreferences.getInitialState(), true);
+});
 
 it("says where each kind of data comes from, how old it is and what is wrong", async () => {
   const { feed } = renderPanel(<DataStatusPanel />, backend());
@@ -95,13 +103,17 @@ it("says where each kind of data comes from, how old it is and what is wrong", a
   expect(screen.queryByText("Sample data")).toBeNull();
 });
 
+const collected = () => screen.findByRole("row", { name: /^NSE/ });
+
 it("says which days the collected prices miss", async () => {
-  renderPanel(<DataStatusPanel />, backend());
-  expect(await screen.findByText("2 days have no prices.")).toBeVisible();
-  expect(part("Collected prices, NSE")).toHaveTextContent(
-    /Late, up to 21 Dec 2026.*2,000 stocks.*1 row was refused.*22 Dec 2026: The file is not there\..*18 Dec 2026: Not collected yet/,
+  const { user } = renderPanel(<DataStatusPanel />, backend());
+  const row = await collected();
+  expect(row).toHaveTextContent(/21 Dec 2026 \(late\).*2.*2,000, 1 rejected/);
+  expect(row).not.toHaveTextContent("Sample data");
+  await user.click(screen.getByRole("button", { name: "NSE" }));
+  expect(await screen.findByRole("list", { name: "Missing days" })).toHaveTextContent(
+    /22 Dec 2026.*The file is not there\..*18 Dec 2026.*Not loaded yet/,
   );
-  expect(part("Collected prices, NSE")).not.toHaveTextContent("Sample data");
 });
 
 it("says when nothing is collected yet, and when a year has no holiday list", async () => {
@@ -113,12 +125,13 @@ it("says when nothing is collected yet, and when a year has no holiday list", as
     gaps: [],
     rows: 0,
   };
-  renderPanel(
+  const { user } = renderPanel(
     <DataStatusPanel />,
     backend({ getDailySources: async () => [{ ...none, problem: "No holiday list for 2027." }] }),
   );
+  expect(await collected()).toHaveTextContent(/None yet.*Not known/);
+  await user.click(screen.getByRole("button", { name: "NSE" }));
   expect(await screen.findByText("No holiday list for 2027.")).toBeVisible();
-  expect(part("Collected prices, NSE")).toHaveTextContent("None yet");
 });
 
 it("keeps the collected prices on screen when asking again fails", async () => {
@@ -132,12 +145,12 @@ it("keeps the collected prices on screen when asking again fails", async () => {
       },
     }),
   );
-  expect(await screen.findByText("2 days have no prices.")).toBeVisible();
+  expect(await collected()).toBeVisible();
   fails = true;
   act(() => focusManager.setFocused(false));
   act(() => focusManager.setFocused(true));
-  expect(await screen.findByText(/Last refresh failed\. It broke\./)).toBeVisible();
-  expect(screen.getByText("2 days have no prices.")).toBeVisible();
+  expect(await screen.findByText(/The last refresh failed/)).toBeVisible();
+  expect(await collected()).toBeVisible();
   act(() => focusManager.setFocused(undefined));
 });
 
@@ -201,6 +214,6 @@ it("lists every service in its own words, with the chat and real orders", async 
   expect(row("WorldMonitor")).toHaveTextContent(
     /Not connected.*An admin can turn it on\..*Setup: WORLDMONITOR_URL connects it\./,
   );
-  expect(row("Chat")).toHaveTextContent("Commands only");
+  expect(row("Chat")).toHaveTextContent(/No AI model.*simple questions and commands/);
   expect(row("Real orders")).toHaveTextContent(/Off.*Paper money only/);
 });

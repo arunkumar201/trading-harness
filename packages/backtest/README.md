@@ -52,6 +52,11 @@ assert rerun(card, source).same
 - Every order passes the paper account's risk checks. A refused or cancelled order is counted in the
   report.
 - A risk limit that engages the kill switch stays engaged, and the report says from which day.
+- `check_version(source, entry)` runs `check_lookahead()` for a strategy of the registry, on a few
+  sessions and stocks and with settings of its own, because a version is code. It keeps the answer
+  for the life of the process. `run_spec` and `replay_backtest` put it in their report. The app's
+  chat processes stay, so only the first replay of each strategy pays for it (about a second); a
+  background run has a process of its own and checks again.
 
 ## What a run hands back
 
@@ -88,6 +93,9 @@ Every figure is about the past, after costs, and against a benchmark.
   the profit from one stock or one month, no index history, and charges not confirmed.
 - `build_report(result, lookahead=check_lookahead(...))` puts the look-ahead check in the report.
   Without it the report warns that nobody checked.
+- When a risk limit stopped the run, all of these end on that day (`from`, `to` and `sessions` say
+  so), and `whole_period` has the same figures for every session, with what was still held. `periods`
+  (the calendar years) and `equity` always cover every session.
 
 `walk_forward(source, {"fast": make_fast, "slow": make_slow})` picks the choice with the best Sharpe
 ratio on 252 sessions, runs it on the next 63, and goes on from there. Its figures cover the test
@@ -130,7 +138,7 @@ from datetime import timedelta
 
 from harness.calendar import SessionCalendar
 
-calendar = SessionCalendar()  # SessionCalendar(assume_weekdays=True) for SyntheticProvider
+calendar = SessionCalendar()  # sample_calendar() for SyntheticProvider
 
 
 def is_month_end(day):  # day = bars.session
@@ -151,6 +159,6 @@ the last two dates in `bars.panel(...)`.
 - `check_lookahead` runs without a `universe`.
 - NSE charge rates start at April 2023 and BSE's at December 2022.
 - How a contract note rounds, and the depository (DP) charge, are not confirmed from an official
-  source. `harness_backtest.charges.SOURCES` marks them.
+  source. `harness.charges.SOURCES` marks them.
 
 Run the tests with `uv run pytest packages/backtest`.

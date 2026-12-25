@@ -369,16 +369,6 @@ def test_an_alert_on_data_that_the_app_does_not_send_is_refused(service: Monitor
     assert create(tools)["status"] == "active"
 
 
-def test_an_alert_on_confirmed_news_is_refused_where_nothing_confirms_it(
-    service: MonitoringService,
-) -> None:
-    tools = MonitoringTools(service, not_fed={"verified_event": "confirmed news"})
-    news = {"kind": "event", "keywords": ["merger"]}
-    with pytest.raises(MonitoringToolError, match="no confirmed news"):
-        create(tools, trigger=news | {"verified_only": True})
-    assert create(tools, trigger=news)["status"] == "active"
-
-
 def test_an_alert_goes_to_every_channel_that_is_set_up_unless_it_names_some(
     db_path: Path, calendar: SessionCalendar, clock: ManualClock
 ) -> None:

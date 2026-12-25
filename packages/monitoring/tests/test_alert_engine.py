@@ -600,7 +600,6 @@ def test_a_rule_saved_before_quiet_times_existed_is_not_added_twice(desk: Desk) 
         {"instrument_id": "RELIANCE"},
         {"trigger": {**ABOVE_100, "level": "0"}},
         {"trigger": {"kind": "event"}, "instrument_id": None},
-        {"trigger": {"kind": "event"}, "instrument_id": "BSE:RELIANCE"},
         {"trigger": {"kind": "indicator", "indicator": "rsi", "side": "above"}},
         {"trigger": {**SMA3, "level": 5}},
         {"channels": []},

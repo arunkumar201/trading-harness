@@ -81,15 +81,26 @@ def test_other_stocks_horizons_and_older_forecasts_are_ignored(desk: Desk) -> No
     assert say(desk, 0.5, 0.7) == 1
 
 
+def test_news_of_a_paused_time_is_old_when_the_alert_is_on_again(desk: Desk) -> None:
+    rule_id = desk.add(CHANGE, repeat="every")
+    desk.store.pause(rule_id, "arun")
+    desk.engine.refresh()
+    came = desk.clock.now()
+    desk.clock.set(came + timedelta(minutes=1))
+    desk.store.resume(rule_id, "arun")
+    desk.engine.refresh()
+    assert say(desk, 0.5, 0.7, received_at=came) == 0
+    assert say(desk, 0.5, 0.7) == 1
+
+
 def test_broken_chances_are_refused(desk: Desk) -> None:
     with pytest.raises(ValueError, match="from 0 to 1"):
         say(desk, 0.5, float("nan"))
 
 
-@pytest.mark.parametrize("stock", [None, "BSE:RELIANCE"])
-def test_a_forecast_rule_needs_a_stock_that_has_forecasts(stock: str | None) -> None:
+def test_a_forecast_rule_needs_a_stock() -> None:
     with pytest.raises(ValidationError):
-        AlertSpec.model_validate({"name": "x", "instrument_id": stock, "trigger": CHANGE})
+        AlertSpec.model_validate({"name": "x", "trigger": CHANGE})
 
 
 def test_a_clock_that_goes_back_at_a_restart_holds_no_news_back(desk: Desk) -> None:

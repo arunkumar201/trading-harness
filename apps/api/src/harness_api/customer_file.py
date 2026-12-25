@@ -71,7 +71,7 @@ _LEFT_OUT = frozenset(
     }
 )
 # A number over the rows of all customers. The order is kept and the numbers are new.
-_NUMBERED = frozenset({"messages", "domain_events"})
+_NUMBERED = {"messages": "seq", "domain_events": "seq", "research_events": "id"}
 # Nobody may change a row of these. Deleting a customer is the one exception, by the tables' owner.
 _APPEND_ONLY = ("order_events", "fills", "ledger_entries", "ledger_lines")
 
@@ -332,7 +332,7 @@ async def _rows(session: AsyncSession, query: Any) -> AsyncIterator[Mapping[Any,
 async def _load(
     session: AsyncSession, file: zipfile.ZipFile, table: Any, organisation: str
 ) -> None:
-    drop = {"seq"} if table.name in _NUMBERED else set()
+    drop = _NUMBERED.get(table.name)
     batch: list[dict[str, Any]] = []
     with file.open(f"tables/{table.name}.jsonl") as lines:
         for line in lines:
@@ -340,7 +340,7 @@ async def _load(
             if saved.get("organisation_id", organisation) != organisation:
                 raise Refused(f"The file has a row of another customer in {table.name}.")
             batch.append(
-                {c.name: _value(c, saved[c.name]) for c in table.columns if c.name not in drop}
+                {c.name: _value(c, saved[c.name]) for c in table.columns if c.name != drop}
             )
             if len(batch) == 200:
                 await session.execute(insert(table), batch)

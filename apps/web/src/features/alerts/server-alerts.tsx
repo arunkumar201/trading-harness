@@ -1,7 +1,6 @@
 import { useApi } from "@/api/context";
 import { errorMessage } from "@/api/client";
 import { useRefusal } from "@/api/roles";
-import { useServices } from "@/api/queries";
 import { useCreateAlert } from "@/api/tool-queries";
 import { SampleBadge } from "@/components/sample-badge";
 import { useWatchSymbols } from "@/live/hooks";
@@ -13,7 +12,7 @@ import { useAlerts } from "./alert-store";
 import { NotifyToggle } from "./notify-toggle";
 import { ServerAlertList } from "./server-alert-list";
 import { NotificationList } from "./server-notifications";
-import { PRICE_CHOICES, readAlert, serverChoices, startLevel } from "./server-rules";
+import { PRICE_CHOICES, readAlert, SERVER_CHOICES, startLevel } from "./server-rules";
 import { useAlertSeed } from "./use-alert-seed";
 
 /** Alerts that the backend keeps and checks. */
@@ -52,7 +51,7 @@ export function ServerAlerts() {
             <SampleBadge />
             <p>
               These alerts watch simulated prices, and only while this page is open. Alerts on
-              volume, indicators, news, forecasts and losses need the server.
+              volume and indicators need the server.
             </p>
           </div>
         ) : (
@@ -69,11 +68,10 @@ function NewAlertForm({ symbol }: { symbol: string }) {
   const { mutate, isPending, error, reset } = useCreateAlert();
   const { seed } = useAlertSeed(symbol);
   const refusal = useRefusal("trader", "Setting an alert");
-  const services = useServices().data?.services;
   return (
     <AlertForm
       symbol={symbol}
-      choices={isSample ? PRICE_CHOICES : serverChoices(symbol, services)}
+      choices={isSample ? PRICE_CHOICES : SERVER_CHOICES}
       startLevel={startLevel}
       seed={seed}
       adding={isPending}

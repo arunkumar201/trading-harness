@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 
 import { act, cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterAll, afterEach, vi } from "vitest";
 
 import { handOver } from "@/lib/belongings";
 
@@ -14,6 +14,13 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");
+});
+
+// A change of the address is written a little later, on a timer. Let the last one of a file happen while
+// there is still a page: afterwards it fails the whole run with "location is not defined".
+afterAll(async () => {
+  vi.useRealTimers();
+  await new Promise((resolve) => setTimeout(resolve, 150));
 });
 
 // jsdom has none of these, and Radix, the panels and the virtual lists need them.

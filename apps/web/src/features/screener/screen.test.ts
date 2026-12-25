@@ -1,8 +1,19 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import type { ScreenerRow } from "@/api/types";
 
-import { filterItems, NO_FILTERS, sortItems, toItem, togglePreset, type Filters } from "./screen";
+import {
+  filterItems,
+  NO_FILTERS,
+  PRESETS,
+  sortItems,
+  toItem,
+  togglePreset,
+  type Filters,
+  type Sort,
+} from "./screen";
 
 const item = (symbol: string, extra: Partial<ScreenerRow> = {}) =>
   toItem({
@@ -12,6 +23,8 @@ const item = (symbol: string, extra: Partial<ScreenerRow> = {}) =>
     last: 100,
     change_pct: 1,
     volume: 1,
+    volume_ratio: 1,
+    delivery_pct: 50,
     rsi_14: 50,
     sma_50: 80,
     high_52w: 125,
@@ -102,3 +115,23 @@ it("turns off the opposite preset", () => {
   expect(togglePreset(["gainers", "above_sma"], "losers")).toEqual(["above_sma", "losers"]);
   expect(togglePreset(["losers"], "losers")).toEqual([]);
 });
+
+interface Case {
+  filters: Pick<Filters, "text" | "sector" | "presets">;
+  sort: Sort;
+  symbols: string[];
+}
+// The chat's filters read the same file, in packages/harness/tests/test_screener.py.
+const shared = JSON.parse(
+  readFileSync("../../packages/harness/tests/screen_cases.json", "utf8"),
+) as { rows: ScreenerRow[]; cases: Case[] };
+
+it.each(shared.cases)(
+  "finds what the chat finds for $filters",
+  ({ filters, sort, symbols: found }) => {
+    const items = filterItems(shared.rows.map(toItem), { ...filters, exchange: "NSE" });
+    expect(symbols(sortItems(items, sort))).toEqual(found);
+    const [first] = filters.presets;
+    if (first) expect(PRESETS.find(({ id }) => id === first)?.sort).toEqual(sort);
+  },
+);

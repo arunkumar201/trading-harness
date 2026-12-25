@@ -286,6 +286,26 @@ _STORY: tuple[tuple[Producer, str, Payload], ...] = (
             differences=("cash should be 850063.77, but is 5.00",),
         ),
     ),
+    (
+        "core",
+        _ACCOUNT,
+        c.OrderModified(
+            order_id="paper-7",
+            quantity=Quantity(50),
+            price=Price("1495.00"),
+            limits_version=2,
+        ),
+    ),
+    (
+        "core",
+        _ACCOUNT,
+        c.AccountReset(
+            actor=c.EventActor(kind="PERSON", id="admin"),
+            reason="Start again for the new quarter.",
+            starting_cash=Money("500000.00"),
+            equity_before=Money("1000250.00"),
+        ),
+    ),
 )
 
 

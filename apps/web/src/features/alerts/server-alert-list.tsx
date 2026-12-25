@@ -1,4 +1,12 @@
-import { BellIcon, BellOffIcon, BellRingIcon, PauseIcon, PlayIcon, Trash2Icon } from "lucide-react";
+import {
+  BellIcon,
+  BellOffIcon,
+  BellRingIcon,
+  PanelRightOpenIcon,
+  PauseIcon,
+  PlayIcon,
+  Trash2Icon,
+} from "lucide-react";
 
 import { errorMessage } from "@/api/client";
 import { useRefusal } from "@/api/roles";
@@ -11,8 +19,10 @@ import {
 import type { ServerAlert } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
-import { subjectOf, triggerText } from "@/lib/alert-trigger";
+import { triggerText } from "@/lib/alert-trigger";
 import { formatDateTime } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
+import { openDrawer } from "@/workspace/drawer-store";
 
 import { ownName } from "./server-rules";
 
@@ -74,7 +84,8 @@ function AlertRow({ alert, mayChange }: { alert: ServerAlert; mayChange: boolean
   const text = onlyOnSample
     ? "Triggered on sample prices, still waiting for real ones"
     : STATUS[status].text;
-  const stock = subjectOf(instrument_id, alert.trigger);
+  const noStock = alert.trigger.kind === "daily_loss" ? "Account" : "Any stock";
+  const stock = instrument_id ? labelOf(instrument_id) : noStock;
   const rule = triggerText(alert.trigger);
   const name = ownName(alert);
   const label = `${stock}, ${rule}`;
@@ -103,6 +114,15 @@ function AlertRow({ alert, mayChange }: { alert: ServerAlert; mayChange: boolean
             {expires_at && `, until ${formatDateTime(expires_at)}`}
           </p>
         </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`Inspect ${label}`}
+          title="Inspect alert details"
+          onClick={() => openDrawer("alert", id)}
+        >
+          <PanelRightOpenIcon />
+        </Button>
         {mayChange && (
           <>
             <Button

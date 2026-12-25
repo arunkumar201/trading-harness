@@ -1,6 +1,6 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { Session } from "@/api/types";
@@ -14,7 +14,12 @@ import { App } from "./app";
 
 vi.mock("@/features/chart", () => ({ ChartPanel: () => <p>Chart</p> }));
 
+beforeEach(() => {
+  history.replaceState(null, "", "/");
+});
+
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   closePalette();
   history.replaceState(null, "", "/");
@@ -41,7 +46,22 @@ it("opens the workspace when no sign-in is needed", async () => {
   expect(screen.queryByLabelText("Password")).toBeNull();
 });
 
-it("asks for the password first, and for nothing from the backend until then", async () => {
+it("shows the landing page to signed-out visitors at / and routes /workspace to sign-in", async () => {
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "trader", name: "asha" });
+  const user = open({ getSession, signIn: async () => {} });
+  expect(await screen.findByRole("heading", { name: /Test a trade idea/i })).toBeVisible();
+  const signInLink = screen.getAllByRole("link", { name: "Sign in" })[0];
+  expect(signInLink).toBeDefined();
+  if (signInLink) await user.click(signInLink);
+  expect(await password()).toBeVisible();
+  expect(window.location.pathname).toBe("/sign-in");
+});
+
+it("asks for the password first at /workspace, and for nothing from the backend until then", async () => {
+  history.replaceState(null, "", "/workspace");
   const getAccount = vi.fn(async () => makeAccount());
   const signIn = vi.fn(async () => {});
   const getSession = vi
@@ -59,6 +79,7 @@ it("asks for the password first, and for nothing from the backend until then", a
 });
 
 it("opens for the role of whoever signed in", async () => {
+  history.replaceState(null, "", "/workspace");
   const getSession = vi
     .fn<HarnessApi["getSession"]>()
     .mockResolvedValueOnce(LOCKED)
@@ -96,6 +117,7 @@ it("goes back to the sign-in when the session has run out", async () => {
 });
 
 it("clears the last person's chat from the screen when someone signs in after a session ran out", async () => {
+  history.replaceState(null, "", "/workspace");
   const getSession = vi
     .fn<HarnessApi["getSession"]>()
     .mockResolvedValueOnce(LOCKED)
@@ -132,6 +154,15 @@ it("shows no sign-in for a refusal that a password can't fix", async () => {
 it("opens the workspace when the backend does not answer", async () => {
   open({ getSession: () => Promise.reject(new ApiError("unreachable", "No answer.")) });
   expect(await workspace()).toBeVisible();
+});
+
+it("says that an unknown address is no page, and leads to the workspace", async () => {
+  history.replaceState(null, "", "/portfolo");
+  const user = open({ getSession: async () => OPEN });
+  expect(await screen.findByRole("heading", { name: "There is no such page" })).toBeVisible();
+  expect(screen.queryByText("Chart")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Workspace" }));
+  await waitFor(() => expect(location.pathname).toBe("/workspace"));
 });
 
 it("signs out from the palette", async () => {
@@ -301,4 +332,15 @@ it("opens the address that was asked for after the sign-in, and never puts the p
     screen_text: "tata",
   });
   expect(window.location.href).not.toContain("secret");
+});
+
+it("shows the public pages without a sign-in, and a 404 for an address no screen has", async () => {
+  history.replaceState(null, "", "/pricing");
+  open({ getSession: async () => LOCKED });
+  expect(await screen.findByRole("heading", { level: 1, name: /pric|plan/i })).toBeVisible();
+  cleanup();
+  history.replaceState(null, "", "/no-such-page");
+  open({ getSession: async () => LOCKED });
+  expect(await screen.findByRole("heading", { level: 1 })).toBeVisible();
+  expect(window.location.pathname).toBe("/no-such-page");
 });

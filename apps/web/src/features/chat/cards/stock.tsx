@@ -1,5 +1,5 @@
 import type { LiveAnalysis, Signal, Trend } from "@/api/http/analysis-shapes";
-import type { ForecastRankings, RankedForecast, StockForecasts } from "@/api/types";
+import type { ForecastModel, ForecastRankings, RankedForecast } from "@/api/types";
 import { NotAdvice } from "@/components/not-advice";
 import { SymbolName } from "@/components/symbol-name";
 import { formatChance, formatReturn, sessionsText, shortRecord } from "@/lib/forecast-words";
@@ -9,7 +9,7 @@ import { plainReading } from "@/lib/reading-words";
 import { usePreferences } from "@/workspace/preferences";
 
 import { Change, type Column, Note, Stats, Table } from "./parts";
-import type { quoteView, scanRows } from "./shapes";
+import type { chatForecasts, quoteView, scanRows } from "./shapes";
 
 /** The service calls these buy and sell. They read past prices, so they must not sound like advice. */
 const READING: Record<Signal, string> = {
@@ -171,31 +171,33 @@ export function RankingsView({ data: { bullish, bearish, model } }: { data: Fore
   );
 }
 
-/** A chance never stands without how often such forecasts were right. */
-export function ForecastView({ data }: { data: StockForecasts }) {
-  const { forecasts, models } = data;
+const STAGE: Record<ForecastModel["stage"], string> = {
+  active: "",
+  shadow: "This model is on trial and not proven, so don't rely on it.",
+  candidate: "This model is not in use, so don't rely on it.",
+  retired: "This model is retired, so don't rely on it.",
+};
+
+/** A chance never stands without the state of its model and how often such forecasts were right. */
+export function ForecastView({ data }: { data: ReturnType<typeof chatForecasts> }) {
   return (
     <>
       <ul className="divide-y">
-        {forecasts.map((forecast) => {
-          const model = models.find(({ id }) => id === forecast.model_id);
-          return (
-            <li key={forecast.id} className="px-3 py-2.5">
-              <p>
-                <span className="text-lg font-semibold">{formatChance(forecast.probability)}</span>{" "}
-                chance of a gain over {sessionsText(forecast.horizon)}, before costs
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {model ? shortRecord(model.track_record) : "Its track record is missing."} Expected
-                return after costs {formatReturn(forecast.net_expected_return)}. Made for{" "}
-                {formatDate(forecast.target_day)}.
-                {forecast.model_retired && " This model is retired, so don't rely on it."}
-              </p>
-            </li>
-          );
-        })}
+        {data.forecasts.map((forecast) => (
+          <li key={`${forecast.model} ${forecast.horizon}`} className="px-3 py-2.5">
+            <p>
+              <span className="text-lg font-semibold">{formatChance(forecast.probability)}</span>{" "}
+              chance of a gain over {sessionsText(forecast.horizon)}, before costs
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {STAGE[forecast.model_stage]} {forecast.track_record} Expected return after costs{" "}
+              {formatReturn(forecast.net_expected_return)}. Made for{" "}
+              {formatDate(forecast.target_day)}.
+            </p>
+          </li>
+        ))}
       </ul>
-      {forecasts.length > 0 && <NotAdvice className="border-t px-3 py-2" />}
+      <NotAdvice className="border-t px-3 py-2" />
     </>
   );
 }

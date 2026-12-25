@@ -21,7 +21,7 @@ export const goalList = object<GoalList>({
       id: text,
       text,
       at: text,
-      weekday: nullable(number),
+      weekdays: list(number),
       ends_on: text,
       created_at: text,
       state: oneOf(["active", "paused", "ended"] as const),

@@ -1,8 +1,8 @@
 import { ALERT_INTERVALS, type AlertDraft } from "@/api/http/tool-shapes";
-import type { Quote, ServerAlert, ServicesData } from "@/api/types";
+import type { Quote, ServerAlert } from "@/api/types";
 import { alertName, isTriggerMet } from "@/lib/alert-trigger";
 import { formatInr, formatPercent } from "@/lib/format";
-import { exchangeOf, labelOf, toInstrumentId } from "@/lib/instrument";
+import { toInstrumentId } from "@/lib/instrument";
 import { selectChangePct } from "@/live/hooks";
 
 import { type AlertChoice, type AlertInput, type AlertProblem, PERCENT, PRICE } from "./alert-form";
@@ -15,12 +15,12 @@ export type ServerCondition =
   | "move_down"
   | "move_any"
   | "volume_jump"
-  | `${"rsi" | "sma" | "ema" | "macd"}_${"above" | "below"}`
-  | "news_stock"
-  | "news_any"
-  | "forecast_5"
-  | "forecast_20"
-  | "daily_loss";
+  | "announcement"
+  | "news"
+  | "daily_loss"
+  | `${"rsi" | "sma" | "ema" | "macd"}_${"above" | "below"}`;
+
+const LOSS = "% of the limit";
 
 type Choice = AlertChoice<ServerCondition>;
 type Trigger = AlertDraft["trigger"];
@@ -50,16 +50,37 @@ const indicator = (id: ServerCondition, label: string, rest: Partial<Choice>): C
   ...rest,
 });
 
-/** What the backend checks on live prices, with the numbers that people usually start from. */
-const LIVE_CHOICES: readonly [Choice, ...Choice[]] = [
+/** Everything that the backend can check, with the numbers that people usually start from. */
+export const SERVER_CHOICES: readonly [Choice, ...Choice[]] = [
   ...PRICE_CHOICES,
+  {
+    id: "announcement",
+    group: "News",
+    label: "Company announces something",
+    level: null,
+    help: "One message for each new announcement to NSE, soon after this app has loaded it.",
+  },
+  {
+    id: "news",
+    group: "News",
+    label: "News bears on it",
+    level: null,
+    help: "One message for each new story that names the company or that a rule links to it. A link is no forecast.",
+  },
+  {
+    id: "daily_loss",
+    group: "Your paper account",
+    label: "The account loses in a day",
+    level: LOSS,
+    help: "One message a day, when the account has lost this much of the daily loss limit.",
+  },
   {
     id: "volume_jump",
     group: "Volume",
     label: "Volume jumps",
     level: "Times average",
-    intervals: ["5m", "1m", "15m"],
-    help: "A bar's volume beside the average of up to 20 bars before it today. Quiet for the first 5 bars.",
+    intervals: ["5m", "1m", "15m", "1d"],
+    help: "A bar's volume beside the average of up to 20 bars before it today. Quiet for the first 5 bars. With daily closing prices only, pick 1 day.",
   },
   indicator("rsi_above", "RSI above", { level: "RSI level", period: "14" }),
   indicator("rsi_below", "RSI below", { level: "RSI level", period: "14" }),
@@ -71,69 +92,13 @@ const LIVE_CHOICES: readonly [Choice, ...Choice[]] = [
   indicator("macd_below", "MACD histogram below", { level: "Histogram", help: MACD_HELP }),
 ];
 
-/** Why the server has no news to look at, or null when it has. */
-function newsMissing(services: ServicesData["services"] | undefined): string | null {
-  if (!services) return null;
-  const news = services.find(({ tools }) => tools.includes("get_world_events"));
-  if (news && news.health !== "not_configured") return null;
-  const why =
-    news?.detail ?? "World news isn't connected. Whoever runs this server can turn it on.";
-  return `News alerts aren't available. ${why}`;
-}
-
-/** Everything that the backend can check for this stock. What it can't check now says why. */
-export function serverChoices(
-  symbol: string,
-  services: ServicesData["services"] | undefined,
-): readonly [Choice, ...Choice[]] {
-  const noNews = newsMissing(services);
-  const onlyNse = (what: string): string | null =>
-    exchangeOf(symbol) === "NSE"
-      ? null
-      : `${what} are for NSE listings only. Choose the NSE listing of this company.`;
-  const news = { group: "News", level: "Words in the headline", words: true } as const;
-  const forecast = {
-    group: "Forecast",
-    level: "Points",
-    help: "Percentage points between two forecasts of one model, up or down: from 50% to 60% is 10. Judged when a new forecast is saved.",
-    unavailable: onlyNse("Forecasts"),
-  } as const;
-  return [
-    ...LIVE_CHOICES,
-    {
-      ...news,
-      id: "news_stock",
-      label: "News about this stock",
-      help: "Put commas between words: any one of them is enough. Leave it empty for all news linked to this stock.",
-      unavailable: noNews ?? onlyNse("News alerts on one stock"),
-    },
-    {
-      ...news,
-      id: "news_any",
-      label: "News about any stock",
-      help: "Put commas between words: any one of them is enough.",
-      unavailable: noNews,
-    },
-    { ...forecast, id: "forecast_5", label: "Forecast for 5 sessions moves by" },
-    { ...forecast, id: "forecast_20", label: "Forecast for 20 sessions moves by" },
-    {
-      id: "daily_loss",
-      group: "Paper account",
-      label: "Today's loss reaches",
-      level: "% of loss limit",
-      help: `Watches your organisation's whole paper account, not only ${labelOf(symbol)}. The account moves on closing prices, so a loss shows when the day's prices are in.`,
-    },
-  ];
-}
-
 export function startLevel(condition: ServerCondition, quote: Quote | undefined): string {
   if (condition.startsWith("price")) return quote?.last.toFixed(2) ?? "";
   if (condition.startsWith("move")) return "2.00";
   if (condition === "volume_jump") return "3";
+  if (condition === "daily_loss") return "80";
   if (condition === "rsi_above") return "70";
   if (condition === "rsi_below") return "30";
-  if (condition === "daily_loss") return "80";
-  if (condition.startsWith("forecast")) return "10";
   return condition.startsWith("macd") ? "0" : "";
 }
 
@@ -161,24 +126,18 @@ function readIndicator(condition: ServerCondition, input: AlertInput): Trigger |
   return { ...shared, indicator: "rsi", period, level };
 }
 
-const MAX_WORDS = 20;
-const MAX_WORD = 80;
-
-function readNews(condition: "news_stock" | "news_any", text: string): Trigger | AlertProblem {
-  const keywords = [...new Set(text.split(",").map((word) => word.trim()))].filter(Boolean);
-  if (!keywords.length && condition === "news_any") {
-    return wrong("level", "Enter at least one word, for example merger.");
-  }
-  if (keywords.length > MAX_WORDS || keywords.some((word) => word.length > MAX_WORD)) {
-    return wrong(
-      "level",
-      `Enter up to ${MAX_WORDS} words or phrases of up to ${MAX_WORD} characters.`,
-    );
-  }
-  return { kind: "event", kinds: [], tags: [], keywords, min_severity: 0, verified_only: false };
-}
-
 function readTrigger(condition: ServerCondition, input: AlertInput): Trigger | AlertProblem {
+  if (condition === "announcement" || condition === "news") {
+    const all = { tags: [], keywords: [], min_severity: 0, verified_only: false };
+    return { kind: "event", kinds: [condition], ...all };
+  }
+  if (condition === "daily_loss") {
+    const pct = toNumber(input.level);
+    if (pct === null || pct <= 0 || pct > 100) {
+      return wrong("level", "Enter a share of the limit above 0, up to 100.");
+    }
+    return { kind: "daily_loss", pct_of_limit: pct };
+  }
   if (condition === "price_above" || condition === "price_below") {
     const level = parseLevel("price_above", input.level);
     if (level === null) return wrong("level", "Enter a price above 0.");
@@ -202,24 +161,6 @@ function readTrigger(condition: ServerCondition, input: AlertInput): Trigger | A
     ];
     return { kind: "percent_move", direction, pct };
   }
-  if (condition === "news_stock" || condition === "news_any") {
-    return readNews(condition, input.level);
-  }
-  if (condition === "forecast_5" || condition === "forecast_20") {
-    const points = toNumber(input.level);
-    if (points === null || points <= 0 || points > 100) {
-      return wrong("level", "Enter percentage points above 0, up to 100.");
-    }
-    const horizon_sessions = condition === "forecast_5" ? 5 : 20;
-    return { kind: "forecast_change", points, horizon_sessions };
-  }
-  if (condition === "daily_loss") {
-    const pct_of_limit = toNumber(input.level);
-    if (pct_of_limit === null || pct_of_limit <= 0 || pct_of_limit > 100) {
-      return wrong("level", "Enter a percentage of the daily loss limit above 0, up to 100.");
-    }
-    return { kind: "daily_loss", pct_of_limit };
-  }
   return readIndicator(condition, input);
 }
 
@@ -232,14 +173,16 @@ export function readAlert(
 ): AlertDraft | AlertProblem {
   const trigger = readTrigger(condition, input);
   if ("field" in trigger) return trigger;
-  const anyStock = condition === "news_any" || condition === "daily_loss";
-  const instrument_id = anyStock ? null : toInstrumentId(symbol);
+  const instrument_id = trigger.kind === "daily_loss" ? null : toInstrumentId(symbol);
   const alert = { name: alertName(instrument_id, trigger), instrument_id, trigger };
+  // Each announcement, story or day of loss is another one to hear of.
+  if (trigger.kind === "event" || trigger.kind === "daily_loss") {
+    return { ...alert, repeat: "every" };
+  }
   if (trigger.kind === "volume_jump" || trigger.kind === "indicator") {
     // Nobody here knows whether it is true now. So the backend waits for it to become true.
     return { ...alert, fire_if_already_true: false };
   }
-  if (trigger.kind !== "price_level" && trigger.kind !== "percent_move") return alert;
   // The service would fire at once, which nobody means by an alert.
   if (quote && isTriggerMet(trigger, quote)) {
     const now =

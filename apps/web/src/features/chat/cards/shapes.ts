@@ -29,6 +29,23 @@ export const quoteView = object({
   status: oneOf(["live", "stale", "closed"], "stale"),
 });
 
+/** Each forecast with its model: the backend sends no list of models here. */
+export const chatForecasts = object({
+  symbol: stockKey,
+  forecasts: list(
+    object({
+      horizon: number,
+      target_day: text,
+      probability: number,
+      net_expected_return: number,
+      model: text,
+      // A stage this version doesn't know must not pass for a model in use.
+      model_stage: oneOf(["candidate", "shadow", "active", "retired"], "candidate"),
+      track_record: text,
+    }),
+  ),
+});
+
 export const scanRows = object({
   rows: list(
     object({

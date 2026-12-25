@@ -16,7 +16,16 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .alerts.rules import AlertSpec, EventMatch, InstrumentId
+from .alerts.rules import (
+    AlertSpec,
+    DailyLoss,
+    EventMatch,
+    ForecastChange,
+    InstrumentId,
+    Interval,
+    VolumeJump,
+    works_on_closes,
+)
 from .alerts.store import AlertExpiredError, AlertLimitError, StoredRule, UnknownAlertError
 from .forecasts.ledger import StoredForecast, UnknownForecastError
 from .forecasts.model_state import ModelState
@@ -107,19 +116,25 @@ class MonitoringTool:
 
 class MonitoringTools:
     def __init__(
-        self, service: MonitoringService, *, not_fed: Mapping[str, str] | None = None
+        self,
+        service: MonitoringService,
+        *,
+        not_fed: Mapping[str, str] | None = None,
+        closes_only: bool = False,
     ) -> None:
         """``not_fed`` maps each trigger kind that the app sends no data for to what is missing.
-        ``verified_event`` is for news alerts that wait for confirmed news. ``create_alert``
-        refuses such an alert, because it could never fire."""
+        ``closes_only`` says that alerts get each day's close and no live prices. An alert that
+        could never fire is refused by ``create_alert``."""
         self._service = service
+        self._closes_only = closes_only
         self._not_fed = not_fed or {}
         self.all: tuple[MonitoringTool, ...] = (
             MonitoringTool(
                 "create_alert",
                 "Create an alert on a price level, a percent move, a volume jump, a technical"
-                " indicator, news, a stopped price feed, the day's loss or a changed forecast. It"
-                " only notifies; it never places an order. Instruments look like NSE:RELIANCE.",
+                " indicator, a company announcement, news, a stopped price feed, the day's loss or"
+                " a changed forecast. It only notifies; it never places an order. Instruments look"
+                " like NSE:RELIANCE.",
                 AlertSpec,
                 self._create,
                 changes_state=True,
@@ -221,13 +236,39 @@ class MonitoringTools:
     # --- alerts
 
     def _create(self, spec: AlertSpec, actor: str) -> ToolOutput:
-        trigger = spec.trigger
-        missing = self._not_fed.get(trigger.kind)
-        if missing is None and isinstance(trigger, EventMatch) and trigger.verified_only:
-            missing = self._not_fed.get("verified_event")
-        if missing:
+        if missing := self._not_fed.get(spec.trigger.kind):
             raise MonitoringToolError(
                 f"That alert could never fire: this app gives alerts no {missing}."
+            )
+        if (
+            isinstance(spec.trigger, EventMatch | ForecastChange)
+            and spec.instrument_id
+            and not spec.instrument_id.startswith("NSE:")
+        ):
+            raise MonitoringToolError(
+                "That alert could never fire: announcements, news and forecasts are for NSE shares"
+                " only."
+            )
+        # News, the account and forecasts need no price.
+        needs_price = not isinstance(spec.trigger, EventMatch | DailyLoss | ForecastChange)
+        if self._closes_only and needs_price and not works_on_closes(spec.trigger):
+            raise MonitoringToolError(
+                "That alert could never fire: this app checks prices once a day, on the close."
+                " Use a price level, a move from the previous close, or a volume jump with the"
+                " interval 1d."
+            )
+        if self._closes_only and spec.instrument_id and not spec.instrument_id.startswith("NSE:"):
+            raise MonitoringToolError(
+                "That alert could never fire: the daily prices hold NSE shares only."
+            )
+        if (
+            not self._closes_only
+            and isinstance(spec.trigger, VolumeJump)
+            and spec.trigger.interval is Interval.D1
+        ):
+            raise MonitoringToolError(
+                "That alert could never fire: on live prices a volume jump looks at bars of 1m, 5m"
+                " or 15m."
             )
         known = {c.name: c.enabled for c in self._service.channels}
         if "channels" not in spec.model_fields_set:

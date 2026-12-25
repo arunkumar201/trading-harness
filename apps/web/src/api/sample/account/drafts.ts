@@ -53,6 +53,12 @@ export class OrderDrafts {
     return draft;
   }
 
+  waiting(): OrderDraft[] {
+    return this.items.filter(
+      (item) => Date.parse(item.expires_at) > this.now() && !this.account.placedAs(item.id),
+    );
+  }
+
   dismiss(id: string): void {
     this.items = this.items.filter((item) => item.id !== id);
     this.store.save(this.items);

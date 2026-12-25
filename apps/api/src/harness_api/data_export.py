@@ -27,10 +27,15 @@ from harness_api.auth.account import public_id
 from harness_api.context import OWNER, Caller
 from harness_api.db import (
     AccountRow,
+    AiUsageRow,
+    AssistantMemoryRow,
+    AssistantSettingsRow,
+    AssistantSkillRow,
     AuditRow,
     BacktestRow,
     Base,
     BrokerConnectionRow,
+    ChatAttachmentRow,
     ConversationRow,
     CustomerLimitRow,
     DailyPriceDayRow,
@@ -39,6 +44,8 @@ from harness_api.db import (
     ForecastRow,
     GoalRow,
     GoalRunRow,
+    IdeaBriefRow,
+    JobRow,
     LayoutRow,
     LedgerEntryRow,
     LedgerLineRow,
@@ -65,6 +72,7 @@ from harness_api.db import (
 from harness_api.http import ApiError
 from harness_api.runner import ToolRunner
 from harness_api.tenancy import current_organisation
+from harness_api.vibe_factors.settings import KIND as FACTOR_TEST
 
 Kind = Literal["user", "owner", "local"]
 
@@ -83,12 +91,14 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("paper/account_events.json", DomainEventRow),
     ("plan/plan.json", SubscriptionRow),
     ("plan/usage.json", UsageRow),
+    ("plan/ai_usage.json", AiUsageRow),
     ("plan/own_limits.json", CustomerLimitRow),
     ("research/models.json", ModelRow),
     ("research/forecasts.json", ForecastRow),
     ("research/news.json", WorldEventRow),
     ("research/news_impacts.json", WorldEventImpactRow),
     ("research/price_days.json", DailyPriceDayRow),
+    ("research/idea_briefs.json", IdeaBriefRow),
 )
 
 _OWN_README = """Your data from Trading harness
@@ -98,9 +108,14 @@ profile.json        your login: name, e-mail address, role and dates
 sessions.json       where you are signed in now
 watchlist.json      the stocks you watch
 workspace.json      your other watchlists, saved screens, and how you arranged the workspace
+assistant.json      your instructions and limits for the assistant
+skills.json         the skills you wrote for the assistant
+memory.json         the facts you let the assistant remember
 layouts.json        the screens you saved
 chats.json          your conversations with the assistant, every message
+files/              the files that you added to those conversations
 backtests.json      your finished backtests, with their full reports
+factor_tests.json   your tests in the factor lab and their results
 research.json       your research runs and their reports
 order_drafts.json   orders that the chat prepared for you
 goals.json          the goals you set, with the report of every run
@@ -124,8 +139,10 @@ activity_head.json  the number and hash of the newest entry in it
 paper/              the paper account. account_now.json has all of it: cash, holdings, orders, fills
                     and limits. The other files list the same as tables, and some are empty where
                     the app runs without a separate order process
-plan/               the plan of the workspace and what was used of it each month
-research/           forecast models, forecasts, news with the stocks it bears on, and price days
+plan/               the plan of the workspace and what was used of it each month, with
+                    what each call of an AI model cost
+research/           forecast models, forecasts, news with the stocks it bears on, price days and
+                    the evening briefs on the leads
 alerts.json         price and indicator alerts, at most the newest 200
 private.json        how many private items each person has, not what is in them
 
@@ -196,6 +213,22 @@ class DataExport:
             user = await session.get(UserRow, mine) if mine else None
             watched = await session.get(WatchlistRow, mine)
             workspace = await session.get(WorkspaceRow, mine)
+            assistant = await session.get(AssistantSettingsRow, mine)
+        await archive.one("assistant.json", assistant.settings if assistant else {})
+        await archive.rows(
+            "skills.json",
+            self._read(
+                select(AssistantSkillRow).where(AssistantSkillRow.owner == mine),
+                lambda row: _columns(row, "name", "description", "body", "updated_at"),
+            ),
+        )
+        await archive.rows(
+            "memory.json",
+            self._read(
+                select(AssistantMemoryRow).where(AssistantMemoryRow.owner == mine),
+                lambda row: _columns(row, "fact", "created_at"),
+            ),
+        )
         await archive.one("profile.json", _profile(user) if user else {"login": "owner"})
         await archive.one(
             "watchlist.json",
@@ -226,11 +259,24 @@ class DataExport:
             ),
         )
         await archive.rows("chats.json", self._chats(who.owner))
+        await self._files(archive, who.owner)
         await archive.rows(
             "backtests.json",
             self._read(
                 select(BacktestRow).where(BacktestRow.owner_id == who.owner),
                 lambda row: _columns(row, "id", "created_at", "strategy", "synthetic", "report"),
+            ),
+        )
+        tested = JobRow.payload["owner"].as_string() == who.owner
+        await archive.rows(
+            "factor_tests.json",
+            self._read(
+                select(JobRow).where(JobRow.kind == FACTOR_TEST, tested),
+                lambda row: {
+                    **_columns(row, "id", "created_at", "status", "error"),
+                    "asked": {k: v for k, v in row.payload.items() if k != "owner"},
+                    "result": row.progress.get("result"),
+                },
             ),
         )
         shown = ("id", "symbol", "question", "status", "report", "error", "created_at")
@@ -300,6 +346,18 @@ class DataExport:
                     ],
                 }
                 session.expunge_all()
+
+    async def _files(self, archive: Archive, owner: str) -> None:
+        """The files of the chats, one at a time: together they may be large."""
+        row = ChatAttachmentRow
+        async with self._sessions() as session:
+            ids = (await session.scalars(select(row.id).where(row.owner_id == owner))).all()
+            for one in ids:
+                found = (
+                    await session.execute(select(row.name, row.data).where(row.id == one))
+                ).first()
+                if found is not None:
+                    await archive.file(f"files/{one}-{found.name}", found.data)
 
     async def _goals(self, owner: str) -> AsyncIterator[dict[str, Any]]:
         async with self._sessions() as session:

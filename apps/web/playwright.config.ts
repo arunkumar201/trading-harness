@@ -12,7 +12,7 @@ export default defineConfig({
   testDir: "./tests",
   globalSetup: "./tests/stack/build.ts",
   projects: [
-    { name: "sample", testMatch: "workspace.spec.ts" },
+    { name: "sample", testMatch: ["workspace.spec.ts", "site.spec.ts"] },
     // Each test starts a backend of its own, which is slow on a busy machine.
     { name: "stack", testMatch: "stack/*.spec.ts", timeout: 90_000 },
   ],

@@ -1,4 +1,4 @@
-import { MonitorIcon, SmartphoneIcon } from "lucide-react";
+import { MonitorIcon, ShieldAlertIcon, SmartphoneIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { ApiError, errorMessage } from "@/api/client";
@@ -6,8 +6,10 @@ import { useApi } from "@/api/context";
 import { useOwnSessions } from "@/api/queries";
 import type { OwnSession } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { useSignOut } from "@/features/session/use-sign-out";
 import { formatDateTime } from "@/lib/format";
 
@@ -27,7 +29,7 @@ export function SessionsPage() {
       return <EmptyState title="No sessions here">{error.message}</EmptyState>;
     }
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
-    return <LoadingState label="Loading your sessions" />;
+    return <LoadingState label="Loading your sessions" rows={4} />;
   }
   if (!data.length) {
     return (
@@ -54,7 +56,12 @@ export function SessionsPage() {
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p ref={said} tabIndex={-1} role="status" className="outline-none">
+        <p
+          ref={said}
+          tabIndex={-1}
+          role="status"
+          className="font-medium text-foreground tabular-nums outline-none"
+        >
           {words || (others === 0 ? "Only this one." : `This one and ${others} more.`)}
         </p>
         <Button
@@ -72,30 +79,35 @@ export function SessionsPage() {
         </Button>
       </div>
       {problem !== null && (
-        <p role="alert" className="text-destructive">
-          {errorMessage(problem)}
-        </p>
+        <Alert variant="destructive">
+          <ShieldAlertIcon aria-hidden />
+          <AlertDescription>{errorMessage(problem)}</AlertDescription>
+        </Alert>
       )}
-      <ul className="divide-y rounded-lg border bg-card">
-        {data.map((session) => (
-          <Row
-            key={session.id}
-            session={session}
-            busy={busy}
-            onEnd={() =>
-              void run(async () => {
-                if (session.current) {
-                  await signOut();
-                  return "";
+      <Card className="gap-0 overflow-hidden py-0">
+        <CardContent className="px-0">
+          <ul aria-label="Signed-in browsers" className="divide-y divide-border">
+            {data.map((session) => (
+              <Row
+                key={session.id}
+                session={session}
+                busy={busy}
+                onEnd={() =>
+                  void run(async () => {
+                    if (session.current) {
+                      await signOut();
+                      return "";
+                    }
+                    await api.endSession(session.id);
+                    return `${agentWords(session.agent)} was signed out.`;
+                  })
                 }
-                await api.endSession(session.id);
-                return `${agentWords(session.agent)} was signed out.`;
-              })
-            }
-          />
-        ))}
-      </ul>
-      <p className="text-muted-foreground">
+              />
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+      <p className="text-xs text-muted-foreground">
         Don’t know one of these? End it, then change your password. The browser and the address are
         what that computer told us.
       </p>
@@ -107,16 +119,19 @@ function Row({ session, busy, onEnd }: { session: OwnSession; busy: boolean; onE
   const what = agentWords(session.agent);
   const Icon = isPhone(session.agent) ? SmartphoneIcon : MonitorIcon;
   return (
-    <li className="flex items-center gap-3 p-3 sm:px-4">
-      <Icon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
-          {what}
-          {session.current && <Badge variant="secondary">This browser</Badge>}
+    <li className="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5">
+      <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
+        <Icon aria-hidden className="size-4" />
+      </div>
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="flex flex-wrap items-center gap-2 font-medium text-foreground">
+          <span>{what}</span>
+          {session.current && <Badge variant="up">This browser</Badge>}
         </p>
-        <p className="text-muted-foreground">
-          {session.client ?? "Unknown address"}. Signed in {formatDateTime(session.created_at)},
-          last used {formatDateTime(session.last_seen_at)}.
+        <p className="text-xs text-muted-foreground tabular-nums">
+          <span className="font-mono">{session.client ?? "Unknown address"}</span>
+          {" · "}Signed in {formatDateTime(session.created_at)}, last used{" "}
+          {formatDateTime(session.last_seen_at)}.
         </p>
       </div>
       <Button

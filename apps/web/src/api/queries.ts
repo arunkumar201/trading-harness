@@ -14,11 +14,15 @@ import type { HarnessApi } from "./client";
 import { useApi } from "./context";
 import type {
   AccountSnapshot,
+  AssistantWishes,
+  SkillDraft,
   AuditFilter,
   BacktestJob,
   BacktestSpec,
   EventFilter,
   Layout,
+  Money,
+  OrderChange,
   OrderTicket,
   Timeframe,
   TradingState,
@@ -32,7 +36,6 @@ export const keys = {
   session: ["session"],
   services: ["services"],
   status: ["status"],
-  dailySources: ["daily-sources"],
   guide: ["guide"],
   instruments: ["market", "instruments"],
   overview: ["market", "overview"],
@@ -42,6 +45,7 @@ export const keys = {
   events: ["events"],
   announcements: (ticker: string) => ["announcements", ticker],
   announcementFeed: (tickers: readonly string[] | null) => ["announcement-feed", tickers],
+  timeline: (symbol: string) => ["timeline", symbol],
   impacts: (ticker: string | null) => ["impacts", ticker],
   forecastRankings: (horizon: number, allowExperimental: boolean) => [
     "forecasts",
@@ -70,6 +74,12 @@ export const keys = {
   // Not under "brokers", which is asked again every minute.
   brokerPortfolio: (broker: string) => ["broker-portfolio", broker] as const,
   mcpKeys: ["mcp-keys"],
+  assistantSettings: ["assistant-settings"],
+  // Not under "paper": a confirm would refetch the list and take the answered card away at once.
+  paperDrafts: ["paper-drafts"],
+  assistantTools: ["assistant-tools"],
+  assistantSkills: ["assistant-skills"],
+  assistantMemory: ["assistant-memory"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -80,6 +90,8 @@ export const keys = {
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
   layouts: ["layouts"],
+  integrations: ["integrations"],
+  integrationList: ["integrations", "all"],
   watchlist: ["watchlist"],
   workspace: ["workspace"],
   conversations: ["conversations"],
@@ -222,6 +234,103 @@ export const useBrokerPortfolio = (broker: string) => {
   });
 };
 
+export const usePaperDrafts = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.paperDrafts,
+    queryFn: ({ signal }) => api.getDrafts({ signal }),
+    // The chat drafts while this page is open, and a draft lasts only five minutes.
+    refetchInterval: 10_000,
+  });
+};
+
+export const useAssistantSettings = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantSettings,
+    queryFn: ({ signal }) => api.getAssistantSettings({ signal }),
+  });
+};
+
+export const useSaveAssistantSettings = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (wishes: AssistantWishes) => api.saveAssistantSettings(wishes),
+    onSuccess: (saved) => client.setQueryData(keys.assistantSettings, saved),
+  });
+};
+
+export const useAssistantTools = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantTools,
+    queryFn: ({ signal }) => api.getAssistantTools({ signal }),
+  });
+};
+
+export const useSwitchAssistantTool = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, on }: { name: string; on: boolean }) => api.switchAssistantTool(name, on),
+    onSuccess: (tools) => client.setQueryData(keys.assistantTools, tools),
+  });
+};
+
+export const useAssistantSkills = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantSkills,
+    queryFn: ({ signal }) => api.getAssistantSkills({ signal }),
+  });
+};
+
+export const useSaveAssistantSkill = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, draft }: { id: string | null; draft: SkillDraft }) =>
+      api.saveAssistantSkill(id, draft),
+    onSuccess: (saved) => client.setQueryData(keys.assistantSkills, saved),
+  });
+};
+
+export const useRemoveAssistantSkill = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.removeAssistantSkill(id),
+    onSuccess: (saved) => client.setQueryData(keys.assistantSkills, saved),
+  });
+};
+
+export const useAssistantMemory = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantMemory,
+    queryFn: ({ signal }) => api.getAssistantMemory({ signal }),
+  });
+};
+
+export const useSaveAssistantFact = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (fact: string) => api.saveAssistantFact(fact),
+    onSuccess: (saved) => client.setQueryData(keys.assistantMemory, saved),
+  });
+};
+
+export const useRemoveAssistantFact = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.removeAssistantFact(id),
+    onSuccess: (saved) => client.setQueryData(keys.assistantMemory, saved),
+  });
+};
+
 /** The keys for the person's own assistants. A viewer may not ask. */
 export const useMcpKeys = () => {
   const api = useApi();
@@ -276,22 +385,32 @@ export const useServices = () => {
   });
 };
 
+/** Which integrations are on. Often enough that a screen follows an operator's switch in seconds. */
+export const useIntegrations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.integrations,
+    queryFn: ({ signal }) => api.getIntegrations({ signal }),
+    refetchInterval: 15 * SECOND,
+  });
+};
+
+/** All about each. Only an operator may ask. */
+export const useIntegrationList = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.integrationList,
+    queryFn: ({ signal }) => api.listIntegrations({ signal }),
+    refetchInterval: 15 * SECOND,
+  });
+};
+
 export const useStatus = () => {
   const api = useApi();
   return useQuery({
     queryKey: keys.status,
     queryFn: ({ signal }) => api.getStatus({ signal }),
     refetchInterval: 30 * SECOND,
-  });
-};
-
-/** The worker looks for new prices every 15 minutes. */
-export const useDailySources = () => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.dailySources,
-    queryFn: ({ signal }) => api.getDailySources({ signal }),
-    refetchInterval: 5 * MINUTE,
   });
 };
 
@@ -378,6 +497,7 @@ export const useAnnouncements = (ticker: string) => {
     queryKey: keys.announcements(ticker),
     queryFn: ({ signal }) => api.getAnnouncements(ticker, { signal }),
     staleTime: 5 * MINUTE,
+    refetchInterval: 2 * MINUTE,
   });
 };
 
@@ -389,6 +509,17 @@ export const useAnnouncementFeed = (tickers: readonly string[] | null, enabled: 
     queryFn: ({ signal }) => api.getAnnouncementFeed(tickers, { signal }),
     enabled,
     staleTime: 5 * MINUTE,
+    refetchInterval: 2 * MINUTE,
+  });
+};
+
+/** What happened to one stock. Read again while it is open, so that new items appear. */
+export const useTimeline = (symbol: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.timeline(symbol),
+    queryFn: ({ signal }) => api.getTimeline(symbol, { signal }),
+    refetchInterval: MINUTE,
   });
 };
 
@@ -525,6 +656,16 @@ export const usePlaceOrder = () => {
   });
 };
 
+export const useModifyOrder = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, change }: { id: string; change: OrderChange }) =>
+      api.modifyOrder(id, change),
+    onSettled: (_, error) => refreshAccount(client, error),
+  });
+};
+
 export const useCancelOrder = () => {
   const api = useApi();
   const client = useQueryClient();
@@ -557,6 +698,20 @@ export const useKillSwitch = () => {
   return useStateChange(({ engaged, reason }: { engaged: boolean; reason: string }) =>
     api.setKillSwitch(engaged, reason),
   );
+};
+
+export const useResetAccount = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  const change = useStateChange(({ cash, reason }: { cash: Money; reason: string }) =>
+    api.resetAccount(cash, reason),
+  );
+  const mutateAsync: typeof change.mutateAsync = async (...request) => {
+    const account = await change.mutateAsync(...request);
+    void client.invalidateQueries({ queryKey: keys.performance });
+    return account;
+  };
+  return { ...change, mutateAsync };
 };
 
 export const useTradingState = () => {

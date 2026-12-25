@@ -86,6 +86,7 @@ export function useWatchlistSync(): void {
         watchlistSaved: { owner: person, symbols: plan.base },
       });
     }
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each new look tries again
   }, [account, dataUpdatedAt, session, person, instruments, mine, mutate]);
 }
 

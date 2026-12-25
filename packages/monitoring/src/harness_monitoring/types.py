@@ -6,6 +6,7 @@ data vendor or on another package in the repo.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -55,6 +56,11 @@ class MarketEvent:
     """True once a second source or an official filing confirms it."""
     retracts: tuple[str, ...] = ()
     """Ids of earlier events or evidence that this one withdraws."""
+    reasons: Mapping[str, str] = field(default_factory=dict)
+    """Why it bears on an instrument, for those where that is known."""
+    day_only: bool = False
+    """The source gives the day and no time, as NSE's announcements do. ``occurred_at`` is then
+    the end of that day, or when it was received if that was earlier."""
     is_sample: bool = False
 
 

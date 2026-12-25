@@ -4,6 +4,8 @@ import { useRisk } from "@/api/queries";
 import { useRefusal, useIsAdmin } from "@/api/roles";
 import type { LimitUse, RiskData } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { formatDate, formatPercent } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
@@ -34,10 +36,13 @@ export function RiskPanel({ actions }: { actions?: ReactNode }) {
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-3 py-1 text-xs">
-        <span className={cn("font-medium", data.trading_state !== "ACTIVE" && "text-destructive")}>
+        <Badge
+          variant={data.trading_state === "ACTIVE" ? "up" : "destructive"}
+          className="h-5 px-1.5 text-2xs font-medium"
+        >
           {STATE[data.trading_state]}
-        </span>
-        <span>Limits version {data.limits_version}</span>
+        </Badge>
+        <span className="font-mono text-xs">Limits version {data.limits_version}</span>
         <span className="text-muted-foreground">Prices of {formatDate(data.as_of)}</span>
         {actions && <span className="ml-auto">{actions}</span>}
         {data.trading_state_reason && <span className="w-full">{data.trading_state_reason}</span>}
@@ -99,29 +104,28 @@ function LimitBar({ limit }: { limit: Used }) {
   const reached = share >= 100;
   const note = reached ? "Limit reached" : share >= CLOSE_PCT ? "Close to the limit" : null;
   return (
-    <li>
-      <p className="flex flex-wrap justify-between gap-x-3">
-        <span>{name}</span>
-        <span className="font-medium">{formatPercent(share, { signed: false })} used</span>
+    <li className="grid gap-1">
+      <p className="flex flex-wrap justify-between gap-x-3 text-xs">
+        <span className="font-medium">{name}</span>
+        <span className="font-mono font-medium tabular-nums">
+          {formatPercent(share, { signed: false })} used
+        </span>
       </p>
-      <div
+      <Progress
         role="meter"
         aria-label={name}
-        aria-valuemin={0}
-        aria-valuemax={100}
         aria-valuenow={Math.min(100, share)}
         aria-valuetext={amounts}
-        className="my-1 h-1.5 overflow-hidden rounded-sm bg-muted"
-      >
-        <div
-          className={cn("h-full", reached ? "bg-destructive" : "bg-primary")}
-          style={{ width: `${Math.min(100, share)}%` }}
-        />
-      </div>
+        value={Math.min(100, share)}
+        className="h-1.5"
+        indicatorClassName={
+          reached ? "bg-destructive" : share >= CLOSE_PCT ? "bg-warning" : "bg-primary"
+        }
+      />
       <p className="flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
-        <span>{amounts}</span>
+        <span className="font-mono tabular-nums">{amounts}</span>
         {note && (
-          <span className={cn("font-medium", reached ? "text-destructive" : "text-foreground")}>
+          <span className={cn("font-medium", reached ? "text-destructive" : "text-warning")}>
             {note}
           </span>
         )}

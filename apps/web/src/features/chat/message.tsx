@@ -1,54 +1,37 @@
-import { CheckIcon, CopyIcon, RotateCcwIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, PencilIcon, RotateCcwIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { AnswerActions } from "./answer-actions";
+import { SentFiles } from "./attachment-list";
 import { ResultCards } from "./cards";
 import { Markdown } from "./markdown-view";
 import { ProposalCard } from "./proposal-card";
 import type { MessageView } from "./store";
 import { resultDraft, resultProposal } from "./tool-info";
-import { ToolRow } from "./tool-row";
+import { ToolSteps } from "./tool-steps";
 
 interface MessageProps {
   message: MessageView;
   isLast: boolean;
   onRetry: (answerId: string) => void;
+  /** Set only on the last question, while it may be changed. */
+  onEdit?: ((questionId: string, text: string) => void) | undefined;
 }
 
 /** Drawn again only when its message object changes, which stops once an answer is finished. */
-export const Message = memo(function Message({ message, isLast, onRetry }: MessageProps) {
-  if (message.role === "user") {
-    return (
-      <div
-        data-question
-        className="ml-6 max-w-[85%] self-end rounded-lg bg-secondary px-3 py-2 break-words whitespace-pre-wrap text-secondary-foreground"
-      >
-        <span className="sr-only">You: </span>
-        {message.content}
-      </div>
-    );
-  }
+export const Message = memo(function Message(props: MessageProps) {
+  const { message, isLast, onRetry, onEdit } = props;
+  if (message.role === "user") return <Question message={message} onEdit={onEdit} />;
   const { content, tools, state } = message;
   const toolRuns = tools.some((tool) => tool.state === "running");
   const isOver = state === "done" || state === "stopped";
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
       <span className="sr-only">Answer:</span>
-      {tools.length > 0 && (
-        <ul aria-label="Steps" className="flex flex-col">
-          {tools.map((tool) => (
-            <ToolRow
-              key={tool.call_id}
-              tool={tool}
-              // A command answers with the summary of its tool. Saying it twice only pushes the answer down.
-              isSaidBelow={!!tool.result && content.includes(tool.result.summary)}
-            />
-          ))}
-        </ul>
-      )}
-      {content && <Markdown text={content} />}
+      {tools.length > 0 && <ToolSteps tools={tools} content={content} />}
+      {content && <Markdown text={content} streaming={state === "streaming"} />}
       {tools.map((tool) => {
         const proposal = resultProposal(tool);
         return (
@@ -58,7 +41,13 @@ export const Message = memo(function Message({ message, isLast, onRetry }: Messa
       <ResultCards tools={tools} />
       <AnswerActions tools={tools} />
       {state === "streaming" && !content && !toolRuns && (
-        <p className="animate-pulse text-muted-foreground">Working on it…</p>
+        <p className="flex items-center gap-2 text-muted-foreground">
+          <span
+            aria-hidden
+            className="size-2 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+          />
+          Working on it…
+        </p>
       )}
       {state === "stopped" && (
         <p className="text-xs text-muted-foreground">You stopped this answer.</p>
@@ -70,13 +59,14 @@ export const Message = memo(function Message({ message, isLast, onRetry }: Messa
           {/* A second answer in its place would hide a card that waits, or was used. */}
           {isLast && !tools.some((tool) => resultDraft(tool) || resultProposal(tool)) && (
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
               className="text-muted-foreground"
+              aria-label="Answer again"
+              title="Answer again"
               onClick={() => onRetry(message.id)}
             >
               <RotateCcwIcon aria-hidden />
-              Answer again
             </Button>
           )}
         </div>
@@ -85,13 +75,89 @@ export const Message = memo(function Message({ message, isLast, onRetry }: Messa
   );
 });
 
+function Question({ message, onEdit }: Pick<MessageProps, "message" | "onEdit">) {
+  const [text, setText] = useState<string | null>(null);
+  if (text !== null && onEdit) {
+    const send = () => {
+      if (!text.trim()) return;
+      setText(null);
+      onEdit(message.id, text);
+    };
+    return (
+      <form
+        data-question
+        className="ml-6 flex w-[85%] flex-col gap-2 self-end rounded-2xl border border-input bg-background p-2 focus-within:border-ring"
+        onSubmit={(event) => {
+          event.preventDefault();
+          send();
+        }}
+      >
+        <textarea
+          // The person asked to change the words, so this is where they type.
+          // oxlint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
+          value={text}
+          maxLength={8000}
+          aria-label="Your question"
+          className="field-sizing-content max-h-48 min-h-8 w-full resize-none bg-transparent px-2 py-1 outline-none"
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setText(null);
+            } else if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              send();
+            }
+          }}
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" size="xs" variant="ghost" onClick={() => setText(null)}>
+            Cancel
+          </Button>
+          <Button type="submit" size="xs" disabled={!text.trim()}>
+            Send
+          </Button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div className="ml-6 flex max-w-[85%] flex-col items-end gap-1 self-end">
+      {message.attachments?.length ? <SentFiles files={message.attachments} /> : null}
+      <div
+        data-question
+        className="max-w-full rounded-2xl rounded-br-sm border border-border/60 bg-muted px-4 py-2.5 break-words whitespace-pre-wrap"
+      >
+        <span className="sr-only">You: </span>
+        {message.content}
+      </div>
+      {onEdit && (
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="text-muted-foreground"
+          aria-label="Edit question"
+          title="Edit question"
+          onClick={() => setText(message.content)}
+        >
+          <PencilIcon aria-hidden />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function Copy({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <Button
-      size="xs"
+      size="icon-xs"
       variant="ghost"
       className="text-muted-foreground"
+      aria-label={copied ? "Copied" : "Copy"}
+      title={copied ? "Copied" : "Copy"}
       onBlur={() => setCopied(false)}
       onClick={() => {
         // Refused outside https. Then the word on the button doesn't change.
@@ -102,7 +168,6 @@ function Copy({ text }: { text: string }) {
       }}
     >
       {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-      {copied ? "Copied" : "Copy"}
     </Button>
   );
 }
@@ -110,7 +175,7 @@ function Copy({ text }: { text: string }) {
 function Failure({ message, onRetry }: Pick<MessageProps, "message" | "onRetry">) {
   const traded = message.mayHaveTraded;
   return (
-    <div className="flex flex-col items-start gap-1.5 border-l-2 border-destructive pl-2">
+    <div className="flex flex-col items-start gap-1.5 rounded-md border border-destructive bg-destructive/10 p-3">
       <p className="text-destructive">{message.error}</p>
       {traded && (
         <p>

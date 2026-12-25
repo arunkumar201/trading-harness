@@ -1,5 +1,5 @@
-import type { ServicesData, StatusData, StatusPart } from "../types";
 import { isoDate } from "./market/session";
+import type { ServicesData, StatusData, StatusPart } from "../types";
 
 export const SAMPLE_SERVICES: ServicesData = {
   services: [
@@ -22,7 +22,13 @@ export const SAMPLE_SERVICES: ServicesData = {
       title: "Research agents",
       health: "degraded",
       detail: "No AI model: reports list facts about the simulated prices.",
-      tools: ["start_research", "get_research_report", "list_research_runs", "cancel_research"],
+      tools: [
+        "plan_research",
+        "start_research",
+        "get_research_report",
+        "list_research_runs",
+        "cancel_research",
+      ],
     },
     {
       name: "paper",

@@ -318,3 +318,24 @@ it("never puts the order ticket or the chat in the address", async () => {
   await user.type(await screen.findByRole("textbox", { name: "Quantity" }), "5");
   expect(window.location.search).not.toMatch(/7321|99\.98|SELL|private|quantity|price/i);
 });
+
+const on = (id: string, title: string, is: boolean) =>
+  ({ id, title, on: is, state: is ? "live" : "off" }) as const;
+
+it("opens the screen of an integration that is on from the search box, and keeps it in the address", async () => {
+  const { user } = await openAt("", {
+    getIntegrations: async () => [
+      on("vibe_factors", "Factor lab", true),
+      on("openbb", "OpenBB", false),
+    ],
+  });
+  await user.keyboard("{Control>}k{/Control}");
+  expect(await screen.findByRole("option", { name: "Open Factor lab" })).toBeVisible();
+  expect(screen.queryByRole("option", { name: /Open (World|OpenBB|Global rates)/ })).toBeNull();
+  await user.keyboard("open factor lab{Enter}");
+  await waitFor(() => expect(params()).toMatchObject({ dock: "integration_vibe_factors" }));
+  expect(await screen.findByRole("tab", { name: "Factor lab" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
