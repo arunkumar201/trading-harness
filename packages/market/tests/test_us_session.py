@@ -19,6 +19,13 @@ CLOSED_2026 = [
     )
 ]  # fmt: skip
 
+CLOSED_2027 = [
+    date(2027, month, day)
+    for month, day in (
+        (1, 1), (1, 18), (2, 15), (3, 26), (5, 31), (6, 18), (7, 5), (9, 6), (11, 25), (12, 24)
+    )
+]  # fmt: skip
+
 
 @pytest.fixture(autouse=True)
 def us_open(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -72,6 +79,14 @@ def test_every_trading_day_of_2026(exchange: str) -> None:
     assert [d for d in year if d.weekday() < 5 and d not in days] == CLOSED_2026
     assert len(days) == 251
     assert all(d.weekday() < 5 for d in days)
+
+
+def test_every_trading_day_of_2027_in_new_york() -> None:
+    """Three holidays fall on a weekend that year and move to a Friday or a Monday."""
+    days = set(MarketCalendar(exchange="NYSE").sessions(date(2027, 1, 1), date(2027, 12, 31)))
+    year = [date(2027, 1, 1) + timedelta(days=n) for n in range(365)]
+    assert [d for d in year if d.weekday() < 5 and d not in days] == CLOSED_2027
+    assert len(days) == 251
 
 
 def test_there_is_no_us_calendar_while_the_market_is_closed(
