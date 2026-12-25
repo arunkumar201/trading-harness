@@ -30,6 +30,7 @@ _TO_THE_READER = re.compile(
     re.IGNORECASE,
 )
 _DEAL = r"(?:buy(?:ing)?|sell(?:ing)?|hold(?:ing)?|accumulat\w+|exit(?:ing)?|short(?:ing)?)"
+_COUNT = r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty|hundred)"
 # A report never says what to do, where a price will go, how likely that is or how much to trade.
 _ADVICE = re.compile(
     r"^\W*(?:strong )?(?:buy|sell|hold|accumulate|exit|avoid|book profits?)\b(?!-)"
@@ -41,7 +42,8 @@ _ADVICE = re.compile(
     r"|\btarget prices?\b|\bprice targets?\b|\bstop[- ]?loss(?:es)?\b|\bentry (?:price|point)\b"
     r"|\bposition siz\w+\b|(?:%|\bper\s?cent) of (?:your|the|a) portfolio\b"
     r"|\bprobabilit\w+\b|\blikelihood\b|\bodds\b"
-    r"|(?:%|\bper\s?cent|\bpercent|\b\d+ (?:in|out of) \d+) (?:chance|likely|certain|sure)\b",
+    rf"|(?:%|\bper\s?cent|\bpercent|\b{_COUNT}[ -](?:in|out of)[ -](?:a )?{_COUNT})"
+    r" (?:chances?|likely|probable|certain|sure|confident)\b",
     re.IGNORECASE,
 )
 # Invisible "tag" letters spell out words that only a model reads.
