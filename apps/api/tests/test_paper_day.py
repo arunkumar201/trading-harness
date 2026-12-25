@@ -156,6 +156,7 @@ async def test_right_books_are_recorded_and_no_account_data_changes(connect: Con
 async def test_a_difference_fails_the_job_and_shows_on_the_status_page(connect: Connect) -> None:
     async with connect() as client:
         await buy(client)
+        await client.next_session()
         async with client.services.sessions.begin() as session:
             row = (await session.scalars(select(PaperAccountRow))).one()
             wrong = row.state | {"cash": "1.00"}
@@ -217,17 +218,46 @@ async def test_a_fill_must_lie_in_what_the_stock_traded_at(
             assert found["expected"].startswith("from ")
 
 
-async def test_it_waits_for_the_days_prices(connect: Connect) -> None:
+async def waits(client: Client, provider: MarketDataProvider = PROVIDER) -> str:
+    """Why Monday's check can't be made yet."""
+    queue, checks = checks_of(client.services.sessions, provider)
+    await queue.add(NewJob("one", KIND, {"day": DAY.isoformat()}))
+    job = await queue.claim([KIND])
+    assert job is not None
+    with pytest.raises(NotYet) as not_yet:
+        await checks.functions()[KIND](Run(job, queue))
+    assert await recorded(client.services.sessions) == 0
+    return str(not_yet.value)
+
+
+@pytest.mark.parametrize("traded", [False, True])
+async def test_it_waits_for_the_days_prices(connect: Connect, traded: bool) -> None:
+    async with connect() as client:
+        if traded:
+            await buy(client)
+            await client.next_session()
+        assert "prices of 2026-12-21" in await waits(client, make_provider())  # ends on Friday
+
+
+async def test_it_waits_for_the_account_to_reach_the_day(connect: Connect) -> None:
+    async with connect() as client:
+        await buy(client)
+        PROVIDER.next_session()  # the prices are in, and nothing has used the account since
+        assert "account has not reached 2026-12-21" in await waits(client)
+
+
+async def test_a_second_run_of_a_day_finds_the_difference_again(connect: Connect) -> None:
     async with connect() as client:
         await buy(client)
         await client.next_session()
-        queue, checks = checks_of(client.services.sessions, make_provider())  # ends on Friday
-        await queue.add(NewJob("one", KIND, {"day": DAY.isoformat()}))
-        job = await queue.claim([KIND])
-        assert job is not None
-        with pytest.raises(NotYet, match="prices of 2026-12-21"):
-            await checks.functions()[KIND](Run(job, queue))
-        assert await recorded(client.services.sessions) == 0
+        queue, checks = checks_of(client.services.sessions, moved_on(Doubled))
+        (first,) = await run(queue, checks, FIRST_ORGANISATION)
+        assert await queue.run_again(
+            NewJob(first.key, KIND, first.payload, organisation_id=FIRST_ORGANISATION)
+        )
+        (again,) = await run(queue, checks, FIRST_ORGANISATION)
+        assert (first.status, again.status) == (JobStatus.FAILED, JobStatus.FAILED)
+        assert again.progress["differences"] == first.progress["differences"] != []
 
 
 async def test_a_missed_day_is_never_checked_later(connect: Connect) -> None:
@@ -250,6 +280,7 @@ async def test_a_missed_day_is_never_checked_later(connect: Connect) -> None:
 async def test_a_check_that_cannot_be_made_is_not_shown_as_clean(connect: Connect) -> None:
     async with connect() as client:
         await buy(client)
+        await client.next_session()
         (job,) = await check_all(client, FIRST_ORGANISATION)
         async with client.services.sessions.begin() as session:
             await session.execute(
@@ -278,6 +309,7 @@ async def test_report_and_explain(
             "No check has been made yet. Clean trading days in a row: 0 of 20\n",
         )
         await buy(client)
+        await client.next_session()
         async with client.services.sessions.begin() as session:
             row = (await session.scalars(select(PaperAccountRow))).one()
             right = row.state
@@ -292,12 +324,15 @@ async def test_report_and_explain(
         _, out = await told("report")
         assert "Clean trading days in a row: 1 of 20\nSince: 2026-12-21" in out
         assert "Last restart: none" in out and "rehearsal" in out
+        assert "Fills checked in these days: 1" in out
 
 
 async def test_each_organisation_has_its_own_record(connect: Connect) -> None:
     async with two(connect) as (first, other):
         await buy(first)
         await buy(other, "NIMBRASK")
+        await first.next_session()
+        await other.get(f"{API}/paper/account")
         with acting_as(Caller(organisation_id=BETA)):
             async with first.services.sessions.begin() as session:
                 row = (await session.scalars(select(PaperAccountRow))).one()
@@ -320,9 +355,10 @@ async def test_the_rows_that_core_keeps_are_checked_and_left_alone(
 ) -> None:
     await holding(replayed, engine)
     sessions = create_sessions(engine)
-    queue, checks = checks_of(sessions)
+    friday = EVENING - timedelta(days=3)  # the day that core's trades brought the account to
+    queue, checks = checks_of(sessions, now=friday)
     before = await everything(engine)
-    (good,) = await run(queue, checks, FIRST_ORGANISATION)
+    (good,) = await run(queue, checks, FIRST_ORGANISATION, day=friday.date())
     assert good.status == JobStatus.DONE, good.progress
     assert await everything(engine) == before
 
@@ -330,7 +366,7 @@ async def test_the_rows_that_core_keeps_are_checked_and_left_alone(
         await connection.execute(text("UPDATE positions SET quantity = 12"))
     before = await everything(engine)
     assert await queue.run_again(NewJob(good.key, KIND, good.payload))
-    (bad,) = await run(queue, checks, FIRST_ORGANISATION)
+    (bad,) = await run(queue, checks, FIRST_ORGANISATION, day=friday.date())
     assert bad.status == JobStatus.FAILED
     (found,) = bad.progress["differences"]
     assert found["field"] == f"{STOCK} quantity"

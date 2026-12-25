@@ -1143,7 +1143,8 @@ the stocks it bears on. The API stores new events too when someone opens the new
 
 From 30 minutes after the close of each trading day it checks the paper account of every active organisation, as the job
 `paper_day:<day>:<organisation>`, and changes nothing in it: the books against the trades, and each fill since the check
-before against that day's prices. The job's `progress` is the report: `{"account","checked_at","fills","ok",
+before against that day's prices. It waits until the day's prices are in and the account has reached the day, which
+without `core` takes someone using the account. The job's `progress` is the report: `{"account","checked_at","fills","ok",
 "difference_count","differences":[..50 at most]}`, where `fills` is how many fills it compared with the prices. A
 difference ends the job as `failed`. `GET /api/v1/status` shows the newest check. A day on which no worker ran has none,
 and is not checked later. `python -m harness_api.paper_run report` counts the clean days: [paper-run](validation/paper-run.md).

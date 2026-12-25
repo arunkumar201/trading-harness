@@ -54,6 +54,15 @@ def test_an_explained_difference_does_not() -> None:
     assert again.clean == 0
 
 
+def test_the_fills_of_the_clean_days_are_counted() -> None:
+    def filled(day: date, fills: int) -> Record:
+        return Record(day, 0, CODE, fills=fills)
+
+    # A second run of a day sees its fills again, so they count once.
+    assert counted(filled(WED, 2), filled(THU, 3), filled(THU, 3), filled(MON, 0)).fills == 5
+    assert counted(filled(WED, 2), filled(MON, 1)).fills == 1  # only since the gap
+
+
 def test_changed_money_code_starts_the_count_again() -> None:
     days = (checked(WED), checked(THU, **{"harness.risk": "c"}))
     found = counted(*days, checked(MON, **{"harness.risk": "c"}))
@@ -67,6 +76,14 @@ def test_the_fingerprint_follows_the_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert fingerprint().keys() == set(MONEY_CODE)  # every listed module is there
+    # These decide when an order fills, or what the ledger books.
+    assert {
+        "harness.calendar",
+        "harness.calendar_files",
+        "harness_market.session",
+        "harness_market.share_actions",
+        "harness_api.intraday",
+    } <= set(MONEY_CODE)
     package = tmp_path / "money_pkg"
     package.mkdir()
     (package / "__init__.py").write_text("")

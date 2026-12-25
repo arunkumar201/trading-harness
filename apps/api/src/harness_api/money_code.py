@@ -15,6 +15,8 @@ from pathlib import Path
 # A name of a package stands for all the Python files in it. A new module that places, checks,
 # fills or books orders belongs here.
 MONEY_CODE = (
+    "harness.calendar",
+    "harness.calendar_files",
     "harness.charges",
     "harness.connectors",
     "harness.domain",
@@ -30,8 +32,11 @@ MONEY_CODE = (
     "harness.risk",
     "harness_api.core",
     "harness_api.drafts",
+    "harness_api.intraday",
     "harness_api.paper",
     "harness_market.reference",
+    "harness_market.session",
+    "harness_market.share_actions",
 )
 
 

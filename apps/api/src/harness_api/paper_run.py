@@ -40,6 +40,7 @@ class Record:
     code: Mapping[str, str] = field(default_factory=dict)
     sample: bool = False
     explained: bool = False
+    fills: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +53,8 @@ class Count:
     """Today, while it has no check and can still get one."""
     sample: bool = False
     """Some of the clean days were checked on made-up prices."""
+    fills: int = 0
+    """Checked on the clean days. None at all says that nothing was traded."""
 
 
 def count(records: Sequence[Record], now: datetime, calendar: SessionCalendar) -> Count:
@@ -72,7 +75,7 @@ def count(records: Sequence[Record], now: datetime, calendar: SessionCalendar) -
     today = now.astimezone(IST).date()
     waits = today if today not in checks and calendar.is_session(today) else None
     last = today if today in checks else calendar.previous_session(today)
-    clean, since, restarted, sample = 0, None, None, False
+    clean, since, restarted, sample, fills = 0, None, None, False, 0
     code: Mapping[str, str] | None = None
     for day in calendar.sessions(min(checks), last):
         made = checks.get(day, [])
@@ -91,9 +94,10 @@ def count(records: Sequence[Record], now: datetime, calendar: SessionCalendar) -
         else:
             clean, since = clean + 1, since or day
             sample = sample or any(record.sample for record in made)
+            fills += max(record.fills for record in made)  # a second run sees them again
             continue
-        clean, since, restarted, sample = 0, None, (day, why), False
-    return Count(clean, since, restarted, waits, sample)
+        clean, since, restarted, sample, fills = 0, None, (day, why), False, 0
+    return Count(clean, since, restarted, waits, sample, fills)
 
 
 async def records(session: AsyncSession) -> tuple[str | None, list[Record]]:
@@ -110,7 +114,8 @@ async def records(session: AsyncSession) -> tuple[str | None, list[Record]]:
         if row.action == EXPLAINED:
             found.append(Record(day, explained=True))
         else:
-            found.append(Record(day, after["difference_count"], after["code"], after["sample"]))
+            differences, code = after["difference_count"], after["code"]
+            found.append(Record(day, differences, code, after["sample"], fills=after["fills"]))
     return account, found
 
 
@@ -120,6 +125,7 @@ def report(account: str | None, found: Count) -> str:
     lines = [f"Paper account: {account}", f"Clean trading days in a row: {found.clean} of {TARGET}"]
     if found.since:
         lines.append(f"Since: {found.since}")
+        lines.append(f"Fills checked in these days: {found.fills}")
     if found.restarted:
         day, why = found.restarted
         lines.append(f"Last restart: {day}, {why}")

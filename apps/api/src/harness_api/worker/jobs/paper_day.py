@@ -6,7 +6,8 @@
 The books are worked out again from the fills (``core.reconcile``). Each fill since the last check
 must lie within what its stock traded at that day, in the exchange's daily file. A difference fails
 the job, which raises the alert JobsFailing. The check only reads the account: what it brings level
-to compare is rolled back. A day is checked on its own evening or never.
+to compare is rolled back. It waits until the day's prices are in and the account has reached the
+day, and a day is checked on its own evening or never.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from sqlalchemy import select
 from harness_api.account_checks import KIND
 from harness_api.audit import Audit
 from harness_api.core.reconcile import Difference, Report, examine
-from harness_api.db import AuditRow, DomainEventRow, Sessions
+from harness_api.db import AuditRow, DomainEventRow, PaperAccountRow, Sessions
 from harness_api.money_code import fingerprint
 from harness_api.organisations import Organisations
 from harness_api.paper import account_id_of
@@ -92,11 +93,14 @@ class PaperDays:
         now = self._clock()
         if now.astimezone(IST).date() != day or now < _starts(day):
             raise Failed(f"{day} was not checked on its evening, and is not checked later.")
+        # Without the day's prices its close fills aren't booked, and there is nothing to check.
+        if await in_thread(self._provider.last_session) < day:
+            raise NotYet(f"The prices of {day} are not there yet.", _LOOK_AGAIN)
         account_id = account_id_of(current_organisation(), self._provider.name)
+        reached = await self._reached(account_id)
+        if reached and reached < day:
+            raise NotYet(f"The paper account has not reached {day} yet.", _LOOK_AGAIN)
         fills, up_to = await self._new_fills(account_id, day)
-        newest = max((date.fromisoformat(f["entry"]["session"]) for f in fills), default=None)
-        if newest and await in_thread(self._provider.last_session) < newest:
-            raise NotYet(f"The prices of {newest} are not there yet.", _LOOK_AGAIN)
         report = await self._look(account_id)
         if not report.ok:
             # SQLite gives no snapshot, so a trade in between can look like a difference.
@@ -131,18 +135,27 @@ class PaperDays:
             # An operator reads this text, so it holds nothing of what is in the account.
             raise Failed(f"The account failed its evening check. Differences: {count}.")
 
+    async def _reached(self, account_id: str) -> date | None:
+        """The session that the saved account is at. None while there is no account."""
+        query = select(PaperAccountRow.state).where(PaperAccountRow.id == account_id)
+        async with self._sessions() as session:
+            state = await session.scalar(query)
+        return None if state is None else date.fromisoformat(state["session"])
+
     async def _new_fills(self, account_id: str, day: date) -> tuple[list[dict[str, Any]], int]:
-        """The fills that no check has seen, and the number of the newest event among them. The
-        first check of an account starts with its own day."""
+        """The fills since the check of an earlier day, and the number of the newest event among
+        them. So a second run of a day sees the same fills again. The first check of an account
+        starts with its own day."""
         event = DomainEventRow
         async with self._sessions() as session:
-            last = await session.scalar(
+            checks = await session.scalars(
                 select(AuditRow.after)
                 .where(AuditRow.action == CHECKED, AuditRow.target == account_id)
                 .order_by(AuditRow.seq.desc())
-                .limit(1)
             )
-            seen = None if last is None else int(orjson.loads(last)["fills_to"])
+            earlier = (orjson.loads(after) for after in checks if after)
+            last = next((check for check in earlier if check["day"] < day.isoformat()), None)
+            seen = None if last is None else int(last["fills_to"])
             rows = await session.execute(
                 select(event.seq, event.payload)
                 .where(
