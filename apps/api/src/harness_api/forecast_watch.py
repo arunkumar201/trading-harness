@@ -77,8 +77,12 @@ class ForecastWatch:
         rows = await self._open(newest)
         changes = await self._changes(newest)
         for organisation, service in behind:
-            whole = await asyncio.to_thread(_record, service, rows)
-            await _tell(service, changes)
+            try:
+                whole = await asyncio.to_thread(_record, service, rows)
+                await _tell(service, changes)
+            except Exception:  # one broken file must not cost the others their forecasts
+                log.exception("forecast_watch_failed", organisation=organisation)
+                continue
             if whole:
                 self._done[organisation] = newest
 

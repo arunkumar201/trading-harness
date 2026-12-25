@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 from api_support import Client, Connect, until
 from harness.calendar import IST
 from harness.market import SyntheticProvider
+from harness_api.alerts import AlertsByOrganisation
 from harness_api.forecast_watch import ForecastWatch
 from harness_market.providers import practice_clock
 from harness_prediction import DataKind, NoForecast
@@ -81,6 +83,17 @@ async def test_only_fair_forecasts_of_these_prices_are_watched(client: Client) -
     assert service.service.forecasts.list() == ()
     (late,) = (await get(client, f"/stocks/{SYMBOLS[0]}"))["forecasts"]
     assert late["watched"] is False
+
+
+async def test_one_broken_alerts_file_does_not_cost_the_others(client: Client) -> None:
+    await model(client, stage="shadow")
+    await save(client, say(STOCK, DAY, 0.6))
+    alerts = client.services.alerts
+    assert alerts is not None
+    both = [("broken", object()), ("fine", alerts.service)]
+    fake = cast(AlertsByOrganisation, SimpleNamespace(services=lambda: both))
+    await ForecastWatch(client.services.sessions, fake, synthetic=True).look()
+    assert len(alerts.service.forecasts.list()) == 1
 
 
 async def changes(client: Client) -> list[str]:
