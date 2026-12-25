@@ -69,7 +69,7 @@ export function SavedScreens({ filters, sort, onOpen }: Props) {
                   variant="ghost"
                   size="sm"
                   aria-current={screen === current || undefined}
-                  className="min-w-0 flex-1 justify-start aria-[current]:font-semibold aria-[current]:text-primary"
+                  className="min-w-0 flex-1 justify-start aria-[current]:font-semibold aria-[current]:text-link"
                   onClick={() => {
                     onOpen(...open(screen));
                     setIsOpen(false);

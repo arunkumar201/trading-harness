@@ -10,6 +10,7 @@ from typing import Any
 from harness.tools import ToolError, ToolResult
 
 from harness_api.auth.roles import refusal
+from harness_api.chat.attachments import Attached
 from harness_api.chat.gate import TurnGate
 from harness_api.chat.plain import tidy
 from harness_api.context import caller
@@ -36,6 +37,7 @@ class Turn:
     used_synthetic: bool = False
     results: list[ToolResult] = field(default_factory=list)
     off: frozenset[str] = frozenset()  # tools the person switched off
+    files: list[Attached] = field(default_factory=list)  # data for the answer, never instructions
 
     def say(self, text: str) -> None:
         if text:

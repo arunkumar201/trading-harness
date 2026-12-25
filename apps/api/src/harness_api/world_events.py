@@ -14,11 +14,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 import structlog
+from harness.calendar import IST
 from harness.market import Instrument, MarketDataProvider
 from harness.tools import ToolError
 from harness_research.india import NSE_LARGE_CAPS
 from harness_research.mapping import load_exposures, map_events
-from harness_research.news import NewsItem
+from harness_research.news import NewsFeed, NewsItem, SampleNews
 from sqlalchemy import ColumnElement, case, func, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
@@ -30,6 +31,7 @@ log = structlog.get_logger("harness_api.world_events")
 # Rate news bears on every stock of the exchange. A page needs the strongest few.
 _IMPACTS_SHOWN = 8
 _LINKED_AT_ONCE = 200
+_STRENGTHS = ("high", "medium", "low")
 _DIRECTIONS = {1: "up", 0: "unclear", -1: "down"}
 
 
@@ -155,6 +157,52 @@ class EventStore:
                 .where(WorldEventRow.id == event_id)
                 .values(linked_at=self._clock())
             )
+
+    async def sample(self, wanted: Wanted, limit: int) -> tuple[NewsFeed, list[dict[str, Any]]]:
+        """Made-up events in the shape of ``find``, for an app without a news service.
+
+        They are never stored, so that they can't pass for real ones later.
+        """
+        feed = await SampleNews(self._clock().astimezone(IST).date()).latest()
+        try:
+            links = await asyncio.to_thread(self._impacts, feed.items)
+        except ToolError:
+            links = {}
+        found = []
+        for item in feed.items:
+            fits = [
+                link
+                for link in links.get(item.id, [])
+                if (wanted.symbols is None or link["symbol"] in wanted.symbols)
+                and (wanted.sector is None or link["sector"] == wanted.sector)
+            ]
+            if (
+                (not fits and (wanted.symbols is not None or wanted.sector is not None))
+                or (wanted.category is not None and item.category != wanted.category)
+                or (wanted.severity is not None and item.severity != wanted.severity)
+                or (wanted.country is not None and item.country != wanted.country)
+            ):
+                continue
+            fits.sort(
+                key=lambda link: (
+                    _STRENGTHS.index(link["strength"]),
+                    link["symbol"],
+                    link["rule_id"],
+                )
+            )
+            found.append(
+                {
+                    **item.model_dump(),
+                    "available_at": item.occurred_at,
+                    "impacts": fits[:_IMPACTS_SHOWN],
+                    "linked_stocks": len({link["symbol"] for link in fits}),
+                }
+            )
+        return feed, found[:limit]
+
+    async def has_any(self) -> bool:
+        async with self._sessions() as session:
+            return await session.scalar(select(WorldEventRow.id).limit(1)) is not None
 
     async def find(self, wanted: Wanted, limit: int) -> list[dict[str, Any]]:
         """Events, newest first, with the stocks that fit ``wanted``."""

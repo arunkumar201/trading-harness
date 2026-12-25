@@ -18,8 +18,7 @@ from enum import StrEnum
 from typing import Any
 
 import orjson
-from harness.calendar import IST, SessionCalendar
-from harness_market.session import CLOSE, OPEN
+from harness.calendar import SessionCalendar, close_of, open_of
 from harness_prediction import Forecast, ModelCard, ModelStatus, NoForecast
 from harness_prediction.types import DataKind
 from sqlalchemy import insert, select, text, update
@@ -247,7 +246,7 @@ class ForecastRecord:
                 return 0
             # Read here: waiting for the others may have passed the close.
             now = self._clock()
-            if now >= datetime.combine(target, CLOSE, IST):
+            if now >= close_of(target):
                 raise ResultKnown(f"The target session {target} has closed.")
             last = (
                 await session.execute(
@@ -352,4 +351,4 @@ def _plain(value: Any) -> Any:
 
 def next_open(calendar: SessionCalendar, day: date) -> datetime:
     """When the session after ``day`` opens. From then on a forecast from ``day`` is late."""
-    return datetime.combine(calendar.next_session(day), OPEN, IST)
+    return open_of(calendar.next_session(day))

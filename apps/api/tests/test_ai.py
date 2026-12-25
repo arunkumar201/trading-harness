@@ -98,7 +98,7 @@ async def test_research_off_refuses_a_start_and_keeps_reports(connect: Connect) 
         steps = [(data["step"], data["state"]) for kind, data in events if kind == "step"]
         assert runs[-1] == "done"
         assert {name for name, _ in steps} == {
-            *("price", "market", "company", "news", "risk", "review")
+            *("price", "market", "company", "news", "risk", "strategy", "forecast", "review")
         }
         assert ("price", "done") in steps and steps[-1] == ("review", "done")
 
@@ -279,3 +279,14 @@ async def test_prompts_go_to_no_tracing_service(
     get_env_var.cache_clear()
     async with connect():
         assert tracing_is_enabled() is False
+
+
+async def test_the_timeline_leaves_out_the_researchers_that_were_not_ticked(
+    connect: Connect,
+) -> None:
+    async with connect() as client:
+        started = await tool(client, "start_research", symbol="ZELQORA", researchers=["news"])
+        run_id = started.json()["data"]["run_id"]
+        events = read_events((await client.get(f"/api/v1/research/runs/{run_id}/events")).text)
+        listed = next(data["steps"] for kind, data in events if kind == "run")
+        assert listed == ["price", "news", "risk", "review"]

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 import structlog
-from harness.calendar import IST, SessionCalendar
+from harness.calendar import IST, SessionCalendar, sample_calendar
 from harness.market import FIELDS, MarketDataProvider
 from harness_market.session import EXTRA_HOLIDAYS, SPECIAL
 from harness_prediction import FileModelRegistry, MarketData, RankingPolicy, answer
@@ -61,7 +61,8 @@ def every_symbol(provider: MarketDataProvider) -> list[str]:
 def trading_days(calendar: SessionCalendar, index: pd.Index, until: date) -> list[date]:
     """From the first price to ``until``, with the special sessions that there are prices for."""
     priced = {day.date() for day in pd.DatetimeIndex(index)}
-    return sorted({*calendar.sessions(min(priced), until), *(priced & SPECIAL.keys())})
+    unpriced = {day for day in SPECIAL if day <= max(priced)} - priced
+    return [day for day in calendar.sessions(min(priced), until) if day not in unpriced]
 
 
 def provider_prices(
@@ -69,7 +70,7 @@ def provider_prices(
     real_moves: Callable[[], Iterable[str]] = tuple,
 ) -> Prices:
     """The prices that the app shows. ``MARKET_PROVIDER`` says which."""
-    calendar = SessionCalendar(EXTRA_HOLIDAYS, assume_weekdays=provider.synthetic)
+    calendar = sample_calendar() if provider.synthetic else SessionCalendar(EXTRA_HOLIDAYS)
     # Enough sessions for the longest feature. Fewer prices make a smaller input to keep.
     history = timedelta(days=round(max(spec.lookback for spec in FEATURES.values()) * 1.6) + 30)
 

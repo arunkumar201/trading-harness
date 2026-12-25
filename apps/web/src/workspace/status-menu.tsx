@@ -23,8 +23,11 @@ const DOT_CLASS: Record<LiveState, string> = {
   stopped: "bg-destructive",
 };
 
-/** What is connected, and whether the prices on screen are live. */
-export function StatusMenu() {
+/**
+ * What is connected, and whether the prices on screen are live. `accountBelow`: the account strip is
+ * on the screen too, and says itself when everything is a sample.
+ */
+export function StatusMenu({ accountBelow = true }: { accountBelow?: boolean }) {
   const sample = useApi().kind === "sample";
   const state = useFeedStatus((status) => status.state);
   const detail = useFeedStatus((status) => status.detail);
@@ -32,7 +35,8 @@ export function StatusMenu() {
   const { data, isError } = useServices();
   // The feed only connects for a stock that somebody watches, and on a phone most screens watch none.
   useWatchSymbols([usePreferences((preferences) => preferences.symbol)]);
-  const saidBelow = useAccountIsSample();
+  const isAccountSample = useAccountIsSample();
+  const saidBelow = accountBelow && isAccountSample;
   const broken = state === "offline" || state === "stopped";
   return (
     <>
@@ -51,7 +55,7 @@ export function StatusMenu() {
             >
               {FEED_WORD[state]}
             </span>
-            <ChevronDownIcon aria-hidden className="size-3.5 text-muted-foreground" />
+            <ChevronDownIcon aria-hidden className="size-3.5 text-muted-foreground max-sm:hidden" />
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-80 p-0">
@@ -107,9 +111,12 @@ export function StatusMenu() {
           </div>
         </PopoverContent>
       </Popover>
-      {/* The account strip says it while everything is a sample. */}
       {(sample || synthetic) && !saidBelow && (
-        <SampleBadge label="Sample market" className="hidden sm:inline-flex" />
+        <SampleBadge
+          label="Sample market"
+          // The workspace's bar has no room for it on a phone.
+          className={cn(accountBelow && "hidden sm:inline-flex")}
+        />
       )}
     </>
   );

@@ -301,9 +301,12 @@ async def test_nothing_is_collected_without_worldmonitor(connect: Connect) -> No
     async def planned(client: Client) -> set[str]:
         functions, plans = all_jobs(client.services, JobQueue(client.services.sessions))
         assert events.KIND in functions
-        found = [plan(START) for plan in plans]  # that of the goals asks the database
-        jobs = [await each if isawaitable(each) else each for each in found]
-        return {job.kind for each in jobs for job in each}
+        kinds: set[str] = set()
+        for plan in plans:
+            jobs = plan(START)
+            # Some plans read the database, so they are awaited, as the worker does.
+            kinds |= {job.kind for job in (await jobs if isawaitable(jobs) else jobs)}
+        return kinds
 
     async with connect() as client:
         assert events.KIND not in await planned(client)

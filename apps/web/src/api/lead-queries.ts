@@ -16,6 +16,15 @@ export const useLeads = () => {
   });
 };
 
+export const useIdeas = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["leads", "ideas"],
+    queryFn: ({ signal }) => api.getIdeas({ signal }),
+    refetchInterval: 5 * MINUTE,
+  });
+};
+
 export const useLeadRecord = () => {
   const api = useApi();
   return useQuery({

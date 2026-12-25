@@ -231,3 +231,15 @@ async def test_the_tool_says_when_data_is_sample_old_or_partly_bad(tmp_path: Pat
     assert "could not be read: 1." in result.summary and "2026-12-21" in result.summary
     ((status),) = await late.statuses()
     assert status.health is Health.DEGRADED
+
+
+async def test_beside_real_prices_nothing_is_made_up(tmp_path: Path) -> None:
+    announcements = AnnouncementStore(DataPaths(tmp_path), clock=lambda: NOW, samples=False)
+    one, several = announcements.read("ZELQORA"), announcements.newest(limit=5)
+    for found in (one, several):
+        assert (found.items, found.synthetic, found.loaded) == ([], False, False)
+        assert found.issues == ["No company announcements are loaded yet."]
+    health, detail = await AnnouncementsConnector(announcements).status()
+    assert (health, detail) == (Health.NOT_CONFIGURED, "No company announcements are loaded yet.")
+    save(tmp_path, row("2026-12-21", subject="real"))
+    assert subjects(announcements.read("INFY")) == ["real"] and announcements.read("INFY").loaded

@@ -9,7 +9,14 @@ from decimal import Decimal
 import harness.paper
 import pytest
 from harness.market import UnknownSymbol
-from harness.paper import FinishedOrders, OrderTicket, OrderView, PaperAccount, RiskLimits
+from harness.paper import (
+    FinishedOrders,
+    OrderIdReused,
+    OrderTicket,
+    OrderView,
+    PaperAccount,
+    RiskLimits,
+)
 from harness.risk.state import Actor, ActorKind
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
@@ -70,7 +77,7 @@ def reconcile(acc: PaperAccount) -> None:
     for symbol, position in book.positions.items():
         assert position.quantity > 0
         assert position.cost >= 0
-        assert 0 <= acc._sellable(symbol) <= position.quantity
+        assert 0 <= acc._sellable(symbol, book.session) <= position.quantity
 
 
 def test_buy_pays_slippage_and_charges() -> None:
@@ -98,6 +105,22 @@ def test_shares_bought_today_settle_next_session() -> None:
     assert snapshot.positions == []
     assert snapshot.realised_pnl == 10 * (Decimal("109.9") - Decimal("100.05"))
     reconcile(acc)
+
+
+def test_an_id_used_again_for_another_order_is_refused() -> None:
+    acc = account({"A": [100, 100]})
+    first = acc.place_order(buy(client_order_id="one"))
+    assert acc.place_order(buy("a", client_order_id="one")).id == first.id
+    others = [
+        buy(quantity=11, client_order_id="one"),
+        sell(client_order_id="one"),
+        buy("B", client_order_id="one"),
+        buy(order_type="LIMIT", price=99, client_order_id="one"),
+    ]
+    for other in others:
+        with pytest.raises(OrderIdReused, match="another order"):
+            acc.place_order(other)
+    assert len(acc.snapshot().orders) == 1
 
 
 def test_cannot_sell_what_is_not_held() -> None:

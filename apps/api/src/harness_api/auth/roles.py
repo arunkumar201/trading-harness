@@ -25,6 +25,7 @@ VIEWER_TOOLS = frozenset(
         "scan_live_analysis",
         "get_analysis_events",
         "get_company_announcements",
+        "get_stock_timeline",
         "get_world_events",
         "get_world_market_data",
         "get_stock_news",
@@ -32,6 +33,7 @@ VIEWER_TOOLS = frozenset(
         "get_research_report",
         "get_backtest",
         "list_research_runs",
+        "plan_research",
         "get_paper_account",
         "get_paper_performance",
         "get_service_status",
@@ -40,13 +42,17 @@ VIEWER_TOOLS = frozenset(
         "get_stock_forecast",
         "get_broker_holdings",  # the caller's own brokers only
         "get_forecast_rankings",
+        "get_daily_leads",
+        "get_lead_record",
+        "screen_stocks",
     }
 )
 
 
 # What a person's goal may use while nobody is there: the same, and two that only suggest. Those
 # change nothing until the person presses the card in the report.
-GOAL_TOOLS = VIEWER_TOOLS | {"propose_alert", "propose_watchlist_change"}
+# A goal can't start research, so a plan is no use to it.
+GOAL_TOOLS = (VIEWER_TOOLS - {"plan_research"}) | {"propose_alert", "propose_watchlist_change"}
 
 
 _STEPS: dict[Step, str] = {

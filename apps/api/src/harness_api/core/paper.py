@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from decimal import Decimal
 from typing import Any
 
 import structlog
@@ -16,7 +17,9 @@ from harness_api.core.commands import (
     Command,
     ConfirmDraft,
     CoreClient,
+    ModifyOrder,
     PlaceOrder,
+    ResetAccount,
     SetLimits,
     SetTradingState,
 )
@@ -69,6 +72,23 @@ class CorePaperService(ReadPaperService):
 
     async def cancel(self, order_id: str) -> OrderView:
         return OrderView.model_validate(await self._send(CancelOrder(order_id=order_id)))
+
+    async def modify(
+        self,
+        order_id: str,
+        *,
+        quantity: int | None = None,
+        price: Decimal | None = None,
+        trigger_price: Decimal | None = None,
+    ) -> OrderView:
+        command = ModifyOrder(
+            order_id=order_id, quantity=quantity, price=price, trigger_price=trigger_price
+        )
+        return OrderView.model_validate(await self._send(command))
+
+    async def reset(self, starting_cash: Decimal, reason: str) -> AccountSnapshot:
+        command = ResetAccount(starting_cash=starting_cash, reason=reason)
+        return AccountSnapshot.model_validate(await self._send(command))
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
         return AccountSnapshot.model_validate(

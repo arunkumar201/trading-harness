@@ -52,7 +52,14 @@ const backend = (events: WorldEvent[], meta: Partial<EventsData["meta"]> = {}) =
           (!sector || impacts.some(({ symbol }) => inSector.some((s) => s.symbol === symbol)))
         );
       }),
-      meta: { source: "WorldMonitor", as_of: null, health: "ok" as const, detail: "", ...meta },
+      meta: {
+        source: "WorldMonitor",
+        as_of: null,
+        health: "ok" as const,
+        detail: "",
+        synthetic: false,
+        ...meta,
+      },
     }),
 });
 
@@ -254,6 +261,36 @@ it("goes on showing stored news after WorldMonitor is switched off, and says so"
   expect(await screen.findByText("Title a")).toBeVisible();
   expect(screen.getByText("World news is not connected.")).toBeVisible();
   expect(screen.getByRole("combobox", { name: "Severity" })).toBeVisible();
+});
+
+it("marks made-up headlines from a real backend, and says why they are here", async () => {
+  const made = { health: "not_configured" as const, synthetic: true, source: "Sample news" };
+  const api = { kind: "api" as const, ...backend([event("a")], made) };
+  const headlines = renderPanel(<NewsPanel />, api);
+  expect(await screen.findByText("Title a")).toBeVisible();
+  expect(screen.getByText("Sample data")).toBeVisible();
+  expect(screen.getByText(/None of these headlines happened/)).toBeVisible();
+  headlines.unmount();
+
+  // Beside parts that are real, the row itself has the mark.
+  window.history.replaceState(null, "", "/?news=all");
+  renderPanel(<NewsPanel />, {
+    ...api,
+    getImpacts: () =>
+      Promise.resolve({
+        events: [],
+        note: "",
+        meta: {
+          source: "Real",
+          as_of: null,
+          synthetic: false,
+          stocks_synthetic: false,
+          detail: "",
+        },
+      }),
+  });
+  const row = (await screen.findByText("Title a")).closest("li") as HTMLElement;
+  expect(await within(row).findByText("Sample")).toBeVisible();
 });
 
 it("knows the choice of an older version of the app", async () => {

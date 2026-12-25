@@ -1,21 +1,26 @@
 import { lazy, Suspense, useMemo, type ReactNode } from "react";
 
 import { liveAnalysis } from "@/api/http/analysis-shapes";
-import { researchRuns } from "@/api/http/analyst-shapes";
-import type { Decode } from "@/api/http/decode";
+import { researchPlan, researchRuns } from "@/api/http/analyst-shapes";
+import { type Decode, list, number, object, text } from "@/api/http/decode";
 import { forecastRankings } from "@/api/http/forecast-shapes";
+import { leads } from "@/api/http/lead-shapes";
 import {
   announcementsData,
   impactsData,
   marketOverview,
   marketRegime,
+  stockTimeline,
 } from "@/api/http/market-shapes";
 import { accountSnapshot } from "@/api/http/paper-shapes";
 import { backtestMetrics, backtestRun } from "@/api/http/research-shapes";
 import { serverAlerts } from "@/api/http/tool-shapes";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { LeadCard } from "@/features/leads";
 import { ScreenCard } from "@/features/screener/screen-card";
 import { screenResult } from "@/features/screener/screen-result";
+import { TimelineList } from "@/features/timeline/stock-timeline";
+import { formatDate } from "@/lib/format";
 import { sessionsText } from "@/lib/forecast-words";
 import { labelOf, toKey } from "@/lib/instrument";
 import { useIntents } from "@/workspace/preferences";
@@ -49,8 +54,11 @@ import {
   AlertsView,
   BacktestView,
   MeasuresView,
+  ResearchPlanView,
   ResearchRunsView,
   ResearchView,
+  type ScheduleProposal,
+  ScheduleView,
 } from "./work";
 
 const CardChart = lazy(() => import("./chart"));
@@ -139,6 +147,22 @@ function draw(tool: ToolCallView): Drawn | null {
           }
         : null;
     }
+    case "get_daily_leads": {
+      const data = read(tool, leads);
+      const day = data?.day;
+      return day && data.leads.length
+        ? {
+            title: `Stock leads of ${formatDate(day)}`,
+            body: (
+              <div className="grid gap-2 p-2">
+                {data.leads.map((lead) => (
+                  <LeadCard key={lead.instrument_id} lead={lead} day={day} />
+                ))}
+              </div>
+            ),
+          }
+        : null;
+    }
     case "run_backtest": {
       const run = read({ ...tool, result: tool.result && withRunId(tool.result) }, backtestRun);
       if (!run) return null;
@@ -169,6 +193,24 @@ function draw(tool: ToolCallView): Drawn | null {
     case "get_paper_performance": {
       const data = read(tool, measures);
       return data && { title: "How the account did", body: <MeasuresView data={data} /> };
+    }
+    case "propose_schedule": {
+      const proposal = read(tool, scheduleProposal, "proposal");
+      return (
+        proposal && {
+          title: "Suggested schedule",
+          body: <ScheduleView id={tool.call_id} proposal={proposal} />,
+        }
+      );
+    }
+    case "plan_research": {
+      const plan = read(tool, researchPlan, "plan");
+      return (
+        plan && {
+          title: `Research plan for ${labelOf(toKey(plan.symbol))}`,
+          body: <ResearchPlanView plan={plan} />,
+        }
+      );
     }
     case "start_research":
     case "get_research_report": {
@@ -201,6 +243,15 @@ function draw(tool: ToolCallView): Drawn | null {
           }
         : null;
     }
+    case "get_stock_timeline": {
+      const data = read(tool, stockTimeline);
+      return data?.items.length
+        ? {
+            title: `What happened to ${labelOf(data.symbol)}`,
+            body: <TimelineList items={data.items} />,
+          }
+        : null;
+    }
     case "get_event_impacts": {
       const events = read(tool, impactsEvents, "events");
       return events?.length
@@ -219,6 +270,7 @@ function draw(tool: ToolCallView): Drawn | null {
   }
 }
 
+const scheduleProposal = object<ScheduleProposal>({ text, at: text, weekdays: list(number) });
 const META = { source: "", as_of: null, synthetic: false, stocks_synthetic: false, detail: "" };
 /** The tool sends the events alone. The route behind the news panel sends more around the same ones. */
 const impactsEvents: Decode<ReturnType<typeof impactsData>["events"]> = (events, path) =>

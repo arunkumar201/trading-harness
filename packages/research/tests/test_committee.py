@@ -16,7 +16,7 @@ from harness_research.asked import read_permission
 from harness_research.budget import LimitReached
 from harness_research.committee import balance
 from harness_research.types import Depth, ReportClaim, RunRecord, RunRules, RunStatus
-from test_research import SYMBOL, FakeModel, echo_first_source, service, store
+from test_research import AGENTS, SYMBOL, TEAM, FakeModel, echo_first_source, service, store
 
 pytestmark = pytest.mark.asyncio
 __all__ = ["store"]  # a fixture
@@ -69,7 +69,7 @@ async def test_a_committee_argues_from_checked_claims_only(store: SqlRunStore) -
     report = record.report
     assert record.status is RunStatus.DONE and report and report.debate
     debate = report.debate
-    assert report.depth == "committee" and report.usage.model_calls == 9
+    assert report.depth == "committee" and report.usage.model_calls == TEAM + 4
     assert [(p.id, p.side, p.answers) for p in debate.points] == [
         ("bull-1", "for", None),
         ("bear-1", "against", "bull-1"),
@@ -88,7 +88,7 @@ async def test_a_second_round_adds_two_turns(store: SqlRunStore) -> None:
     rules = RunRules(rounds=2)
     record = await run(service(store, FakeModel(argue), rules=lambda depth: rules))
     assert record.report and record.report.debate
-    assert record.report.usage.model_calls == 11
+    assert record.report.usage.model_calls == TEAM + 6
     assert [p.id for p in record.report.debate.points] == ["bull-1", "bear-1", "bull-2", "bear-2"]
 
 
@@ -134,9 +134,9 @@ async def test_a_restarted_debate_repeats_no_turn(store: SqlRunStore) -> None:
 async def test_the_timeline_says_how_each_step_went(store: SqlRunStore) -> None:
     record = await run(service(store, FakeModel()), "standard")
     steps = await store.steps(record.id)
-    assert {s.step for s in steps} == {"price", "market", "company", "news", "risk", "review"}
+    assert {s.step for s in steps} == AGENTS | {"review"}
     assert [s.state for s in steps if s.step == "price"] == ["working", "done"]
-    assert steps[-1].step == "review" and steps[-1].detail == "5 claims left"
+    assert steps[-1].step == "review" and steps[-1].detail == f"{TEAM} claims left"
     assert [s.id for s in await store.steps(record.id, after=steps[-2].id)] == [steps[-1].id]
     assert await store.add_step(record.id, "w1", "price", "working") is False  # the run is over
 
@@ -169,23 +169,23 @@ async def test_a_spending_limit_stops_the_calls_and_not_the_report(store: SqlRun
         paying.reset(token)
 
     class Limited(FakeModel):
-        """The app's meter hangs on the model and refuses the seventh call before it is made."""
+        """The app's meter hangs on the model and refuses the call after the review."""
 
         payers: ClassVar[list[str]] = []
 
         async def complete(self, system: str, prompt: str) -> Reply:
-            if len(self.payers) == 6:
+            if len(self.payers) == TEAM + 1:
                 raise LimitReached("the spending cap for today")
             self.payers.append(paying.get())
             return await super().complete(system, prompt)
 
     model = Limited(argue)
     record = await run(service(store, model, paid_by=paid_by))
-    assert len(model.prompts) == 6 and model.payers == [record.id] * 6
+    assert len(model.prompts) == TEAM + 1 and model.payers == [record.id] * (TEAM + 1)
     assert record.status is RunStatus.DONE and record.report
     # A refused call is not counted as one, and costs the run nothing.
     usage = record.report.usage
-    assert (usage.model_calls, usage.input_tokens) == (6, 600)
+    assert (usage.model_calls, usage.input_tokens) == (TEAM + 1, 100 * (TEAM + 1))
     assert any("spending cap for today" in w for w in record.report.warnings)
 
 

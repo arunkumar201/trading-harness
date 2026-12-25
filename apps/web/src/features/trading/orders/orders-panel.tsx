@@ -1,5 +1,5 @@
 import { useQueryState } from "nuqs";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
@@ -12,11 +12,12 @@ import { SpacerRow } from "@/components/spacer-row";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useRowWindow } from "@/components/use-row-window";
-import { formatQuantity } from "@/lib/format";
+import { formatDateTime, formatQuantity } from "@/lib/format";
 import { isWaiting } from "@/lib/order-words";
 
 import { ORDER_FILTERS, ORDERS_PARAM, type OrderFilter } from "../url-params";
 import { allOrders } from "./all-orders";
+import { ChangeOrder } from "./change-order";
 import { ORDER_COLUMNS } from "./order-csv";
 import { OrderRow } from "./order-row";
 
@@ -42,13 +43,17 @@ const FILTERS: Record<
 };
 
 const selectOrders = (account: AccountSnapshot) => account.orders;
+const selectReset = (account: AccountSnapshot) => account.reset_at ?? null;
 
 export function OrdersPanel() {
   const api = useApi();
   const { data: live, isError, isRefetchError, error, refetch } = useAccount(selectOrders);
+  const { data: resetAt } = useAccount(selectReset);
   const history = useOrderHistory();
   const [filter, setFilter] = useQueryState("orders", ORDERS_PARAM);
   const refusal = useRefusal("trader", "Cancelling orders");
+  // Kept here and not in its row, which goes away when the order fills meanwhile.
+  const [changing, setChanging] = useState<OrderView | null>(null);
   const pages = history.data?.pages;
   const orders = useMemo(() => live && allOrders(live, pages), [live, pages]);
   if (!orders) {
@@ -107,11 +112,17 @@ export function OrdersPanel() {
           Last refresh failed. The orders below are from earlier.
         </p>
       )}
+      {resetAt && (
+        <p className="border-b px-2.5 py-1 text-xs text-muted-foreground">
+          The account was reset on {formatDateTime(resetAt)}. Orders placed before that are only
+          kept as a record.
+        </p>
+      )}
       {refusal && orders.some((order) => isWaiting(order.status)) && (
         <p className="border-b px-2.5 py-1 text-xs text-muted-foreground">{refusal}</p>
       )}
       {shown.length ? (
-        <OrdersTable orders={shown} />
+        <OrdersTable orders={shown} onChange={setChanging} />
       ) : (
         <div className="min-h-0 flex-1">
           <EmptyState title={empty}>
@@ -120,6 +131,9 @@ export function OrdersPanel() {
         </div>
       )}
       {(hasMore(filter) || history.isError) && <Older history={history} count={orders.length} />}
+      {changing && (
+        <ChangeOrder key={changing.id} order={changing} onClose={() => setChanging(null)} />
+      )}
     </div>
   );
 }
@@ -155,7 +169,13 @@ function Older({ history, count }: { history: ReturnType<typeof useOrderHistory>
   );
 }
 
-function OrdersTable({ orders }: { orders: OrderView[] }) {
+function OrdersTable({
+  orders,
+  onChange,
+}: {
+  orders: OrderView[];
+  onChange: (order: OrderView) => void;
+}) {
   const { scroller, indexes, before, after, measure } = useRowWindow(
     orders.length,
     ROW_HEIGHT,
@@ -193,7 +213,7 @@ function OrdersTable({ orders }: { orders: OrderView[] }) {
             </th>
             <th scope="col">Status</th>
             <th scope="col">
-              <span className="sr-only">Cancel</span>
+              <span className="sr-only">Change or cancel</span>
             </th>
           </tr>
         </thead>
@@ -202,7 +222,15 @@ function OrdersTable({ orders }: { orders: OrderView[] }) {
           {indexes.map((index) => {
             const order = orders[index];
             return (
-              order && <OrderRow key={order.id} order={order} index={index} rowRef={measure} />
+              order && (
+                <OrderRow
+                  key={order.id}
+                  order={order}
+                  index={index}
+                  rowRef={measure}
+                  onChange={onChange}
+                />
+              )
             );
           })}
           <SpacerRow height={after} />

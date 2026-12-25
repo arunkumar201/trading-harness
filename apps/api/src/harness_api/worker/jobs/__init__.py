@@ -17,6 +17,7 @@ from harness_api.services import Services
 from harness_api.store import BacktestStore
 from harness_api.worker.jobs import announcements, daily_alerts
 from harness_api.worker.jobs.backtest import BacktestJob
+from harness_api.worker.jobs.idea_desk import idea_desk
 from harness_api.worker.jobs.ingest import DailyPrices, daily_source
 from harness_api.worker.jobs.lead_test import LeadTestJob
 from harness_api.worker.jobs.leads import daily_leads
@@ -54,6 +55,9 @@ def all_jobs(
     leads = daily_leads(services)
     functions: dict[str, JobFunction] = {**leads.functions()}
     plans: list[Plan] = [services.goals.due, leads.plan]
+    desk = idea_desk(services)
+    functions.update(desk.functions())
+    plans.append(desk.plan)
     if settings.announcements_sync:
         days = PriceDays(services.sessions, ANNOUNCEMENTS)
         functions.update(announcements.AnnouncementDays(days).functions())
