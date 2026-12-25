@@ -76,6 +76,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}`. A BSE listing has the symbol `BSE:INFY` and comes after the NSE ones. That symbol works for bars, live prices, orders, alerts and the watchlist. Both listings of a company count as one stock for the largest position and for a stock that is switched off. Rankings, the screener, backtests of every stock and forecasts have each company once, by its NSE prices. Sample prices have both exchanges, `bhavcopy` only NSE |
+| `GET /api/v1/market/search?q=&exchange=NSE\|BSE&limit=10` | `ListingSearch` below: every listed share by name, ticker, scrip code, ISIN, old ticker or common name, the best match first. `limit` is at most 50. An empty `q` gives no results; see [The list of shares](#the-list-of-shares) |
+| `GET /api/v1/market/listings?symbols=INFY,BSE:INFY` | `ListingLookup` below: exactly these symbols, 100 at most, in the order asked. Unknown ones are left out |
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below |
 | `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |
@@ -357,9 +359,10 @@ With no Gemini key the chat runs in `commands` mode. Plain questions work there:
 (`harness_api/chat/understand.py`) pick the tools, and the answer is worded from their data (`chat/script.py`). What the
 rules can't place gets an answer that says so, naming no setting, since customers read it too. A message may hold up to 4 asks: each gets its tools and its answer in
 order, and what was left out is named. An order is still read from the whole message, never from a part of it. Text from outside is never repeated in such an
-answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
+answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote ZELQORA` (or `quote ZELQORA`),
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
+The sample companies are made up, so with sample prices a real one, such as RELIANCE, gets no price.
 With a key, the app reads the finished answer once more. When it gives a chance in percent that no tool result, question or
 earlier message holds, or leaves out the track record of a forecast, the app adds a sentence that says so.
 `propose_alert {symbol, condition, level}` and `propose_watchlist_change {action, symbols}` change nothing. Their data is
@@ -1058,6 +1061,44 @@ the expected and the stored value. Going back to `ACTIVE` is refused with 409 un
 An order that was on its way when `core` stopped is never sent again. It ends `REJECTED` with
 `reason_code` `NOT_SENT`, or with the outcome that the execution adapter knows.
 
+## The list of shares
+
+Every share that NSE and BSE list, whether or not a price of it is stored. It is apart from
+`/market/instruments`, which has only what has a price: rankings, backtests and forecasts read that.
+
+```jsonc
+// ListingSearch
+{"results": [ListingView], "directory": ListingDirectory}
+// ListingLookup: `invented` names the made-up demo companies that were asked for while prices are real
+{"listings": [ListingView], "invented": ["ZELQORA"], "directory": ListingDirectory}
+// ListingView: `has_prices` is true only for stored real prices
+{"symbol": "BSE:INFY", "name": str, "exchange": "NSE"|"BSE", "isin": str|null, "scrip_code": str|null,
+ "status": "listed"|"delisted", "has_prices": bool, "last_price_date": "2026-12-18"|null}
+// ListingDirectory: `source` and `as_of` are null until a list was synced
+{"source": str|null, "as_of": "2026-12-18"|null, "count": int, "synthetic": bool}
+```
+
+- A symbol is `INFY` on NSE and `BSE:INFY` on BSE. A BSE share whose ticker is missing, repeated or not
+  allowed is `BSE:` and its scrip code.
+- With made-up prices (`MARKET_PROVIDER=synthetic`) the list is the demo companies and nothing else.
+- Ranking: exact ticker, ISIN or scrip code; exact old ticker or common name; ticker prefix; name prefix;
+  word prefix; ticker contains; name contains. NSE stands before BSE on a tie, and delisted shares last.
+  `bse tcs` and `BSE:TCS` ask for one exchange.
+- `python -m harness_api.listings sync` takes the list in, and so does the integration `stock_list` on
+  weekdays at 07:30 IST. A share is `delisted` after it was missing from five good syncs on different days.
+- `GET /market/bars/{symbol}` answers 404 `no_prices` for a listed share without a stored price, and
+  `unknown_symbol` for one that is not listed. A paper order for such a share is refused.
+- With no daily price stored at all, `/market/instruments` is an empty list and `meta.as_of` is null.
+  Routes that need prices answer 400 `no_prices_loaded`. So do the bars until a list was synced, since
+  nobody knows yet what is listed.
+  The paper account and the kill switch still answer, so a fresh install can be stopped and `core` starts.
+- Stored BSE prices are read by scrip code, through the list: `/market/bars/BSE:INFY` has them, and
+  `/market/instruments` does not.
+- `GET /market/bars/{symbol}?backup=true` is for the chart. For a listed share with no stored price it
+  answers with Yahoo Finance's daily bars and a `label` to show, if the integration `yahoo_prices` is on
+  and the caller is the owner at the screen. One share a request, cached for 15 minutes, never stored.
+  `has_prices` stays false, and paper orders, rankings, backtests and forecasts never see these bars.
+
 ## `apps/web` (React, Vite, shadcn/ui; dev port 3100)
 
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
@@ -1099,8 +1140,10 @@ the stock is used, not news about the whole market. A run is `queued`, `running`
 
 `plan_research` starts nothing and needs no key. It gives `{"plan":{"symbol","question","steps":[{"name",
 "title","does","sources":[str],"optional"}],"reviewer","gaps":[str],"cost"}}`, shown as a card. The person ticks
-who runs and presses Start, which calls `start_research` with `researchers`. `price`, `risk` and the reviewer
-always run. Without `researchers`, as when they type "research INFY", all run at once.
+who runs and presses Start, which calls `start_research` with `researchers`. The names are `price`, `market`,
+`company`, `news`, `risk`, `strategy` and `forecast`. `price`, `risk` and the reviewer always run, and whoever
+else is not in the list is left out, which the report's `warnings` then say. Without `researchers`, as when they
+type "research INFY", all run at once.
 
 `depth` is `standard` (the default) or `committee`, which the chat starts only when the person's message says
 "committee". A committee run adds a debate and a risk review after the reviewer, and its report has

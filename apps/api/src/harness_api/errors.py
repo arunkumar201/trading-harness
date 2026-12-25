@@ -22,6 +22,8 @@ ErrorCode = Literal[
     "invalid_request",
     "login_off",
     "method_not_allowed",
+    "no_prices",
+    "no_prices_loaded",
     "not_found",
     "not_writer",
     "outcome_unknown",
@@ -43,6 +45,7 @@ MEANINGS: dict[int, dict[ErrorCode, str]] = {
     400: {
         "tool_error": "it can't be done, and the message says why",
         "invalid_request": "the body can't be read",
+        "no_prices_loaded": "no daily prices are stored yet, and the message says the next step",
     },
     401: {
         "unauthorized": "log in or send a valid token",
@@ -59,6 +62,7 @@ MEANINGS: dict[int, dict[ErrorCode, str]] = {
     404: {
         "not_found": "there is nothing with that id",
         "unknown_symbol": "there is no such stock",
+        "no_prices": "the stock is listed, and no price of it is stored",
     },
     409: {
         "conflict": "it doesn't fit how things are now, and the message says why",

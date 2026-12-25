@@ -21,7 +21,14 @@ fi
 [ -n "${CODESPACE_NAME:-}" ] && [ -n "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}" ] ||
   die "GitHub did not say what this codespace is called, so the app's address is unknown."
 
+fresh=false
+[ -f "$ENV_FILE" ] || fresh=true
 scripts/setup.sh --env-only
+# A codespace is for trying the app, so it starts on made-up prices. A later choice in .env stays.
+if $fresh; then
+  env_set "$ENV_FILE" MARKET_PROVIDER synthetic
+  env_set "$ENV_FILE" DAILY_PRICES sample
+fi
 port="$(setting WEB_PORT 3100)"
 app="https://$CODESPACE_NAME-$port.$GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"
 # The API refuses a sign-in from an address it doesn't know. This one differs per codespace, and
