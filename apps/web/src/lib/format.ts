@@ -1,8 +1,11 @@
-/** Every number and date the workspace shows goes through here. Indian grouping, IST times. */
+/**
+ * Every number and date the workspace shows goes through here. Where no currency, style or zone is
+ * asked for, that means rupees, Indian grouping and IST.
+ */
 
 import type { Money } from "@/api/types";
 
-const IST = "Asia/Kolkata";
+export const IST = "Asia/Kolkata";
 const MISSING = "–";
 
 const price = new Intl.NumberFormat("en-IN", {
@@ -11,7 +14,6 @@ const price = new Intl.NumberFormat("en-IN", {
 });
 const whole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 const units = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 8 });
-const oneDecimal = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 
 type Maybe = number | null | undefined;
 /** A number, or an amount as the API sends it. Text is formatted as it stands, never as a number. */
@@ -39,42 +41,74 @@ export function formatPrice(value: Amount): string {
   return isAmount(value) ? price.format(value) : MISSING;
 }
 
+type Decimals = "own" | "whole" | "rate";
+
+// Making a formatter is slow, and a table asks for the same few again and again.
+const moneyFormats = new Map<string, Intl.NumberFormat>();
+
+function moneyFormat(code: string, decimals: Decimals): Intl.NumberFormat {
+  const key = `${code} ${decimals}`;
+  let format = moneyFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(code === "INR" ? "en-IN" : "en-US", {
+      style: "currency",
+      currency: code,
+      // The code for "no currency" has the sign ¤, which tells a reader nothing.
+      currencyDisplay: code === "XXX" ? "code" : "symbol",
+      ...(decimals === "whole" && { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
+      ...(decimals === "rate" && { maximumFractionDigits: 4 }),
+    });
+    moneyFormats.set(key, format);
+  }
+  return format;
+}
+
+function writeMoney(value: Digits, currency: string, decimals: Decimals, signed: boolean): string {
+  const code = currency.toUpperCase();
+  // Intl refuses a code that is not three letters.
+  const isCode = /^[A-Z]{3}$/.test(code);
+  const digits = moneyFormat(isCode ? code : "XXX", decimals).format(withoutSign(value));
+  const prefix = signed ? sign(value, digits) : isBelowZero(value) ? "-" : "";
+  return prefix + (isCode ? digits : digits.replace("XXX", () => currency));
+}
+
+/**
+ * Money with the sign, the decimals and the grouping of its currency: ₹1,00,000.00, $100,000.00 or
+ * ¥100,000. A code without a sign, or one that nobody knows, stands in front of the number.
+ * `whole` leaves out the paise or cents, and `signed` gives a gain its plus.
+ */
+export function formatMoney(
+  value: Amount,
+  currency: string,
+  { whole = false, signed = false }: { whole?: boolean; signed?: boolean } = {},
+): string {
+  return isAmount(value) ? writeMoney(value, currency, whole ? "whole" : "own", signed) : MISSING;
+}
+
 /** Rupees with paise: ₹1,00,000.00 */
 export function formatInr(value: Amount): string {
-  if (!isAmount(value)) return MISSING;
-  return `${isBelowZero(value) ? "-" : ""}₹${price.format(withoutSign(value))}`;
+  return formatMoney(value, "INR");
 }
 
 /** Rupees with no paise, for totals: ₹10,00,000 */
 export function formatInrWhole(value: Amount): string {
-  if (!isAmount(value)) return MISSING;
-  return `${isBelowZero(value) ? "-" : ""}₹${whole.format(withoutSign(value))}`;
+  return formatMoney(value, "INR", { whole: true });
 }
 
 /** Profit and loss, always with its sign: +₹1,240.50 */
 export function formatSignedInr(value: Amount): string {
-  if (!isAmount(value)) return MISSING;
-  const digits = price.format(withoutSign(value));
-  return `${sign(value, digits)}₹${digits}`;
+  return formatMoney(value, "INR", { signed: true });
 }
 
-/**
- * An amount in the currency it is in: $1,200.00 or ₹1,00,000.00. Rates keep up to four digits.
- * `currency` is a three-letter code.
- */
+/** As formatMoney, but a rate keeps up to four decimals: ₹84.2575. Nothing has no minus. */
 export function formatIn(
   currency: string,
   value: Amount,
   { signed = false }: { signed?: boolean } = {},
 ): string {
   if (!isAmount(value)) return MISSING;
-  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
-    signDisplay: signed ? "exceptZero" : "negative",
-  }).format(value);
+  const text = writeMoney(value, currency, "rate", true);
+  return signed ? text : text.replace(/^\+/, "");
 }
 
 /** Shares or lots at a broker, which may be a part of one: 12, 0.125 */
@@ -100,38 +134,86 @@ export function formatQuantity(value: Maybe): string {
   return isNumber(value) ? whole.format(value) : MISSING;
 }
 
-/** Short volumes and values in lakh and crore: 12.4 L, 3.1 Cr */
-export function formatCompact(value: Maybe): string {
+const compact = {
+  indian: {
+    number: new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }),
+    units: [
+      [1e7, "Cr"],
+      [1e5, "L"],
+      [1e3, "K"],
+    ],
+  },
+  western: {
+    number: new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }),
+    units: [
+      [1e9, "B"],
+      [1e6, "M"],
+      [1e3, "K"],
+    ],
+  },
+} as const;
+
+/** Short volumes and values: 12.4 L and 3.1 Cr, or 1.2 M and 31 M in the western style. */
+export function formatCompact(value: Maybe, style: keyof typeof compact = "indian"): string {
   if (!isNumber(value)) return MISSING;
-  const size = Math.abs(value);
-  if (size >= 1e7) return `${oneDecimal.format(value / 1e7)} Cr`;
-  if (size >= 1e5) return `${oneDecimal.format(value / 1e5)} L`;
-  if (size >= 1e3) return `${oneDecimal.format(value / 1e3)} K`;
-  return whole.format(value);
+  const { number, units } = compact[style];
+  const unit = units.find(([size]) => Math.abs(value) >= size);
+  return unit ? `${number.format(value / unit[0])} ${unit[1]}` : whole.format(value);
 }
 
 type When = string | number | Date | null | undefined;
+/** `zone` is a name such as America/New_York. `zoneName` puts its short name behind: 05:00:00 EST */
+interface ZoneOptions {
+  zone?: string | undefined;
+  zoneName?: boolean;
+}
 
-function format(value: When, options: Intl.DateTimeFormatOptions): string {
+/** IST, EST or CET. Each locale knows the names of its own region only, and gives GMT+9 for others. */
+function shortZoneName(date: Date, zone: string): string {
+  const names = ["en-IN", "en-US", "en-GB"].map(
+    (locale) =>
+      new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "short" })
+        .formatToParts(date)
+        .find(({ type }) => type === "timeZoneName")?.value ?? zone,
+  );
+  return names.find((name) => !/^GMT[+-]/.test(name)) ?? names[0] ?? zone;
+}
+
+function format(
+  value: When,
+  { zone = IST, zoneName = false }: ZoneOptions,
+  options: Intl.DateTimeFormatOptions,
+): string {
   if (value === null || value === undefined || value === "") return MISSING;
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return MISSING;
-  return new Intl.DateTimeFormat("en-IN", { timeZone: IST, ...options }).format(date);
+  const text = new Intl.DateTimeFormat("en-IN", { timeZone: zone, ...options }).format(date);
+  return zoneName ? `${text} ${shortZoneName(date, zone)}` : text;
 }
 
-/** 22 Dec 2026. A plain YYYY-MM-DD stays on its own day. */
-export function formatDate(value: When): string {
-  return format(value, { day: "numeric", month: "short", year: "numeric" });
+/** 22 Dec 2026. A plain YYYY-MM-DD stays on its own day, in every zone. */
+export function formatDate(value: When, zone: Pick<ZoneOptions, "zone"> = {}): string {
+  const isPlainDay = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  return format(value, isPlainDay ? { zone: "UTC" } : zone, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
-/** 14:05:09, IST */
-export function formatTime(value: When): string {
-  return format(value, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+/** 14:05:09, in IST unless asked otherwise */
+export function formatTime(value: When, zone: ZoneOptions = {}): string {
+  return format(value, zone, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
 }
 
-/** 22 Dec, 14:05, IST */
-export function formatDateTime(value: When): string {
-  return format(value, {
+/** 22 Dec, 14:05, in IST unless asked otherwise */
+export function formatDateTime(value: When, zone: ZoneOptions = {}): string {
+  return format(value, zone, {
     day: "numeric",
     month: "short",
     hour: "2-digit",
