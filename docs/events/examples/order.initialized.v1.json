@@ -13,6 +13,7 @@
     "side": "BUY",
     "quantity": 100,
     "order_type": "LIMIT",
+    "currency": "INR",
     "price": "1500.0000",
     "trigger_price": null,
     "client_order_id": "ticket-1",

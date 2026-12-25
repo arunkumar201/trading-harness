@@ -173,7 +173,9 @@ def starts_late(first: date) -> str:
     return f"There are no charge rates before {earliest_day()}, so trading starts on {first}."
 
 
-def charges_on(trade: ChargeableTrade, *, us_broker_fee: Money = Money("0")) -> ChargeBreakdown:
+def charges_on(
+    trade: ChargeableTrade, *, us_broker_fee: Money = Money("0", "USD")
+) -> ChargeBreakdown:
     """The charges of ``trade`` by the table of its own market and day.
 
     ``us_broker_fee`` is what the broker takes for each trade in the US, in dollars. An Indian trade

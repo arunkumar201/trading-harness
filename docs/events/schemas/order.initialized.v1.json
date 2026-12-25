@@ -35,6 +35,11 @@
           "title": "Order Type",
           "type": "string"
         },
+        "currency": {
+          "default": "INR",
+          "title": "Currency",
+          "type": "string"
+        },
         "price": {
           "anyOf": [
             {

@@ -10,6 +10,7 @@
   "payload": {
     "order_id": "paper-7",
     "quantity": 50,
+    "currency": "INR",
     "price": "1495.0000",
     "trigger_price": null,
     "limits_version": 2

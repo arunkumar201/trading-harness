@@ -70,12 +70,12 @@ def test_us_trades_worked_by_hand(
     for name in ("NYSE:HARBYLUX", "NASDAQ:COBALTYN"):
         charges = charges_on(trade(day, side, quantity, price, name))
         assert charges.items == {
-            "broker_fee": Money("0"),
-            "sec_fee": Money(sec_fee),
-            "taf": Money(taf),
-            "cat_fee": Money(cat_fee),
+            "broker_fee": Money("0", "USD"),
+            "sec_fee": Money(sec_fee, "USD"),
+            "taf": Money(taf, "USD"),
+            "cat_fee": Money(cat_fee, "USD"),
         }
-        assert charges.total == Money(total)
+        assert charges.total == Money(total, "USD")
 
 
 @pytest.mark.parametrize(
@@ -106,7 +106,7 @@ def test_us_trades_worked_by_hand(
     ],
 )
 def test_the_us_rates_of_the_day_apply(day: str, total: str) -> None:
-    assert charges_on(trade(day, "SELL", 1_000, "45.00")).total == Money(total)
+    assert charges_on(trade(day, "SELL", 1_000, "45.00")).total == Money(total, "USD")
 
 
 def test_a_us_trade_has_no_indian_item() -> None:
@@ -118,10 +118,15 @@ def test_a_us_trade_has_no_indian_item() -> None:
 
 def test_the_us_brokers_fee_can_be_set() -> None:
     sale = trade("2026-06-10", "SELL", 1_000, "45.00")
-    charges = charges_on(sale, us_broker_fee=Money("4.95"))
-    assert (charges.items["broker_fee"], charges.total) == (Money("4.95"), Money("6.09"))
+    charges = charges_on(sale, us_broker_fee=Money("4.95", "USD"))
+    assert (charges.items["broker_fee"], charges.total) == (
+        Money("4.95", "USD"),
+        Money("6.09", "USD"),
+    )
     with pytest.raises(ValueError, match="negative"):
-        charges_on(sale, us_broker_fee=Money("-1"))
+        charges_on(sale, us_broker_fee=Money("-1", "USD"))
+    with pytest.raises(ValueError, match="one currency"):
+        charges_on(sale, us_broker_fee=Money("4.95"))  # rupees
 
 
 def test_every_us_rate_has_an_official_source_and_the_day_it_was_checked() -> None:

@@ -2,6 +2,9 @@
 
 Accounts are ``cash``, ``charges``, ``realised``, ``capital`` and ``position:<SYMBOL>`` (at cost).
 A debit is positive and a credit negative, so every entry sums to zero, and so does the ledger.
+An entry is in one currency, and each currency has its own balance of every account. So the ledger
+sums to zero for each of them alone, and nothing here turns one into another. What was saved without
+a currency is in rupees, and rupees are still saved that way.
 Entries are only ever added. A mistake is put right by a further entry. Each fill has its own id,
 and booking the same fill again adds nothing.
 
@@ -18,6 +21,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
+from harness.domain import RUPEES, CurrencyMismatch
 from harness.money import ZERO, money
 from harness.orders import Side
 
@@ -45,6 +49,8 @@ class Fill:
     charges: Decimal
     fill_id: str
     """The same for every report of this fill, and for no other fill in the account."""
+    currency: str = RUPEES
+    """Of the price and the charges."""
 
     def postings(self, held: int, cost: Decimal) -> Postings:
         """The entry for this fill, given the holding just before it."""
@@ -74,12 +80,15 @@ class Entry:
     symbol: str | None = None
     """For a SPLIT or a RESET, the stock and how many shares it added (or removed)."""
     shares: int = 0
+    currency: str = RUPEES
+    """Of every posting."""
 
     def to_state(self) -> dict[str, Any]:
         f = self.fill
         split = {} if self.symbol is None else {"symbol": self.symbol, "shares": self.shares}
         return {
             **split,
+            **_named(self.currency),
             "sequence": self.sequence,
             "at": self.at.isoformat(),
             "session": self.session.isoformat(),
@@ -95,6 +104,7 @@ class Entry:
                 "price": str(f.price),
                 "charges": str(f.charges),
                 "fill_id": f.fill_id,
+                **_named(f.currency),
             },
             "operator": self.operator,
             "reason": self.reason,
@@ -120,7 +130,13 @@ class Entry:
             reason=saved["reason"],
             symbol=saved.get("symbol"),
             shares=saved.get("shares", 0),
+            currency=saved.get("currency", RUPEES),
         )
+
+
+def _named(currency: str) -> dict[str, str]:
+    """Left out for rupees, so that they are saved as they were before there was another."""
+    return {} if currency == RUPEES else {"currency": currency}
 
 
 @dataclass(slots=True)
@@ -128,25 +144,38 @@ class Balances:
     """A balance for every ledger account, and the shares behind each position."""
 
     accounts: Postings = field(default_factory=dict)
+    """In rupees."""
     shares: dict[str, int] = field(default_factory=dict)
+    others: dict[str, Postings] = field(default_factory=dict)
+    """The accounts in every other currency, by its code."""
 
-    def get(self, account: str) -> Decimal:
-        return self.accounts.get(account, ZERO)
+    @property
+    def currencies(self) -> tuple[str, ...]:
+        return (RUPEES, *self.others)
+
+    def of(self, currency: str) -> Postings:
+        return self.accounts if currency == RUPEES else self.others.setdefault(currency, {})
+
+    def get(self, account: str, currency: str = RUPEES) -> Decimal:
+        accounts = self.accounts if currency == RUPEES else self.others.get(currency, {})
+        return accounts.get(account, ZERO)
 
     def apply(self, entry: Entry) -> None:
+        accounts = self.of(entry.currency)
         for account, amount in entry.postings.items():
-            self.accounts[account] = self.get(account) + amount
+            accounts[account] = accounts.get(account, ZERO) + amount
         symbol, change = entry.symbol, entry.shares
         if (f := entry.fill) is not None:
             symbol, change = f.symbol, f.quantity if f.side == "BUY" else -f.quantity
         if symbol is not None:
             self.shares[symbol] = self.shares.get(symbol, 0) + change
-            if self.shares[symbol] == 0 and self.get(POSITION + symbol) == 0:
+            if self.shares[symbol] == 0 and accounts.get(POSITION + symbol, ZERO) == 0:
                 del self.shares[symbol]
-                self.accounts.pop(POSITION + symbol, None)
+                accounts.pop(POSITION + symbol, None)
 
     def copy(self) -> Balances:
-        return Balances(dict(self.accounts), dict(self.shares))
+        others = {currency: dict(accounts) for currency, accounts in self.others.items()}
+        return Balances(dict(self.accounts), dict(self.shares), others)
 
 
 @dataclass(slots=True)
@@ -162,8 +191,12 @@ class Ledger:
     _entries: list[Entry] = field(default_factory=list)
 
     @classmethod
-    def start(cls, capital: Decimal) -> Ledger:
-        return cls(Balances({"cash": capital, "capital": -capital}))
+    def start(cls, capital: Decimal, others: Mapping[str, Decimal] | None = None) -> Ledger:
+        """``capital`` is in rupees, and ``others`` is what it has in other currencies."""
+        opening = Balances({"cash": capital, "capital": -capital})
+        for currency, amount in (others or {}).items():
+            opening.of(currency).update({"cash": amount, "capital": -amount})
+        return cls(opening)
 
     @property
     def entries(self) -> tuple[Entry, ...]:
@@ -188,6 +221,10 @@ class Ledger:
             return False
         if entry.sequence != self.next_sequence:
             raise ValueError(f"entry {entry.sequence} is out of order")
+        if f is not None and f.currency != entry.currency:
+            raise CurrencyMismatch(
+                f"entry {entry.sequence} is in {entry.currency}, and its fill in {f.currency}"
+            )
         if sum(entry.postings.values(), ZERO) != 0:
             raise UnbalancedEntry(f"entry {entry.sequence} doesn't sum to zero")
         if any(v != money(v) for v in entry.postings.values()):
@@ -211,8 +248,10 @@ class Ledger:
     def replay(self) -> tuple[Balances, list[str]]:
         """Balances worked out again from the fills, with a sentence for each entry that's wrong."""
         balances, problems = self.opening.copy(), []
-        if sum(balances.accounts.values(), ZERO) != 0:
-            problems.append("The opening balances don't sum to zero.")
+        for currency in balances.currencies:
+            if sum(balances.of(currency).values(), ZERO) != 0:
+                name = "" if currency == RUPEES else f" in {currency}"
+                problems.append(f"The opening balances{name} don't sum to zero.")
         seen = set(self.folded_fills)
         for place, entry in enumerate(self._entries, start=self.folded + 1):
             if entry.sequence != place:
@@ -227,7 +266,11 @@ class Ledger:
                 held = balances.shares.get(f.symbol, 0)
                 if f.side == "SELL" and held < f.quantity:
                     problems.append(f"Entry {entry.sequence} sells more {f.symbol} than was held.")
-                elif entry.postings != f.postings(held, balances.get(POSITION + f.symbol)):
+                elif f.currency != entry.currency:
+                    problems.append(f"Entry {entry.sequence} isn't in the currency of its fill.")
+                elif entry.postings != f.postings(
+                    held, balances.get(POSITION + f.symbol, entry.currency)
+                ):
                     problems.append(f"Entry {entry.sequence} doesn't match its fill.")
             balances.apply(entry)
         problems += [f"It holds {n} {s} shares." for s, n in balances.shares.items() if n <= 0]
@@ -244,8 +287,13 @@ class Ledger:
         return bought
 
     def to_state(self) -> dict[str, Any]:
+        others = {
+            currency: {k: str(v) for k, v in accounts.items()}
+            for currency, accounts in self.opening.others.items()
+        }
         return {
             "opening": {
+                **({"others": others} if others else {}),
                 "accounts": {k: str(v) for k, v in self.opening.accounts.items()},
                 "shares": dict(self.opening.shares),
                 "bought": dict(self.opening_bought),
@@ -261,7 +309,12 @@ class Ledger:
         opening = saved["opening"]
         return cls(
             opening=Balances(
-                {k: Decimal(v) for k, v in opening["accounts"].items()}, dict(opening["shares"])
+                {k: Decimal(v) for k, v in opening["accounts"].items()},
+                dict(opening["shares"]),
+                {
+                    currency: {k: Decimal(v) for k, v in accounts.items()}
+                    for currency, accounts in opening.get("others", {}).items()
+                },
             ),
             opening_bought=dict(opening["bought"]),
             opening_session=date.fromisoformat(opening["session"]) if opening["session"] else None,

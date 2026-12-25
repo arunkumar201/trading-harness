@@ -8,6 +8,11 @@
           "title": "Account",
           "type": "string"
         },
+        "currency": {
+          "default": "INR",
+          "title": "Currency",
+          "type": "string"
+        },
         "amount": {
           "title": "Amount",
           "type": "string"

@@ -13,14 +13,17 @@
     "lines": [
       {
         "account": "securities:NSE:RELIANCE",
+        "currency": "INR",
         "amount": "90000.00"
       },
       {
         "account": "charges",
+        "currency": "INR",
         "amount": "106.87"
       },
       {
         "account": "cash",
+        "currency": "INR",
         "amount": "-90106.87"
       }
     ],
