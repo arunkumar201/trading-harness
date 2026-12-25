@@ -730,6 +730,7 @@ class AlertEngine:
             f"{_ist(market_at)}. Source: {source}.",
             detail={**figures, "source": source, "trigger": rule.spec.trigger.kind},
             occurrence=str(state.episode),
+            revision=rule.revision,
             instrument_id=rule.spec.instrument_id,
             now=now,
             market_at=market_at,
@@ -751,8 +752,13 @@ class AlertEngine:
         market_at: datetime,
         is_sample: bool,
         state: RuleState,
+        revision: int = 1,
     ) -> Firing | None:
-        """Write everything that belongs to a firing. None when it is already there."""
+        """Write everything that belongs to a firing. None when it is already there.
+
+        ``revision`` starts the occurrences of a price anew when a finished rule is set again. The
+        same story, day or forecast stays the same.
+        """
         firing = Firing(
             firing_id=uuid.uuid4().hex,
             rule_id=rule.rule_id,
@@ -765,7 +771,7 @@ class AlertEngine:
             detail=canonical_json(detail),
         )
         kind = "sample" if is_sample else "real"
-        key = json.dumps([rule.rule_id, rule.revision, kind, occurrence])
+        key = json.dumps([rule.rule_id, revision, kind, occurrence])
         if not self._store.add_firing(firing, key):
             return None
         channels, quiet = rule.spec.channels, rule.spec.quiet
@@ -799,7 +805,7 @@ class AlertEngine:
         state = entry.states[event.is_sample]
         if (
             not isinstance(trigger, EventMatch)
-            or received < entry.rule.created_at
+            or _before(received, entry.rule, now)
             or (spec.instrument_id is not None and spec.instrument_id not in event.instruments)
             or not event.severity >= trigger.min_severity
             or (trigger.verified_only and not event.verified)
@@ -1032,6 +1038,12 @@ class AlertEngine:
     def watched_instruments(self) -> tuple[str, ...]:
         """Instruments whose rules need prices."""
         return tuple(self._by_instrument)
+
+
+def _before(received: datetime, rule: StoredRule, now: datetime) -> bool:
+    """Whether something came before the rule was made or last switched on. A rule from later than
+    now was saved before a restart that took the sample clock back, so it is the older one."""
+    return received < rule.updated_at <= now
 
 
 def _ist(at: datetime) -> str:
