@@ -136,9 +136,10 @@ Made {at} IST for {who}.
 users.json          everyone with an account, their e-mail address, role and dates
 activity_log.json   the whole activity log, each entry with its hash
 activity_head.json  the number and hash of the newest entry in it
-paper/              the paper account. account_now.json has all of it: cash, holdings, orders, fills
-                    and limits. The other files list the same as tables, and some are empty where
-                    the app runs without a separate order process
+paper/              the paper account. account_now.json has its cash, holdings, fills, limits
+                    and waiting orders, and order_history.json has every order. The other files
+                    list the same as tables, and some are empty where the app runs without a
+                    separate order process
 plan/               the plan of the workspace and what was used of it each month, with
                     what each call of an AI model cost
 research/           forecast models, forecasts, news with the stocks it bears on, price days and

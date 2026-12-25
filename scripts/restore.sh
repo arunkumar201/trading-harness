@@ -38,7 +38,9 @@ done
 
 api_image="trading-harness/api:$(setting IMAGE_TAG local)"
 docker image inspect "$postgres_image" >/dev/null 2>&1 || docker compose build postgres
-docker image inspect "$api_image" >/dev/null 2>&1 || docker compose build api
+# infra/backup/check.py needs an image that knows how the accounts are saved, not one left from before.
+docker run --rm --pull never --network none "$api_image" python -c 'import harness_api.core.document' >/dev/null 2>&1 ||
+  docker compose build api
 
 if $from_copy; then
   [ -n "$(setting BACKUP_COPY_TO "")" ] || die "BACKUP_COPY_TO is not set."
