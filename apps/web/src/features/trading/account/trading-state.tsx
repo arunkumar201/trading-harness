@@ -74,7 +74,11 @@ export function TradingState({ account }: { account: AccountSnapshot | undefined
         {state && (
           <span
             title={reason ?? undefined}
-            className={cn("rounded-sm px-1.5 py-0.5 text-xs font-semibold", TONE[state])}
+            className={cn(
+              // As tall as the stop beside it: the two read as one control.
+              "inline-flex h-8 items-center rounded-md px-2 text-xs font-semibold",
+              TONE[state],
+            )}
           >
             {/* A small window needs the room for the two buttons beside it. */}
             {state === "REDUCING" && (

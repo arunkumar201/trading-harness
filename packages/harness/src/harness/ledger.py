@@ -67,12 +67,12 @@ class Entry:
     at: datetime
     session: date
     postings: Postings
-    kind: Literal["FILL", "CORRECTION", "SPLIT"]
+    kind: Literal["FILL", "CORRECTION", "SPLIT", "RESET"]
     fill: Fill | None = None
     operator: str | None = None
     reason: str | None = None
     symbol: str | None = None
-    """For a SPLIT, the stock and how many shares it added (or removed)."""
+    """For a SPLIT or a RESET, the stock and how many shares it added (or removed)."""
     shares: int = 0
 
     def to_state(self) -> dict[str, Any]:
@@ -239,6 +239,8 @@ class Ledger:
             f = entry.fill
             if f is not None and f.side == "BUY" and entry.session == session:
                 bought[f.symbol] = bought.get(f.symbol, 0) + f.quantity
+            elif entry.kind == "RESET" and entry.symbol is not None:
+                bought.pop(entry.symbol, None)
         return bought
 
     def to_state(self) -> dict[str, Any]:

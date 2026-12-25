@@ -27,7 +27,9 @@ async def work(process: Process) -> None:
     functions, plans = all_jobs(services, queue)
     working = [
         asyncio.create_task(services.research.service.work(process.stop)),
-        asyncio.create_task(JobRunner(queue, functions).work(process.stop)),
+        asyncio.create_task(
+            JobRunner(queue, functions, is_on=services.integrations.job_is_on).work(process.stop)
+        ),
         asyncio.create_task(
             JobRunner(queue, backtest_jobs(services), slots=process.settings.backtest_workers).work(
                 process.stop

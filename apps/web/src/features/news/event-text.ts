@@ -38,6 +38,30 @@ const COUNTRY = new Intl.DisplayNames("en", { type: "region" });
 export const countryName = (country: string): string =>
   /^[A-Z]{2}$/.test(country) ? (COUNTRY.of(country) ?? country) : country;
 
+/** Those that move Indian markets most, for the filter. Any other works in the address. */
+export const COUNTRIES = [
+  "IN",
+  "US",
+  "CN",
+  "JP",
+  "GB",
+  "DE",
+  "RU",
+  "UA",
+  "SA",
+  "AE",
+  "IR",
+  "IL",
+  "PK",
+  "BD",
+  "LK",
+  "KR",
+  "TW",
+  "SG",
+  "AU",
+  "BR",
+] as const;
+
 /** The address when it is https and on NSE's own site: the one place an announcement's file can be. */
 export function nseUrl(url: string | null): string | null {
   const safe = safeUrl(url);

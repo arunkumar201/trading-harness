@@ -1,1 +1,1 @@
-export { AccountScreen, isAccountPath } from "./account-screen";
+export { AccountScreen, isAccountPath, normalizeSettingsPath } from "./account-screen";

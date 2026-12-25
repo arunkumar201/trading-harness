@@ -6,6 +6,7 @@ import { useApi } from "@/api/context";
 import { useOrganisations, usePlatformActivity, useSession } from "@/api/queries";
 import type { Customer, NewLink } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { actionWords, actorWords } from "@/features/audit/action-words";
@@ -56,7 +58,7 @@ function Organisations() {
   const [closing, setClosing] = useState<Customer | null>(null);
   if (!data) {
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
-    return <LoadingState label="Loading organisations" />;
+    return <LoadingState label="Loading organisations" variant="cards" />;
   }
   const planned = data.organisations.find((one) => one.slug === planOf);
   const act = async (work: () => Promise<unknown>) => {
@@ -72,80 +74,85 @@ function Organisations() {
       setMade({ link: await api.inviteAdmin(slug), title: `Link for an admin of ${name}` }),
     );
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-5">
       <ActionResult action={action} button={button} />
       {added && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-4 py-3"
-        >
-          <p>{added.name} was added. Nobody can sign in there until its first admin has a link.</p>
-          <Button size="sm" disabled={action.busy} onClick={() => void invite(added)}>
-            Make the link for its admin
-          </Button>
-        </div>
+        <Alert role="status" variant="info" className="items-center">
+          <AlertDescription className="flex w-full flex-wrap items-center justify-between gap-2 text-foreground">
+            <span>
+              {added.name} was added. Nobody can sign in there until its first admin has a link.
+            </span>
+            <Button size="sm" disabled={action.busy} onClick={() => void invite(added)}>
+              Make the link for its admin
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
       {made && <NewLinkBox {...made} onClose={() => setMade(null)} />}
-      <ul className="divide-y rounded-lg border bg-card" aria-label="Organisations">
-        {data.organisations.map((one) => (
-          <li
-            key={one.slug}
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
-          >
-            <div className="grid min-w-0 gap-0.5">
-              <h2 className="flex items-center gap-2 font-medium">
-                <Building2Icon aria-hidden className="size-4 text-muted-foreground" />
-                <span className="truncate">{one.name}</span>
-                {one.suspended && (
-                  <Badge variant="destructive">{one.closed_at ? "Closed" : "Suspended"}</Badge>
-                )}
-              </h2>
-              <p className="text-muted-foreground">
-                {one.people === 1 ? "1 person" : `${one.people ?? 0} people`}, since{" "}
-                {formatDate(one.created_at)}. Signs in at{" "}
-                <span className="font-mono text-xs break-all">{signInAt(one.slug)}</span>
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => void setPlanOf(one.slug)}>
-                Plan and limits
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={action.busy || one.suspended}
-                onClick={() => void invite(one)}
+      <Card className="gap-0 overflow-hidden py-0">
+        <CardContent className="px-0">
+          <ul className="divide-y divide-border" aria-label="Organisations">
+            {data.organisations.map((one) => (
+              <li
+                key={one.slug}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3.5 sm:px-5"
               >
-                Link for an admin
-              </Button>
-              {one.slug !== "default" && !one.closed_at && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={action.busy}
-                  onClick={() => setClosing(one)}
-                >
-                  Close
-                </Button>
-              )}
-              {one.slug !== "default" && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={action.busy}
-                  onClick={() =>
-                    one.suspended
-                      ? void act(() => api.changeOrganisation(one.slug, { suspended: false }))
-                      : setSuspending(one)
-                  }
-                >
-                  {one.suspended ? "Open again" : "Suspend"}
-                </Button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
+                <div className="grid min-w-0 gap-1">
+                  <h2 className="flex items-center gap-2 font-medium text-foreground">
+                    <Building2Icon aria-hidden className="size-4 text-muted-foreground" />
+                    <span className="truncate">{one.name}</span>
+                    {one.suspended && (
+                      <Badge variant="destructive">{one.closed_at ? "Closed" : "Suspended"}</Badge>
+                    )}
+                  </h2>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {one.people === 1 ? "1 person" : `${one.people ?? 0} people`}, since{" "}
+                    {formatDate(one.created_at)}. Signs in at{" "}
+                    <span className="font-mono break-all">{signInAt(one.slug)}</span>
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => void setPlanOf(one.slug)}>
+                    Plan and limits
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={action.busy || one.suspended}
+                    onClick={() => void invite(one)}
+                  >
+                    Link for an admin
+                  </Button>
+                  {one.slug !== "default" && !one.closed_at && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={action.busy}
+                      onClick={() => setClosing(one)}
+                    >
+                      Close
+                    </Button>
+                  )}
+                  {one.slug !== "default" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={action.busy}
+                      onClick={() =>
+                        one.suspended
+                          ? void act(() => api.changeOrganisation(one.slug, { suspended: false }))
+                          : setSuspending(one)
+                      }
+                    >
+                      {one.suspended ? "Open again" : "Suspend"}
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
       {planned && (
         <CustomerPlanDialog
           key={planned.slug}
@@ -234,43 +241,54 @@ function Activity({ activity }: { activity: ReturnType<typeof usePlatformActivit
     return <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />;
   }
   return (
-    <section aria-labelledby="platform-activity" className="rounded-lg border bg-card">
-      <h2 id="platform-activity" className="px-4 pt-3 font-medium">
-        What was done to organisations
-      </h2>
-      {entries.length === 0 ? (
-        <p className="px-4 pb-3 text-muted-foreground">
-          Nothing yet. Adding, suspending or closing one, and a new plan, show here.
-        </p>
-      ) : (
-        <ul aria-labelledby="platform-activity" className="divide-y">
-          {entries.map(({ seq, at, actor, action, organisation }) => (
-            <li key={seq} className="px-4 py-2">
-              {actionWords(action)}
-              {organisation && `: ${organisation}`}
-              <span className="block text-muted-foreground">
-                {actorWords(actor)}, {formatDateTime(at)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {activity.hasNextPage && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="mx-4 mb-3"
-          disabled={activity.isFetchingNextPage}
-          onClick={() => void activity.fetchNextPage()}
-        >
-          Show older
-        </Button>
-      )}
-      {activity.isFetchNextPageError && (
-        <p role="alert" className="px-4 pb-3 text-destructive">
-          Older entries did not load.
-        </p>
-      )}
+    <section aria-labelledby="platform-activity">
+      <Card className="gap-0 overflow-hidden py-0">
+        <CardHeader className="border-b border-border py-3.5">
+          <CardTitle>
+            <h2 id="platform-activity" className="text-base font-semibold tracking-tight">
+              What was done to organisations
+            </h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="px-0">
+          {entries.length === 0 ? (
+            <p className="px-5 py-4 text-sm text-muted-foreground">
+              Nothing yet. Adding, suspending or closing one, and a new plan, show here.
+            </p>
+          ) : (
+            <ul aria-labelledby="platform-activity" className="divide-y divide-border">
+              {entries.map(({ seq, at, actor, action, organisation }) => (
+                <li key={seq} className="px-5 py-3">
+                  <span className="text-sm text-foreground">
+                    {actionWords(action)}
+                    {organisation && `: ${organisation}`}
+                  </span>
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    {actorWords(actor)}, {formatDateTime(at)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {activity.hasNextPage && (
+            <div className="border-t border-border px-5 py-3">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={activity.isFetchingNextPage}
+                onClick={() => void activity.fetchNextPage()}
+              >
+                Show older
+              </Button>
+            </div>
+          )}
+          {activity.isFetchNextPageError && (
+            <p role="alert" className="px-5 pb-3 text-xs text-destructive">
+              Older entries did not load.
+            </p>
+          )}
+        </CardContent>
+      </Card>
     </section>
   );
 }
@@ -306,54 +324,60 @@ function NewOrganisation({
     setTyped(null);
   };
   return (
-    <form
-      noValidate
-      aria-label="Add an organisation"
-      onSubmit={(event) => void submit(event)}
-      className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
-    >
-      <div className="grid gap-1">
-        <h2 className="font-medium">Add an organisation</h2>
-        <p className="max-w-prose text-muted-foreground">
+    <Card className="gap-4 py-5">
+      <CardHeader>
+        <CardTitle>
+          <h2 className="text-base font-semibold tracking-tight">Add an organisation</h2>
+        </CardTitle>
+        <CardDescription className="max-w-prose">
           It starts empty. Make a link for its first admin next, who invites everyone else.
-        </p>
-      </div>
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-name`}>Name</Label>
-          <Input
-            id={`${id}-name`}
-            maxLength={80}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            className="h-8 w-64"
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-slug`}>End of its sign-in address</Label>
-          <Input
-            id={`${id}-slug`}
-            maxLength={32}
-            autoCapitalize="none"
-            spellCheck={false}
-            value={slug}
-            onChange={(event) => setTyped(event.target.value.toLowerCase())}
-            aria-describedby={`${id}-slug-hint`}
-            className="h-8 w-64"
-          />
-          <p id={`${id}-slug-hint`} className="text-muted-foreground">
-            They sign in at {signInAt(slug || "…")}. It can’t change later.
-          </p>
-        </div>
-      </div>
-      {problem && (
-        <p role="alert" className="text-destructive">
-          {problem}
-        </p>
-      )}
-      <Button ref={button} type="submit" size="sm" disabled={busy} className="w-fit">
-        Add the organisation
-      </Button>
-    </form>
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          noValidate
+          aria-label="Add an organisation"
+          onSubmit={(event) => void submit(event)}
+          className="grid gap-4"
+        >
+          <div className="flex flex-wrap items-start gap-4">
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${id}-name`}>Name</Label>
+              <Input
+                id={`${id}-name`}
+                maxLength={80}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                className="h-8 w-64"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${id}-slug`}>End of its sign-in address</Label>
+              <Input
+                id={`${id}-slug`}
+                maxLength={32}
+                autoCapitalize="none"
+                spellCheck={false}
+                value={slug}
+                onChange={(event) => setTyped(event.target.value.toLowerCase())}
+                aria-describedby={`${id}-slug-hint`}
+                className="h-8 w-64 font-mono text-xs"
+              />
+              <p id={`${id}-slug-hint`} className="text-xs text-muted-foreground">
+                They sign in at {signInAt(slug || "…")}. It can’t change later.
+              </p>
+            </div>
+          </div>
+          {problem && (
+            <Alert variant="destructive">
+              <AlertDescription>{problem}</AlertDescription>
+            </Alert>
+          )}
+          <Button ref={button} type="submit" size="sm" disabled={busy} className="w-fit">
+            Add the organisation
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }

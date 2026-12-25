@@ -4,12 +4,12 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from harness.charges import BROKERAGE, broker_charges
 from harness.market import SyntheticProvider
 from harness.research import BacktestReport, BacktestSpec
 from harness.strategy.registry import StrategyEntry, StrategyRegistry
 from harness.tools import ToolError
 from harness_backtest import RankedStrategy, plan_run, run_spec
-from harness_backtest.charges import BROKERAGE, broker_charges
 from oq_backtest.costs import resolve_config
 
 SPEC = BacktestSpec(lookback=60)
@@ -26,7 +26,8 @@ def test_the_parts_of_the_report_agree(source: SyntheticProvider, report: Backte
     assert report.metrics.total_cost_inr
     assert sum(costs.values()) == pytest.approx(report.metrics.total_cost_inr, abs=0.01)
     assert costs["dp"] > 0 and costs["brokerage"] == 0
-    last = report.equity[-1]
+    assert report.figures
+    last = next(p for p in report.equity if str(p.date) == report.figures["to"])
     assert last.net == report.metrics.final_net_value
     assert last.gross is not None and last.net is not None
     assert last.gross - last.net == pytest.approx(report.metrics.total_cost_inr, abs=0.02)

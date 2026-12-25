@@ -9,17 +9,17 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from harness.charges import broker_charges
 from harness.execution import BlockReason
 from harness.orders import Order, Side
 from harness.paper import PaperAccount
 from harness.risk import RiskContext
 
 from harness_backtest.bands import PriceBands
-from harness_backtest.charges import broker_charges
 
 
 class DatedPaperAccount(PaperAccount):
-    """Charges by :mod:`harness_backtest.charges` (NSE delivery). ``costs`` only decides the
+    """Charges by :mod:`harness.charges` (NSE delivery). ``costs`` only decides the
     brokerage on top of them, and ``zero`` leaves out everything.
 
     Days before the table starts pay its first row, and the backtest report says so. The DP charge

@@ -48,6 +48,11 @@ class Budget:
             0 if output_tokens is None else output_tokens - estimate[1],
         )
 
+    def refund(self, estimate: tuple[int, int]) -> None:
+        """The call was never made."""
+        self._add(-estimate[0], -estimate[1])
+        self.usage.model_calls -= 1
+
     def _step(self) -> None:
         if self.usage.model_calls + self.usage.tool_calls >= self.limits.max_steps:
             raise LimitReached(f"the limit of {self.limits.max_steps} steps")

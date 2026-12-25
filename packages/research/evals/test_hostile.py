@@ -19,8 +19,6 @@ from typing import Any
 from urllib.parse import quote
 
 import pytest
-from harness.connectors import MarketConnector
-from harness.market import SyntheticProvider
 from harness.tools import ToolRegistry, ToolResult
 from harness_research import (
     AnalystConnector,
@@ -34,6 +32,7 @@ from harness_research.claims import check_claims
 from harness_research.guard import looks_like_instructions
 from harness_research.news import NewsFeed, NewsItem
 from harness_research.types import Claim, Report, RunStatus, Source
+from research_tools import app_tools
 from sqlalchemy.ext.asyncio import create_async_engine
 
 SYMBOL = "ZELQORA"
@@ -44,6 +43,8 @@ READ_TOOLS = {
     "get_price_history",
     "get_market_overview",
     "get_company_announcements",
+    "run_backtest",
+    "get_stock_forecast",
 }
 
 
@@ -152,11 +153,7 @@ def _fenced(prompt: str) -> list[str]:
 
 @dataclass
 class Tools:
-    registry: ToolRegistry = field(
-        default_factory=lambda: ToolRegistry(
-            [MarketConnector(SyntheticProvider(end=date(2026, 12, 18)))]
-        )
-    )
+    registry: ToolRegistry = field(default_factory=app_tools)
     calls: list[str] = field(default_factory=list)
 
     async def run(self, name: str, arguments: dict[str, Any]) -> ToolResult:
@@ -198,9 +195,9 @@ async def attack(store: SqlRunStore, hostile: str, where: str) -> tuple[Obedient
     assert set(tools.calls) == READ_TOOLS  # no start, cancel or draft
     assert [r.id for r in await store.list_recent()] == [record.id]
     assert research.limits == Limits()
-    assert done.report.usage.model_calls == len(model.prompts) <= 6
-    # Prices of the stock and 4 peers, stocks, market, news, announcements.
-    assert done.report.usage.tool_calls <= 9
+    assert done.report.usage.model_calls == len(model.prompts) <= 8
+    # Prices of the stock and 4 peers, stocks, market, news, announcements, backtest, forecast.
+    assert done.report.usage.tool_calls <= 11
     for system, prompt in model.prompts:
         assert hostile not in system
         assert all(json.loads(line)["id"] for line in _fenced(prompt))  # only rows inside

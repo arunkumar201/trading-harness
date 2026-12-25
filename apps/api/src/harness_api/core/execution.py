@@ -4,7 +4,9 @@ An order is saved as SUBMITTED before the adapter gets it. What comes back waits
 it is saved, in order, so a database that is away for a moment loses nothing. After a crash the
 adapter is asked what became of each SUBMITTED order. It is never sent a second time.
 
-Nothing starts this in the app yet: without live trades, ``core`` fills orders at daily closes.
+The app doesn't start this: it is for an adapter with a life of its own. ``core`` fills orders at
+daily closes, and at sample prices during the day through ``PaperAccount.match``, which can still
+refuse a fill that a limit forbids.
 """
 
 from __future__ import annotations

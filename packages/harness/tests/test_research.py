@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
 import pytest
+from harness.charges import BROKERAGE, broker_charges
 from harness.market import SyntheticProvider
 from harness.research import (
     BacktestSpec,
+    dated_costs,
     factor_ic,
     factor_ids,
     load_factor,
@@ -19,6 +22,7 @@ from harness.research import (
 from harness.testing import FrameProvider, frame
 from harness.tools import ToolError
 from oq_backtest import backtest
+from oq_backtest.costs import compute_costs, resolve_config
 from pydantic import ValidationError
 
 
@@ -90,14 +94,31 @@ def test_matches_upstream_engine_when_weights_cannot_drift() -> None:
     close = noise(200, 4)
     rows = np.arange(0, 200, 10)
     targets = np.eye(4)[np.arange(len(rows)) % 4]
+    upstream = resolve_config("full_service")  # its fixed rates, to compare the engines alone
     ours = simulate(
-        close.to_numpy(), rows, targets, capital=1e6, costs="full_service", slippage_bps=5
+        close.to_numpy(),
+        rows,
+        targets,
+        capital=1e6,
+        days=[day.date() for day in close.index],
+        costs=lambda day, buys, sells: compute_costs(buys, sells, upstream).as_dict(),
+        slippage_bps=5,
     )
     signals = pd.DataFrame(np.repeat(targets, 10, axis=0), index=close.index, columns=close.columns)
     theirs = backtest(signals, close, costs="full_service", slippage=5, initial_capital=1e6)
     np.testing.assert_allclose(ours.net, theirs.net_equity, rtol=1e-12)
     np.testing.assert_allclose(ours.gross, theirs.gross_equity, rtol=1e-12)
     assert sum(ours.costs.values()) == pytest.approx(theirs.costs["total"].sum())
+
+
+@pytest.mark.parametrize("broker", [*BROKERAGE, "zero"])
+@pytest.mark.parametrize("day", [date(2023, 5, 2), date(2024, 6, 3), date(2026, 12, 21)])
+def test_a_trade_costs_what_the_paper_account_charges(broker: str, day: date) -> None:
+    value = Decimal(250_000)
+    for side, buys, sells in (("BUY", [250_000.0], [0.0]), ("SELL", [0.0], [250_000.0])):
+        quick = dated_costs(broker)(day, np.array(buys), np.array(sells))
+        paper = broker_charges(day, side, value, broker)  # type: ignore[arg-type]  # a side
+        assert sum(quick.values()) == pytest.approx(float(paper.total), abs=0.02)
 
 
 def test_equal_weight_pays_for_rebalancing() -> None:

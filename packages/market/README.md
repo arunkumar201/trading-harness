@@ -26,7 +26,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 |---|---|
 | `ids.py` | `NSE:RELIANCE` everywhere |
 | `session.py` | Trading days and hours, closing auction, muhurat, settlement days |
-| `data/calendar/` | One file per exchange and year, naming the circulars it came from |
+| `harness/data/calendar/` in `packages/harness` | One file per exchange and year, naming the circulars it came from |
 | `quality.py` | Rejects or flags each tick; lists missing bars |
 | `bars.py` | Bars that close by exchange time; late ticks make corrections |
 | `live.py` | Snapshot and deltas with bounded queues. `harness_api.market` passes it on to other processes |
@@ -39,6 +39,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `asof.py` | Prices, instruments, actions and index members as known at one moment |
 | `list_files.py` | NSE and BSE list files into the master, every row checked |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
+| `real_data.py` | `names` beside the collected prices, and `check` (with `price_check.py`): see `docs/real-data.md` |
 | `testing.py` | The checks every daily source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
 | `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |
@@ -117,7 +118,13 @@ IndexHistory.from_csv("members.csv", "spans.csv")
 - No index history comes with this package. The terms of niftyindices.com (read on 23 December
   2026) don't allow copying its lists without written permission.
 
-## Joining the API (not wired yet)
+## Joining the API
+
+With `MARKET_PROVIDER=bhavcopy` the API, the worker and `core` read `StoredHistory` over the store that
+the worker fills, with the splits and bonuses of `actions/NSE.csv` beside it (`harness_api/prices.py`).
+That file can be corrected by hand. Prices that `oq sync` saved come over once with
+`python -m harness_market --import-openquant ~/.openquant --out data/market`. The live feed below is only
+wired for sample prices.
 
 ```python
 # sample data: clock = practice_clock(), passed to both SampleSource and MarketFeed
@@ -141,8 +148,8 @@ provider = StoredHistory(BarStore(data_dir, synthetic=False))
 - Stores of adjusted prices are not point in time, so don't backtest on them.
 - The 29 October 2027 muhurat hours are not announced, so that day reads as shut. Add them to
   both 2027 calendar files when the exchanges publish them.
-- `harness.calendar`, which paper trading and monitoring use, lists trading holidays up to 2027 and
-  no settlement days.
+- `harness.calendar`, which paper trading and monitoring use, reads the same files and knows no
+  settlement days.
 
 ## GitHub issues reserved for this branch
 

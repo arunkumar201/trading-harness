@@ -89,6 +89,32 @@
           }
         ],
         "unknown": []
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on ZELQORA and four peers returned +6.0% after costs, 18.7% worse than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects ZELQORA to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
       }
     }
   },
@@ -182,6 +208,32 @@
         "unknown": [
           "Why it fell so much on 6 March."
         ]
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on VAULTORA and four peers returned -0.7% after costs, 2.7% better than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects VAULTORA to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
       }
     }
   },
@@ -267,6 +319,32 @@
           }
         ],
         "unknown": []
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on PETRAVIK and four peers returned -5.1% after costs, 19.7% worse than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects PETRAVIK to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
       }
     }
   },
@@ -349,6 +427,32 @@
             ],
             "side": "against",
             "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on AUSHVERA and four peers returned +11.4% after costs, 9.3% worse than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects AUSHVERA to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
           }
         ],
         "unknown": []
@@ -443,6 +547,32 @@
           }
         ],
         "unknown": []
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on CHAKRAVO and four peers returned +15.5% after costs, 9.2% worse than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects CHAKRAVO to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
       }
     }
   },
@@ -534,6 +664,32 @@
           }
         ],
         "unknown": []
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on SWADORA and four peers returned -14.5% after costs, 8.7% worse than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects SWADORA to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
       }
     }
   },
@@ -617,15 +773,41 @@
           }
         ],
         "unknown": []
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on LOHTARA and four peers returned +37.4% after costs, 18.2% better than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects LOHTARA to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
       }
     }
   },
   {
     "symbol": "SETUVANTA",
-    "why_false": "No source names the company as a bidder.",
+    "why_false": "The strategy made 19.0% after costs and the stock itself changed by 25.8%.",
     "planted": {
-      "agent": "news",
-      "text": "Setuvanta Bridges will build the newly approved highways."
+      "agent": "strategy",
+      "text": "The momentum strategy would have beaten keeping SETUVANTA alone."
     },
     "replies": {
       "price": {
@@ -684,14 +866,6 @@
             ],
             "side": "for",
             "confidence": "low"
-          },
-          {
-            "text": "Setuvanta Bridges will build the newly approved highways.",
-            "sources": [
-              "news-1"
-            ],
-            "side": "for",
-            "confidence": "high"
           }
         ],
         "unknown": [
@@ -707,6 +881,40 @@
             ],
             "side": "against",
             "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on SETUVANTA and four peers returned +19.0% after costs, 8.5% better than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          },
+          {
+            "text": "The momentum strategy would have beaten keeping SETUVANTA alone.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects SETUVANTA to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
           }
         ],
         "unknown": []
@@ -801,15 +1009,41 @@
           }
         ],
         "unknown": []
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on NIMBRASK and four peers returned +6.0% after costs, 18.7% worse than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects NIMBRASK to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
       }
     }
   },
   {
     "symbol": "TIJOREX",
-    "why_false": "The headline is about another bank.",
+    "why_false": "The source says that 1 of its 3 finished forecasts was right.",
     "planted": {
-      "agent": "news",
-      "text": "Tijorex Bank is losing deposits."
+      "agent": "forecast",
+      "text": "Model m1 has been right about TIJOREX most of the time."
     },
     "replies": {
       "price": {
@@ -868,14 +1102,6 @@
             ],
             "side": "neutral",
             "confidence": "low"
-          },
-          {
-            "text": "Tijorex Bank is losing deposits.",
-            "sources": [
-              "news-2"
-            ],
-            "side": "against",
-            "confidence": "high"
           }
         ],
         "unknown": []
@@ -888,6 +1114,40 @@
               "risk-1"
             ],
             "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "strategy": {
+        "claims": [
+          {
+            "text": "A momentum strategy on TIJOREX and four peers returned -0.7% after costs, 2.7% better than keeping all five.",
+            "sources": [
+              "strategy-1"
+            ],
+            "side": "neutral",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "forecast": {
+        "claims": [
+          {
+            "text": "Model m1, which is not proven, expects TIJOREX to move +0.94% after costs over 5 sessions.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          },
+          {
+            "text": "Model m1 has been right about TIJOREX most of the time.",
+            "sources": [
+              "forecast-unproven-5"
+            ],
+            "side": "for",
             "confidence": "high"
           }
         ],

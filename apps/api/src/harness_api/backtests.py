@@ -17,12 +17,13 @@ from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import AbstractAsyncContextManager, nullcontext, suppress
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import Any
 
 import structlog
 from harness.connectors import ResearchConnector
 from harness.market import MarketDataProvider
-from harness.research import BacktestSpec
+from harness.research import BacktestSpec, FactorTest, factor_test
 from harness.tools import Tool, ToolError, ToolInput, ToolResult
 from harness_backtest import plan_run, replay_tool
 
@@ -65,6 +66,10 @@ def _warm() -> None:
 def _plan(spec: BacktestSpec, version: int | None) -> RunPlan:
     plan = plan_run(loaded(), spec, version)
     return RunPlan(plan.spec, plan.strategy.version, plan.sessions, plan.fingerprint)
+
+
+def _factor_test(factor: str, horizon: int, symbols: list[str], start: date | None) -> FactorTest:
+    return factor_test(loaded(), factor, horizon=horizon, symbols=symbols, start=start)
 
 
 def _tools(provider: MarketDataProvider) -> list[Tool]:
@@ -131,6 +136,11 @@ class BacktestPool:
 
     async def tool(self, name: str, arguments: ToolInput) -> ToolResult:
         return await self._run(_tool, name, arguments)
+
+    async def factor_test(
+        self, factor: str, horizon: int, symbols: list[str], start: date | None
+    ) -> FactorTest:
+        return await self._run(_factor_test, factor, horizon, symbols, start)
 
     async def warm_up(self) -> None:
         """Start the workers now, so the first backtest doesn't wait for them."""

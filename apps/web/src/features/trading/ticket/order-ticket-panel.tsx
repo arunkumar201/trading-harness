@@ -63,7 +63,7 @@ export function OrderTicketPanel() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* The account strip over every view marks the money, and the prices when all of it is a sample. */}
-      <header className="border-b px-3 py-1.5">
+      <header className="border-b bg-muted/20 px-3 py-2">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h2 className="min-w-0 text-base font-semibold">
             <SymbolName symbol={session.symbol} />

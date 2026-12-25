@@ -118,9 +118,7 @@ def _work(
 ) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl-C is for the worker, which stops us
     os.nice(10)
-    before = resource.getrlimit(resource.RLIMIT_DATA)
-    size = memory_mb * 1024 * 1024
-    _set_memory_limit((size, before[1]))  # only the soft limit, so that it can be lifted again
+    before = limit_memory(memory_mb)
     sent_at = 0.0
 
     def tell(done: int, total: int) -> None:
@@ -150,6 +148,13 @@ def _work(
         answer = ("error", traceback.format_exc())
     with suppress(BrokenPipeError):
         outgoing.send(answer)
+
+
+def limit_memory(megabytes: int) -> tuple[int, int]:
+    """Gives the limits from before. Only the soft one changes, so that it can be lifted again."""
+    before = resource.getrlimit(resource.RLIMIT_DATA)
+    _set_memory_limit((megabytes * 1024 * 1024, before[1]))
+    return before
 
 
 def _set_memory_limit(limits: tuple[int, int]) -> None:

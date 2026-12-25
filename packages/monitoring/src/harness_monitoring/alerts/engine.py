@@ -38,6 +38,7 @@ from .checks import (
     BarCheck,
     Check,
     DayMoveCheck,
+    DayVolumeCheck,
     IndicatorCheck,
     PriceLevelCheck,
     StaleCheck,
@@ -65,6 +66,9 @@ logger = logging.getLogger(__name__)
 ACTOR = "alert-engine"
 _BAR_GRACE = timedelta(seconds=2)
 """How long after a bar's end to wait for its last quotes."""
+DAY_ONLY_AGE = timedelta(days=5)
+"""How long an event without a time of day counts as new. A filing of the evening before a long
+weekend is loaded after it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +118,8 @@ class _EventRule:
     rule: StoredRule
     keywords: re.Pattern[str] | None
     states: dict[bool, RuleState]
+    lost_on: dict[bool, date] = field(default_factory=dict)
+    """The last session whose loss was reported, so that it isn't tried again at every look."""
 
 
 class _Due(NamedTuple):
@@ -124,6 +130,8 @@ class _Due(NamedTuple):
     source: str
     phrase: str
     figures: dict[str, Any]
+    note: str | None = None
+    """The text of the message, in place of the time and source of a live price."""
 
 
 def _due(runtime: _Runtime, market_at: datetime, source: str) -> _Due:
@@ -192,12 +200,48 @@ class AlertEngine:
             self._on_fired()
         return QuoteResult(result, firings)
 
+    def on_day_close(self, quote: Quote, volumes: Sequence[int], note: str = "") -> QuoteResult:
+        """Process a finished day's prices, for an app without live ones. ``DayCheck`` calls it.
+
+        ``quote`` has the time of the session's close. ``volumes`` are those of the sessions before
+        it, oldest first, and ``note`` is added to the message. A day that was already judged fires
+        nothing. No later quote would raise an alert that is lost here, so a database error is
+        raised and nothing is saved. Then make a new engine and send the day again.
+        """
+        with self._lock:
+            result, session = self.gate.check(quote, self._clock.now())
+            self._metrics.quotes.labels(result).inc()
+            book = None if session is None else self._book(quote.instrument_id, quote.is_sample)
+            if session is None or book is None:
+                return QuoteResult(result)
+            day = f"{session.day:%d %b %Y}"
+            text = f"Checked once, on the close of {day}. Source: {quote.source}."
+            if note:
+                text += f"\n{note}"
+            with self._store.db.transaction(durable=True):
+                self.storage_ok = True
+                for runtime in book.runtimes:
+                    if isinstance(runtime.check, DayVolumeCheck):
+                        runtime.check.past = volumes
+                due = self._evaluate(book, quote, session, known_from=session.close)
+                # Before firing, which would clear the mark of a state that could not be saved.
+                if not self.storage_ok:
+                    raise sqlite3.OperationalError(f"The alerts of {day} could not be saved.")
+                found = [_due(r, quote.exchange_ts, quote.source) for r in due]
+                firings = self._fire(
+                    [d._replace(phrase=f"{d.phrase} (close of {day})", note=text) for d in found]
+                )
+                if not self.storage_ok:
+                    raise sqlite3.OperationalError(f"The alerts of {day} could not be saved.")
+        return QuoteResult(result, firings)
+
     def on_event(self, event: MarketEvent) -> tuple[Firing, ...]:
         """Process one event. A database error is raised, so that the caller can send it again;
         repeating an event is harmless."""
         now = self._clock.now()
         occurred, received = require_aware(event.occurred_at), require_aware(event.received_at)
-        if now - occurred > self._max_event_age or occurred > now + timedelta(minutes=5):
+        max_age = DAY_ONLY_AGE if event.day_only else self._max_event_age
+        if now - occurred > max_age or occurred > now + timedelta(minutes=5):
             self._metrics.events.labels("wrong_age").inc()
             return ()
         with self._lock:
@@ -209,7 +253,8 @@ class AlertEngine:
         return firings
 
     def on_account(self, account: AccountDay) -> tuple[Firing, ...]:
-        """Call after each change in the account's value. Fires at most once a session.
+        """Call after each change in the account's value. Fires at most once a session, whose loss
+        counts until the next one opens: with daily prices it is known only after the close.
 
         Broken figures and database errors are raised: a loss warning must not vanish quietly.
         """
@@ -218,7 +263,7 @@ class AlertEngine:
         if not (loss.is_finite() and limit.is_finite() and limit > 0):
             raise ValueError("account figures must be finite, and the loss limit above zero")
         now = self._clock.now()
-        if account.session != self._calendar.local_date(now):
+        if not self._is_newest(account.session, now):
             return ()
         with self._lock:
             matches = [r for r in self._event_rules if self._lost(r, account)]
@@ -391,6 +436,8 @@ class AlertEngine:
                     if trigger.window_seconds is None
                     else WindowMoveCheck(trigger)
                 )
+            case VolumeJump(interval=Interval.D1):
+                check = DayVolumeCheck(trigger)
             case VolumeJump():
                 series = self._series(trigger.interval, book, old)
                 check = VolumeCheck(trigger, series.builder)
@@ -449,7 +496,10 @@ class AlertEngine:
 
     # --- evaluation
 
-    def _evaluate(self, book: _Book, quote: Quote, session: Session) -> list[_Runtime]:
+    def _evaluate(
+        self, book: _Book, quote: Quote, session: Session, *, known_from: datetime | None = None
+    ) -> list[_Runtime]:
+        """``known_from`` is when people could first see the session's prices. None: its open."""
         due: list[_Runtime] = []
         for series in book.series.values():
             bar = series.builder.add(quote, session)
@@ -471,7 +521,8 @@ class AlertEngine:
                 verdict,
                 quote.exchange_ts,
                 session.day,
-                new=not runtime.judged and self._new_today(runtime, quote, session),
+                new=not runtime.judged
+                and self._new_today(runtime, quote, known_from or session.open),
             ):
                 due.append(runtime)
         return due
@@ -528,11 +579,12 @@ class AlertEngine:
         return due
 
     @staticmethod
-    def _new_today(runtime: _Runtime, quote: Quote, session: Session) -> bool:
+    def _new_today(runtime: _Runtime, quote: Quote, known_from: datetime) -> bool:
         """Whether what this first look shows began after the rule was made. Only a rule made
-        before today's open can tell: a day's move and volume are new each day, and a price level
-        is new when the previous close hadn't reached it. Without that close, nobody can say."""
-        if runtime.rule.updated_at >= session.open:
+        before today's prices were known can tell: a day's move and volume are new each day, and a
+        price level is new when the previous close hadn't reached it. Without that close, nobody
+        can say."""
+        if runtime.rule.updated_at >= known_from:
             return False
         check = runtime.check
         if isinstance(check, PriceLevelCheck):
@@ -644,7 +696,7 @@ class AlertEngine:
 
     def _fire_one(self, item: _Due, now: datetime) -> tuple[Firing | None, RuleState] | None:
         """Save one firing. None when the rule was changed or ended since it was loaded."""
-        runtime, market_at, source, phrase, figures = item
+        runtime, market_at, source, phrase, figures, note = item
         rule, sample = runtime.rule, runtime.is_sample
         if not self._store.is_current(rule.rule_id, rule.revision) or self._expired(rule, now):
             return None
@@ -656,7 +708,8 @@ class AlertEngine:
         firing = self._save(
             rule,
             title=f"{symbol} {phrase}",
-            body=f"{'Checked' if isinstance(runtime.check, StaleCheck) else 'Price time'}: "
+            body=note
+            or f"{'Checked' if isinstance(runtime.check, StaleCheck) else 'Price time'}: "
             f"{_ist(market_at)}. Source: {source}.",
             detail={**figures, "source": source, "trigger": rule.spec.trigger.kind},
             occurrence=str(state.episode),
@@ -757,11 +810,17 @@ class AlertEngine:
                 instrument_id = rule.spec.instrument_id or (
                     event.instruments[0] if len(event.instruments) == 1 else None
                 )
+                what = "Announcement" if event.kind == "announcement" else "News"
+                when = _ist(event.occurred_at)
+                if event.day_only:
+                    when = when.partition(",")[0]
+                why = event.reasons.get(instrument_id or "")
                 firing = self._save(
                     rule,
-                    title=f"News: {_storable(event.headline)}",
-                    body=f"Reported by {_storable(event.source)}, {_ist(event.occurred_at)}."
-                    f" {'Confirmed' if event.verified else 'Not confirmed yet'}.",
+                    title=f"{what}: {_storable(event.headline)}",
+                    body=f"Reported by {_storable(event.source)}, {when}."
+                    f" {'Confirmed' if event.verified else 'Not confirmed yet'}."
+                    + (f"\nWhy: {_storable(why)}" if why else ""),
                     detail={
                         "trigger": "event",
                         "event_id": event.event_id,
@@ -786,6 +845,17 @@ class AlertEngine:
 
     # --- the account
 
+    def _is_newest(self, session: date, now: datetime) -> bool:
+        """Whether no later session has opened yet."""
+        today = self._calendar.local_date(now)
+        if session >= today:
+            return session == today
+        try:
+            following = self._calendar.session(self._calendar.add_sessions(session, 1))
+        except CalendarError:
+            return False
+        return following is not None and now < following.open
+
     def _lost(self, entry: _EventRule, account: AccountDay) -> bool:
         spec, trigger = entry.rule.spec, entry.rule.spec.trigger
         if not isinstance(trigger, DailyLoss):
@@ -793,8 +863,7 @@ class AlertEngine:
         state = entry.states[account.is_sample]
         if spec.repeat == "once" and state.episode:
             return False
-        fired = state.last_fired_at
-        if fired is not None and self._calendar.local_date(fired) == account.session:
+        if entry.lost_on.get(account.is_sample) == account.session:
             return False
         return account.loss * 100 >= account.max_daily_loss * trigger.pct_of_limit
 
@@ -804,6 +873,8 @@ class AlertEngine:
         saved: list[tuple[_EventRule, Firing, RuleState]] = []
         loss, limit = account.loss, account.max_daily_loss
         share = loss * 100 / limit
+        is_today = account.session == self._calendar.local_date(now)
+        whose = "Today's loss" if is_today else f"The loss of {account.session:%d %b}"
         with self._store.db.transaction(durable=True):
             for entry in matches:
                 rule = entry.rule
@@ -814,7 +885,7 @@ class AlertEngine:
                 state = RuleState(True, entry.states[account.is_sample].episode + 1, now)
                 firing = self._save(
                     rule,
-                    title=f"Today's loss is {rupees(loss)}, {share:.0f}% of the"
+                    title=f"{whose} is {rupees(loss)}, {share:.0f}% of the"
                     f" {rupees(limit)} daily limit",
                     body=f"Account figures from {_ist(account.as_of)}.",
                     detail={
@@ -832,6 +903,8 @@ class AlertEngine:
                 )
                 if firing is not None:
                     saved.append((entry, firing, state))
+        for entry in matches:
+            entry.lost_on[account.is_sample] = account.session
         for entry, _, state in saved:
             entry.states[account.is_sample] = state
             self._metrics.firings.labels("daily_loss").inc()

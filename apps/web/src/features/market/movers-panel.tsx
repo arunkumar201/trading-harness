@@ -1,13 +1,18 @@
+import { PanelRightOpenIcon } from "lucide-react";
+
 import { useAccountIsSample, useOverview } from "@/api/queries";
 import type { MarketOverview, Mover } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { SymbolName } from "@/components/symbol-name";
+import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { NO_FILTERS } from "@/features/screener/screen";
 import { useScreen } from "@/features/screener/url-params";
 import { formatDate, formatPrice, formatQuantity } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
+import { openDrawer } from "@/workspace/drawer-store";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { ChangePct } from "./change";
@@ -93,28 +98,49 @@ function MoverList({ title, movers }: { title: string; movers: readonly Mover[] 
   const setSymbol = usePreferences((state) => state.setSymbol);
   return (
     <section aria-label={title}>
-      <h3 className="px-3 pt-1.5 pb-0.5 text-2xs font-medium text-muted-foreground">{title}</h3>
+      <h3 className="px-3 pt-2 pb-0.5 text-2xs font-medium tracking-wider text-muted-foreground uppercase">
+        {title}
+      </h3>
       {movers.length ? (
         <ul>
           {movers.map(({ symbol, name, close, change_pct }) => (
-            <li key={symbol}>
+            <li
+              key={symbol}
+              className={cn(
+                "group relative flex items-center border-b border-border/50 last:border-b-0 hover:bg-accent/70",
+                symbol === selected && "bg-accent",
+              )}
+            >
+              {symbol === selected && (
+                <span
+                  aria-hidden
+                  className="absolute inset-y-0 left-0 border-l-[3px] border-primary"
+                />
+              )}
               <button
                 type="button"
                 title={name}
                 aria-current={symbol === selected || undefined}
                 onClick={() => setSymbol(symbol)}
-                className={cn(
-                  "relative grid h-(--row) w-full grid-cols-[minmax(0,1fr)_auto_4rem] items-center gap-x-2 px-3 text-left text-xs outline-none hover:bg-accent focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-                  symbol === selected && "bg-accent",
-                )}
+                className="relative grid h-(--row) min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_4rem] items-center gap-x-2 pr-1 pl-3 text-left text-xs outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
               >
                 <span className="min-w-0">
                   <span className="sr-only">Show </span>
                   <SymbolName symbol={symbol} className="font-semibold" />
                 </span>
-                <span className="text-right">{formatPrice(close)}</span>
-                <ChangePct value={change_pct} className="justify-self-end" />
+                <span className="text-right font-mono tabular-nums">{formatPrice(close)}</span>
+                <ChangePct value={change_pct} className="justify-self-end font-mono tabular-nums" />
               </button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Inspect ${labelOf(symbol)}`}
+                title="Inspect details"
+                onClick={() => openDrawer("symbol", symbol)}
+                className="mr-1.5 text-muted-foreground opacity-65 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              >
+                <PanelRightOpenIcon aria-hidden />
+              </Button>
             </li>
           ))}
         </ul>

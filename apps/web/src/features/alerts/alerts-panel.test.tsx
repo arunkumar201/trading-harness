@@ -159,7 +159,8 @@ it("sets a percent move, and shows why the backend refused", async () => {
       : run(name, args),
   );
   const { user } = setup({ runTool });
-  await user.selectOptions(await screen.findByRole("combobox"), "Moves down in a day by");
+  await user.click(await screen.findByRole("combobox"));
+  await user.click(await screen.findByRole("option", { name: "Moves down in a day by" }));
   const size = screen.getByRole("textbox", { name: "Change, %" });
   expect(size).toHaveValue("2.00");
   await user.clear(size);
@@ -212,7 +213,8 @@ it("sets, pauses and deletes an alert on an indicator", async () => {
     return name === "list_alerts" ? { ...answer, data: { alerts } } : answer;
   });
   const { user } = setup({ runTool });
-  await user.selectOptions(await screen.findByRole("combobox", { name: "When TCS" }), "RSI above");
+  await user.click(await screen.findByRole("combobox", { name: "When TCS" }));
+  await user.click(await screen.findByRole("option", { name: "RSI above" }));
   const level = screen.getByRole("textbox", { name: "RSI level" });
   const bars = screen.getByRole("textbox", { name: "Bars" });
   expect(level).toHaveValue("70");
@@ -227,7 +229,8 @@ it("sets, pauses and deletes an alert on an indicator", async () => {
   expect(level).toBeInvalid();
   await user.clear(level);
   await user.type(level, "65");
-  await user.selectOptions(screen.getByRole("combobox", { name: "Length of a bar" }), "15 minutes");
+  await user.click(screen.getByRole("combobox", { name: "Length of a bar" }));
+  await user.click(await screen.findByRole("option", { name: "15 minutes" }));
   await user.click(screen.getByRole("button", { name: "Add alert" }));
   expect(runTool).toHaveBeenCalledWith("create_alert", {
     name: "TCS, RSI(14) on 15m bars is above 65.00",
@@ -254,7 +257,8 @@ it("sets an alert on a jump in volume and on an average", async () => {
   const runTool = vi.fn(inbox());
   const { user } = setup({ runTool });
   const when = await screen.findByRole("combobox", { name: "When TCS" });
-  await user.selectOptions(when, "Volume jumps");
+  await user.click(when);
+  await user.click(await screen.findByRole("option", { name: "Volume jumps" }));
   const times = screen.getByRole("textbox", { name: "Times average" });
   await user.clear(times);
   await user.type(times, "1{Enter}");
@@ -265,7 +269,8 @@ it("sets an alert on a jump in volume and on an average", async () => {
     "create_alert",
     expect.objectContaining({ trigger: { kind: "volume_jump", multiple: 2.5, interval: "5m" } }),
   );
-  await user.selectOptions(when, "Closes below its average (EMA)");
+  await user.click(when);
+  await user.click(await screen.findByRole("option", { name: "Closes below its average (EMA)" }));
   expect(screen.getAllByRole("textbox")).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Add alert" }));
   expect(runTool).toHaveBeenCalledWith(
@@ -279,6 +284,43 @@ it("sets an alert on a jump in volume and on an average", async () => {
       }),
     }),
   );
+});
+
+it("sets an alert on announcements, on news and on the day's loss", async () => {
+  const runTool = vi.fn(inbox());
+  const { user } = setup({ runTool });
+  const when = await screen.findByRole("combobox", { name: "When TCS" });
+  const all = { tags: [], keywords: [], min_severity: 0, verified_only: false };
+  for (const [option, kind, name] of [
+    ["Company announces something", "announcement", "TCS, New announcement"],
+    ["News bears on it", "news", "TCS, News that bears on it"],
+  ] as const) {
+    await user.click(when);
+    await user.click(await screen.findByRole("option", { name: option }));
+    expect(screen.queryAllByRole("textbox")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Add alert" }));
+    expect(runTool).toHaveBeenCalledWith("create_alert", {
+      name,
+      instrument_id: "NSE:TCS",
+      trigger: { kind: "event", kinds: [kind], ...all },
+      repeat: "every",
+    });
+  }
+  await user.click(when);
+  await user.click(await screen.findByRole("option", { name: "The account loses in a day" }));
+  const share = screen.getByRole("textbox", { name: "% of the limit" });
+  expect(share).toHaveValue("80");
+  await user.clear(share);
+  await user.type(share, "101{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("above 0, up to 100");
+  await user.clear(share);
+  await user.type(share, "50{Enter}");
+  expect(runTool).toHaveBeenCalledWith("create_alert", {
+    name: "Account, Today's loss reaches 50.00% of the daily limit",
+    instrument_id: null,
+    trigger: { kind: "daily_loss", pct_of_limit: 50 },
+    repeat: "every",
+  });
 });
 
 const Count = () => <output>{String(useUnreadAlerts())}</output>;

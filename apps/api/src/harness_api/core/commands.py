@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
 import httpx
+from harness.money import Rupees
 from harness.paper import OrderTicket, TradingState
 from harness.risk import RiskLimits
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,6 +32,22 @@ class PlaceOrder(_Model):
 class CancelOrder(_Model):
     type: Literal["CancelOrder"] = "CancelOrder"
     order_id: str = Field(min_length=1, max_length=64)
+
+
+class ModifyOrder(_Model):
+    """What is None stays as it is."""
+
+    type: Literal["ModifyOrder"] = "ModifyOrder"
+    order_id: str = Field(min_length=1, max_length=64)
+    quantity: int | None = None
+    price: Rupees | None = None
+    trigger_price: Rupees | None = None
+
+
+class ResetAccount(_Model):
+    type: Literal["ResetAccount"] = "ResetAccount"
+    starting_cash: Rupees = Field(gt=0)
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class SetTradingState(_Model):
@@ -58,7 +75,14 @@ class Refresh(_Model):
 
 
 Command = Annotated[
-    PlaceOrder | CancelOrder | SetTradingState | SetLimits | ConfirmDraft | Refresh,
+    PlaceOrder
+    | ModifyOrder
+    | CancelOrder
+    | SetTradingState
+    | SetLimits
+    | ResetAccount
+    | ConfirmDraft
+    | Refresh,
     Field(discriminator="type"),
 ]
 

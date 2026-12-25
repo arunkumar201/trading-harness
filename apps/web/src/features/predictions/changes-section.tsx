@@ -86,7 +86,11 @@ export function ChangesSection({ ticker, impacts, announcements, mark }: Props) 
       />
       <QueryNote query={announcements} what="announcements" />
       {told && !told.length && (
-        <p className="text-muted-foreground">No announcements by {ticker}.</p>
+        <p className="text-muted-foreground">
+          {announcements.data?.meta.loaded === false
+            ? "No company announcements are loaded yet."
+            : `No announcements by ${ticker}.`}
+        </p>
       )}
       {told && told.length > 0 && (
         <ul aria-label="Newest announcements" className="flex flex-col gap-1">

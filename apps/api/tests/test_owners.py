@@ -160,6 +160,9 @@ async def test_a_draft_answers_only_whoever_asked_for_it(connect: Connect) -> No
     async with everyone(connect) as who:
         made = (await tool(who["asha"], "draft_paper_order", **ORDER)).json()["data"]["draft"]
         made, seen = made["id"], {"draft_hash": made["draft_hash"]}
+        for name in (*MAKERS, "guest"):
+            listed = (await who[name].get(DRAFTS)).json()["drafts"]
+            assert [d["id"] for d in listed] == ([made] if name == "asha" else []), name
         for name in ("ravi", "boss", "owner", "script"):
             for method, end in (("POST", "/confirm"), ("DELETE", "")):
                 missing = await who[name].request(method, f"{DRAFTS}/nope{end}", json=seen)

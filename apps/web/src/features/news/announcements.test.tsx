@@ -1,5 +1,5 @@
-import { screen, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { act, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { AnnouncementFeed, FeedAnnouncement } from "@/api/types";
@@ -29,6 +29,7 @@ const answer = (
     as_of: "2026-12-22T00:00:00+05:30",
     synthetic: false,
     rejected: 0,
+    loaded: true,
     issues: [],
     ...meta,
   },
@@ -44,6 +45,29 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/");
   useNewsSettings.setState({ stocks: "all" });
   usePreferences.setState({ ...usePreferences.getInitialState(), watchlist: [] }, true);
+});
+
+afterEach(() => void vi.useRealTimers());
+
+it("asks for new announcements every two minutes", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const getAnnouncementFeed = vi
+    .fn<HarnessApi["getAnnouncementFeed"]>()
+    .mockResolvedValueOnce(answer([item("Results on Friday")]))
+    .mockResolvedValue(answer([item("Wins a contract"), item("Results on Friday")]));
+  await open(getAnnouncementFeed);
+  expect(await screen.findByText("Results on Friday")).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(110_000));
+  expect(screen.queryByText("Wins a contract")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(await screen.findByText("Wins a contract")).toBeVisible();
+});
+
+it("says when no announcements are loaded, and blames no company", async () => {
+  const issues = ["No company announcements are loaded yet."];
+  await open(() => Promise.resolve(answer([], { loaded: false, issues })));
+  expect(await screen.findByText("Announcements are not loaded")).toBeVisible();
+  expect(screen.queryByText(/No announcements by/)).toBeNull();
 });
 
 it("shows what every company told NSE, and only the one on the chart when asked", async () => {
