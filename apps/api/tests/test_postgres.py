@@ -24,7 +24,7 @@ from harness_api.auth.two_step import code_at
 from harness_api.context import FIRST_ORGANISATION
 from harness_api.db import create_engine, create_sessions, downgrade, migrate
 from harness_api.integrations.switches import Switches
-from harness_api.organisations import Organisations
+from harness_api.organisations import CompanySettings, Organisations
 from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
 from harness_api.tenancy import SHARED
@@ -602,6 +602,29 @@ async def test_the_apps_login_can_not_open_the_lock(owner: AsyncEngine) -> None:
     finally:
         await app.dispose()
         await run(owner, "DROP ROLE test_app")
+
+
+async def test_a_company_and_the_operator_change_it_at_once(
+    as_role: dict[str, AsyncEngine],
+) -> None:
+    """Both take the row of the company and the end of the log. In two orders they would wait for
+    each other, and PostgreSQL would end one of them."""
+
+    class Slow(Audit):
+        async def add(self, *args: Any, **options: Any) -> None:
+            await super().add(*args, **options)
+            await asyncio.sleep(0.3)
+
+    sessions = create_sessions(as_role["harness_api"])
+    organisations = Organisations(sessions, Slow("test"))
+
+    async def set_settings() -> None:
+        await asyncio.sleep(0.1)  # the operator is in the middle of it
+        await organisations.set_settings(CompanySettings("IN", "NSE", "INR", "Asia/Kolkata"))
+
+    changed, _ = await asyncio.gather(organisations.change("default", name="New"), set_settings())
+    assert changed.name == "New"
+    assert (await verify(sessions)).rows == 2
 
 
 async def test_every_customers_table_is_locked(owner: AsyncEngine) -> None:

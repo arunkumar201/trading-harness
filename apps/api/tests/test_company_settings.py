@@ -132,6 +132,15 @@ async def test_one_company_changes_only_its_own(
         assert await is_answered(other) and not await is_answered(first)
 
 
+async def test_the_trades_of_another_company_lock_nothing(connect: Connect) -> None:
+    async with two(connect) as (first, other):
+        order = {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}
+        assert (await first.post("/api/v1/paper/orders", json=order)).is_success
+        await first.next_session()
+        assert (await first.get(PATH)).json()["currency_locked"] is not None
+        assert (await other.get(PATH)).json()["currency_locked"] is None
+
+
 async def test_companies_from_before_are_in_india(database_url: str) -> None:
     engine = create_engine(database_url)
     await migrate(engine, "0115")
