@@ -20,6 +20,7 @@ from .alerts.rules import (
     AlertSpec,
     DailyLoss,
     EventMatch,
+    ForecastChange,
     InstrumentId,
     Interval,
     VolumeJump,
@@ -131,8 +132,9 @@ class MonitoringTools:
             MonitoringTool(
                 "create_alert",
                 "Create an alert on a price level, a percent move, a volume jump, a technical"
-                " indicator, a company announcement, news, a stopped price feed or the day's loss."
-                " It only notifies; it never places an order. Instruments look like NSE:RELIANCE.",
+                " indicator, a company announcement, news, a stopped price feed, the day's loss or"
+                " a changed forecast. It only notifies; it never places an order. Instruments look"
+                " like NSE:RELIANCE.",
                 AlertSpec,
                 self._create,
                 changes_state=True,
@@ -246,8 +248,16 @@ class MonitoringTools:
             raise MonitoringToolError(
                 "That alert could never fire: announcements and news are linked to NSE shares only."
             )
-        # News and the account need no price.
-        needs_price = not isinstance(spec.trigger, EventMatch | DailyLoss)
+        if (
+            isinstance(spec.trigger, ForecastChange)
+            and spec.instrument_id
+            and not spec.instrument_id.startswith("NSE:")
+        ):
+            raise MonitoringToolError(
+                "That alert could never fire: forecasts are made for NSE shares only."
+            )
+        # News, the account and forecasts need no price.
+        needs_price = not isinstance(spec.trigger, EventMatch | DailyLoss | ForecastChange)
         if self._closes_only and needs_price and not works_on_closes(spec.trigger):
             raise MonitoringToolError(
                 "That alert could never fire: this app checks prices once a day, on the close."

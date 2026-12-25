@@ -798,7 +798,9 @@ export type AlertTrigger =
     }
   | { kind: "stale_feed"; seconds: number }
   /** `pct_of_limit` is a percentage of the daily loss limit. */
-  | { kind: "daily_loss"; pct_of_limit: number };
+  | { kind: "daily_loss"; pct_of_limit: number }
+  /** A forecast that turns, or whose chance of a gain moves by `points` percentage points. */
+  | { kind: "forecast_change"; points: number };
 
 export interface ServerAlert {
   id: string;
