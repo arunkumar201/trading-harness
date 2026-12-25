@@ -12,6 +12,7 @@ account is HALTED and says why.
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -165,7 +166,7 @@ class PaperService:
         self._saved: tuple[int, State] | None = None
         self._finished = FinishedOrders()
         """Used under ``_lock`` only."""
-        self._reading = asyncio.Lock()
+        self._reading: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._next_read: dict[str, asyncio.Future[Any]] = {}
         # Set by ``core``: the last step before a commit, which refuses a writer without the lease.
         self.fence: Step | None = None
@@ -244,7 +245,7 @@ class PaperService:
     # --- using the account ----------------------------------------------------------------------
 
     async def _together[R](self, what: str, read: Callable[[], Awaitable[R]]) -> R:
-        """Run ``read`` once for everybody who asks for ``what`` while another read is going on.
+        """Run ``read`` once for everybody who asks for ``what`` while another read of it goes on.
 
         Everyone gets a read that began after they asked, so it has every order that was saved by
         then, just as with a read of their own. Nothing is kept for whoever asks later.
@@ -254,7 +255,7 @@ class PaperService:
         if shared is None:
 
             async def run() -> R:
-                async with self._reading:
+                async with self._reading[what]:
                     del self._next_read[what]  # from here on it may miss what is saved next
                     return await read()
 

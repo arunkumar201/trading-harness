@@ -78,6 +78,28 @@ async def test_a_shared_read_has_every_order_saved_before_it_was_asked_for(
         assert [order.symbol for order in seen.orders] == ["ZELQORA"]
 
 
+async def test_a_slow_equity_curve_does_not_hold_up_the_account(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paper = client.services.paper
+    began, go = threading.Event(), threading.Event()
+
+    def slow(*_: Any, **__: Any) -> None:
+        began.set()
+        assert go.wait(10)
+
+    monkeypatch.setattr("harness_api.paper.paper_performance", slow)
+    curve = asyncio.create_task(paper.performance())
+    try:
+        assert await asyncio.to_thread(began.wait, 10)
+        async with asyncio.timeout(5):
+            assert (await paper.snapshot()).cash > 0 and await paper.risk()
+        assert not curve.done()
+    finally:
+        go.set()
+        await curve
+
+
 async def test_one_that_gives_up_leaves_the_read_to_the_others(
     client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
