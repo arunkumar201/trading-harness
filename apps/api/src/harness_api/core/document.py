@@ -62,7 +62,8 @@ def finished(order: Mapping[str, Any]) -> bool:
 
 
 def finished_in(state: Mapping[str, Any]) -> dict[str, State]:
-    return {order["id"]: order for order in state.get("orders", ()) if finished(order)}
+    """The same for all of them, written out because each change of an account asks it."""
+    return {o["id"]: o for o in state.get("orders", ()) if o.get("state") in _ENDS}
 
 
 def split(state: State) -> State:
@@ -70,7 +71,7 @@ def split(state: State) -> State:
     return {
         **state,
         "version": VERSION,
-        "orders": [order for order in state["orders"] if not finished(order)],
+        "orders": [order for order in state["orders"] if order.get("state") not in _ENDS],
         "order_ids": [order["id"] for order in state["orders"]],
     }
 

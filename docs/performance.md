@@ -105,7 +105,25 @@ core, and only there. Send goes up too, because `market` waits for Redis before 
   saved account, its rules and its limits are the same: a test runs random orders both ways and compares every
   answer, event and saved state. PostgreSQL also packs the account with `lz4`.
 - **Each order wrote all finished ones again,** about 500 kB. They now have rows of their own, and the saved
-  account only names them (`harness_api/core/document.py`, which also says how to go back a version).
+  account only names them (`harness_api/core/document.py`, which also says how to go back a version). See below.
+
+### Finished orders in rows of their own
+
+25 December 2026, four virtual processors, PostgreSQL 16, with little else running. Before is commit `395eb40c`. Milliseconds
+without HTTP (`tests/load/orders.py`), the median of eight runs of 100 orders each, before and after in turn:
+
+| The account holds | Before, p50 and p95 | After, p50 and p95 |
+|---|---|---|
+| no finished order | 20.5 and 22.5 | 20.1 and 22.0 |
+| 1,000 cancelled and refused ones | 28.6 and 33.0 | 21.9 and 23.6 |
+| **how many times as long** | 1.40 and 1.47 | **1.09 and 1.07**, target 1.2: met |
+
+The single runs were 1.01 to 1.22 times as long at p50, and 1.35 to 1.49 before.
+
+**1,000 filled orders are still above 1.2,** because of the ledger and not of the orders. It keeps its last 250
+entries in full and the ids of all older fills in the account. With those an order took 1.27 times as long as with
+one filled order, and 1.57 times before. With 1,000 fills on one day, which the ledger all keeps until the
+next session, it was 2.2 times. The way the ledger is kept was left as it is.
 
 ## Rust: not yet
 

@@ -77,6 +77,8 @@ _UNKNOWN_OUTCOME = (
 )
 _FREEDOM = {"HALTED": 0, "REDUCING": 1, "ACTIVE": 2}
 State = dict[str, Any]
+Touched = tuple[State | None, State]
+"""A saved order before a change and after it. None: it is new."""
 Step = Callable[[AsyncSession], Awaitable[None]]
 
 
@@ -530,9 +532,12 @@ class PaperService:
                                 _only_a_person_loosens(before, after)
                                 _only_an_admin_changes_limits(before, after)
                                 _only_an_admin_resets(before, after)
+                                touched = _touched(before, after, events)
+                                ended = document.finished_in(after)
+                                await self._copy_orders(session, touched, ended)
                                 await self._record(session, version + 1, before, after, events)
                                 await self._write_audit(
-                                    session, action, reason, before, after, events
+                                    session, action, reason, before, after, touched
                                 )
                             if last is not None:
                                 await last(session, outcome)
@@ -544,7 +549,7 @@ class PaperService:
                             reach("after_commit")
                             if changed:
                                 self._saved = (version + 1, after)
-                                self._in_rows = document.finished_in(after)
+                                self._in_rows = ended
                                 self._on_commit()
                             return outcome
                         await session.rollback()
@@ -654,7 +659,6 @@ class PaperService:
         after: State,
         events: list[DomainEvent],
     ) -> None:
-        await self._copy_orders(session, before, after, events)
         trace_id = caller().trace_id or None
         if self.repository is not None:
             await self.repository.save(session, version, before, after, events, trace_id)
@@ -698,10 +702,9 @@ class PaperService:
         reason: str | None,
         before: State | None,
         after: State,
-        events: list[DomainEvent],
+        touched: list[Touched],
     ) -> None:
         with_limits = _limits_changed(before, after)
-        touched = _touched(before, after, events)
         if reason is None:
             reason = next((r for _, order in touched if (r := order.get("reason"))), None)
         await self._audit.add(
@@ -717,21 +720,16 @@ class PaperService:
         )
 
     async def _copy_orders(
-        self,
-        session: AsyncSession,
-        before: State | None,
-        after: State,
-        events: list[DomainEvent],
+        self, session: AsyncSession, touched: list[Touched], ended: dict[str, State]
     ) -> None:
-        """Write each order that changed. A finished one is only here from now on."""
-        touched = _touched(before, after, events)
+        """Write each order that changed. The ``ended`` ones are only here from now on."""
         added = [new for old, new in touched if old is None]
         changed = [new for old, new in touched if old is not None]
         written = {new["id"] for _, new in touched}
         unsure = [
             order
-            for order in document.finished_in(after).values()
-            if order["id"] not in self._in_rows and order["id"] not in written
+            for order_id, order in ended.items()
+            if order_id not in self._in_rows and order_id not in written
         ]
         if unsure:  # they are still in the document, and leave it with this save
             rows = await document.copies(session, self.account_id, [o["id"] for o in unsure])
@@ -775,9 +773,7 @@ def _sessions_started(events: Iterable[DomainEvent]) -> list[State]:
     return [event.payload for event in events if event.type == "SessionStarted"]
 
 
-def _touched(
-    before: State | None, after: State, events: Iterable[DomainEvent]
-) -> list[tuple[State | None, State]]:
+def _touched(before: State | None, after: State, events: Iterable[DomainEvent]) -> list[Touched]:
     """Each order that is new or changed, with what it was before.
 
     A full account may forget an order in the very change that ended it. Only the events have it.

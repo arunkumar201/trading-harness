@@ -75,6 +75,7 @@ from harness.markets import US_MARKETS
 from harness.money import PAISE, ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
+    WORKING,
     FillsIn,
     IllegalTransition,
     Order,
@@ -132,12 +133,12 @@ class FinishedOrders:
         states: list[Any] = []
         finished: dict[str, tuple[dict[str, Any], Order]] = {}
         for order in orders:
-            if TRANSITIONS[order.state]:  # it may still change
-                states.append(order.to_state())
-                continue
             known = self._known.get(order.id)
             if known is None or known[1] is not order:
                 known = (order.to_state(), order)
+                if TRANSITIONS[order.state]:  # it may still change
+                    states.append(known[0])
+                    continue
             finished[order.id] = known
             states.append(known[0])
         self._known = finished
@@ -1448,7 +1449,7 @@ class PaperAccount:
         return exposure, sectors, reserved
 
     def _working(self) -> list[Order]:
-        return [o for o in self._book.orders.values() if o.working]
+        return [o for o in self._book.orders.values() if o.state in WORKING]
 
     def _settled_on(self, now: datetime, day: date) -> date:
         """The day whose settled shares an order for ``day`` can sell. An order from the evening is
@@ -1554,13 +1555,16 @@ class PaperAccount:
             if entry.fill is not None:
                 order_id = entry.fill.order_id
                 filled[order_id] = filled.get(order_id, 0) + entry.fill.quantity
-        for order in self._book.orders.values():
-            # SUBMITTED is normal while core waits for the adapter. A start settles what is left.
-            unproven = (OrderState.INITIALIZED, OrderState.UNKNOWN)
+        # SUBMITTED is normal while core waits for the adapter. A start settles what is left.
+        unproven, folded = (OrderState.INITIALIZED, OrderState.UNKNOWN), self._ledger.folded
+        for order in self._book.orders.values():  # up to KEEP_ORDERS, on every load
             if order.state in unproven:
                 compare(f"order {order.id}", "a proven outcome", order.state.value)
-            if order.last_fill is None or order.last_fill > self._ledger.folded:
-                compare(f"order {order.id} filled", filled.get(order.id, 0), order.filled_quantity)
+            shares = filled.get(order.id, 0)
+            if shares != order.filled_quantity and (
+                order.last_fill is None or order.last_fill > folded
+            ):
+                compare(f"order {order.id} filled", shares, order.filled_quantity)
             if order.state is OrderState.FILLED:
                 compare(f"order {order.id} remaining", 0, order.remaining)
 
