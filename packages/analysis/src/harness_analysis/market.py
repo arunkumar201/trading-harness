@@ -12,6 +12,7 @@ from typing import Protocol
 
 from harness.calendar import IST
 from harness_market import Flag, LiveHub, Quote, TimeBar
+from harness_market import Quality as FeedQuality
 
 from harness_analysis.engine import SESSION_MINUTES
 from harness_analysis.types import LiveQuote, Quality
@@ -20,13 +21,18 @@ PROFILE_DAYS = 5
 
 
 def to_live_quote(quote: Quote, sequence: int) -> LiveQuote:
+    quality = Quality.SIMULATED if Flag.SYNTHETIC in quote.flags else Quality.OK
+    if quote.quality is FeedQuality.STALE:  # the feed lost its connection: not a price of now
+        quality = Quality.STALE
+    elif quote.quality is FeedQuality.SUSPECT:  # the engine leaves it out
+        quality = Quality.SUSPECT
     return LiveQuote(
         instrument=str(quote.instrument),
         last=float(quote.price),
         ts=quote.exchange_ts,
         sequence=sequence,
         day_volume=quote.day_volume,
-        quality=Quality.SIMULATED if Flag.SYNTHETIC in quote.flags else Quality.OK,
+        quality=quality,
         price_jump=Flag.PRICE_JUMP in quote.flags,
     )
 

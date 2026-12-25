@@ -48,6 +48,10 @@ class UnknownSymbol(ToolError):
     """The provider has no such symbol."""
 
 
+class NoPrices(ToolError):
+    """The store holds no daily prices at all."""
+
+
 @runtime_checkable
 class MarketDataProvider(Protocol):
     name: str

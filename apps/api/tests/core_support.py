@@ -137,8 +137,10 @@ class ReplayedCore:
         ticket = OrderTicket(symbol=STOCK, side=side, quantity=quantity)  # type: ignore[arg-type]
         return await self.client.send(PlaceOrder(ticket=ticket), key)
 
-    async def crash_at(self, point: Point) -> None:
-        (await self.http.post(f"/test/crash/{point}")).raise_for_status()
+    async def crash_at(self, point: Point, filling: bool = False) -> None:
+        """``filling``: only when the point is reached while orders are being filled."""
+        params = {"filling": filling}
+        (await self.http.post(f"/test/crash/{point}", params=params)).raise_for_status()
 
     async def dead(self) -> None:
         assert self.process is not None

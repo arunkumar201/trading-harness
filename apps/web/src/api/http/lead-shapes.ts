@@ -3,6 +3,7 @@ import type {
   IdeaBriefs,
   IdeaPoint,
   Lead,
+  LeadEvenings,
   LeadRecord,
   LeadRecordRow,
   LeadResult,
@@ -49,6 +50,7 @@ export const leadRecord = object<LeadRecord>({
   synthetic: flag,
   needed: number,
   count: number,
+  evenings: object<LeadEvenings>({ saved: number, expected: number, missing: list(text) }),
   totals: list(
     object<LeadTotal>({
       horizon: number,

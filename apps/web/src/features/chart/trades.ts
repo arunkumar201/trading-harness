@@ -1,4 +1,4 @@
-import type { AccountSnapshot, Bar, Money, Side, Timeframe } from "@/api/types";
+import type { AccountSnapshot, BacktestTrade, Bar, Money, Side, Timeframe } from "@/api/types";
 import { formatPrice, formatQuantity } from "@/lib/format";
 import { toNumber } from "@/lib/money";
 
@@ -10,6 +10,8 @@ export interface Trade {
   placedAt: string;
   /** Null when the backend doesn't know it, as for orders from before it was kept. */
   filledAt: string | null;
+  /** What the mark says in place of B or S. */
+  label?: string;
 }
 
 export interface PriceLevel {
@@ -24,6 +26,22 @@ export interface PaperActivity {
   levels: PriceLevel[];
   /** The holding and each waiting order in words: a market order has no price to draw a line at. */
   notes: string[];
+}
+
+/** The buy and the sale of a backtest's trade. It fills at the close, 15:30 in India. */
+export function backtestMarks({
+  quantity,
+  entry_day,
+  exit_day,
+}: Pick<BacktestTrade, "quantity" | "entry_day" | "exit_day">): Trade[] {
+  const mark = (side: Side, label: string, day: string): Trade => {
+    const at = `${day}T15:30:00+05:30`;
+    return { side, label, quantity, placedAt: at, filledAt: at };
+  };
+  return [
+    mark("BUY", "Entry", entry_day),
+    ...(exit_day === null ? [] : [mark("SELL", "Exit", exit_day)]),
+  ];
 }
 
 export interface TradeMarker {
@@ -108,7 +126,7 @@ function barForFill(filledAt: string, bars: readonly Bar[], timeframe: Timeframe
 }
 
 /**
- * One marker per bar and side, oldest first, as the chart library needs them.
+ * One marker per bar, side and label, oldest first, as the chart library needs them.
  * shortcut: an order that fills in parts over several sessions is marked in the last one, show each
  * fill when the backend lists them.
  */
@@ -117,23 +135,24 @@ export function tradeMarkers(
   bars: readonly Bar[],
   timeframe: Timeframe,
 ): TradeMarker[] {
-  const totals = new Map<string, { time: number; side: Side; quantity: number }>();
-  for (const { side, quantity, placedAt, filledAt } of trades) {
+  const totals = new Map<string, TradeMarker & { quantity: number }>();
+  for (const { side, quantity, placedAt, filledAt, label } of trades) {
     const time =
       filledAt === null
         ? barForTrade(placedAt, bars, timeframe)
         : barForFill(filledAt, bars, timeframe);
     if (time === null) continue;
-    const key = `${time}-${side}`;
-    const total = totals.get(key) ?? { time, side, quantity: 0 };
+    const text = label ?? (side === "BUY" ? "B" : "S");
+    const key = `${time}-${side}-${text}`;
+    const total = totals.get(key) ?? { time, side, text, quantity: 0 };
     total.quantity += quantity;
     totals.set(key, total);
   }
   return [...totals.values()]
     .sort((a, b) => a.time - b.time)
-    .map(({ time, side, quantity }) => ({
+    .map(({ time, side, text, quantity }) => ({
       time,
       side,
-      text: `${side === "BUY" ? "B" : "S"} ${formatQuantity(quantity)}`,
+      text: `${text} ${formatQuantity(quantity)}`,
     }));
 }

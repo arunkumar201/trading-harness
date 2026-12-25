@@ -76,7 +76,7 @@ async def test_a_migration_that_stops_half_way_can_run_again(database_url: str) 
 
 def test_the_migrations_are_one_line() -> None:
     scripts = ScriptDirectory.from_config(alembic_config())
-    assert scripts.get_heads() == ["0114"]
+    assert scripts.get_heads() == ["0115"]
     assert not [one.revision for one in scripts.walk_revisions() if one.is_merge_point]
 
 

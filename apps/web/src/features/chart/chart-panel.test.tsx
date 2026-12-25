@@ -2,6 +2,8 @@ import { act, configure, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi, type QuoteStreamHandlers } from "@/api/client";
+import { createHttpApi } from "@/api/http";
+import { eventStream, fakeBackend, META } from "@/api/http/fake-backend";
 import type { Bar, Timeframe, WorldEvent } from "@/api/types";
 import { makeAccount, makeQuote, renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
@@ -15,6 +17,7 @@ vi.mock("lightweight-charts", () => import("./fake-chart-library"));
 
 const START = day("2026-12-22") - 299 * 86_400;
 const BARS: Bar[] = Array.from({ length: 300 }, (_, i) => makeBar(START + i * 86_400, 100 + i));
+const indexOf = (date: string) => BARS.findIndex(({ time }) => time === day(date));
 const NOON = day("2026-12-22") * 1000 + 6 * 3_600_000;
 
 /** Unix seconds, so many minutes after 10:00 in India. */
@@ -63,6 +66,7 @@ afterEach(() => configure({ reactStrictMode: false }));
 
 beforeEach(() => {
   charts.length = 0;
+  useIntents.setState({ chartTrade: null });
   usePreferences.setState({ symbol: "TCS", timeframe: "1d" });
   useChartSettings.setState(useChartSettings.getInitialState());
 });
@@ -80,6 +84,35 @@ const story = (id: string, occurred_at: string | null, title = `Story ${id}`): W
   linked_stocks: 1,
   impacts: [],
 });
+
+/** A candle for each of these minutes, closing at 100 plus the minute. */
+const minuteBars = (minutes: number[]) =>
+  minutes.map((minute) => makeBar(at(minute), 100 + minute));
+
+/** A 1 or 5 minute chart on a backend whose stream the test speaks for. */
+async function live(timeframe: Timeframe, getBars: HarnessApi["getBars"]) {
+  usePreferences.setState({ timeframe });
+  let handlers: QuoteStreamHandlers | undefined;
+  const streamQuotes: HarnessApi["streamQuotes"] = (_, next) => {
+    handlers = next;
+    return () => {};
+  };
+  renderPanel(<ChartPanel />, backend({ getBars, streamQuotes }));
+  await ready();
+  await waitFor(() => expect(handlers).toBeDefined());
+  const price = (minute: number, last: number) =>
+    act(() => {
+      handlers?.onState("live");
+      const quote = makeQuote("TCS", last, { time: at(minute) * 1000 });
+      handlers?.onQuotes({ quotes: [quote], meta: SAMPLE_META });
+    });
+  const correct = (minute: number, close: number, symbol = "TCS") =>
+    act(async () => {
+      const bar = makeBar(at(minute), close);
+      handlers?.onCorrected?.({ symbol, interval: "1m", bar });
+    });
+  return { price, correct };
+}
 
 describe("ChartPanel", () => {
   it("names the symbol and sums the chart up for a screen reader", async () => {
@@ -100,6 +133,57 @@ describe("ChartPanel", () => {
     expect(screen.getByRole("button", { name: "Buy TCS BSE" })).toBeVisible();
     await ready();
     expect(canvas()).toHaveAccessibleName("TCS BSE daily chart, last price 399.00");
+  });
+
+  it("opens at a backtest's trade, with its entry and exit marked", async () => {
+    const trade = {
+      symbol: "TCS",
+      quantity: 7,
+      entry_day: "2026-04-06",
+      entry_price: "138.50",
+      exit_day: "2026-05-06",
+      exit_price: "170.25",
+      charges: "3.00",
+      net_profit: "200.00",
+    };
+    const { user, tick } = renderPanel(<ChartPanel />, backend());
+    await ready();
+    act(() => useIntents.getState().showTrade(trade));
+    const { time } = lastChart();
+    expect(time.setVisibleLogicalRange).toHaveBeenCalledTimes(1);
+    const { from, to } = time.getVisibleLogicalRange();
+    expect([from, to]).toEqual([indexOf("2026-04-06") - 10, indexOf("2026-05-06") + 10]);
+    const marks = () => seriesOf("Candlestick")[0]?.markers.map(({ text }) => text);
+    expect(seriesOf("Candlestick")[0]?.markers.slice(0, 2)).toEqual([
+      expect.objectContaining({ text: "Entry 7", time: day("2026-04-06") }),
+      expect.objectContaining({ text: "Exit 7", time: day("2026-05-06") }),
+    ]);
+    // The person's own paper order keeps its mark.
+    await waitFor(() => expect(marks()).toEqual(["Entry 7", "Exit 7", "B 10"]));
+    expect(
+      screen.getByText(/Backtest trade, not a paper order: 7 TCS, in .* at 138\.50/),
+    ).toBeVisible();
+    expect(screen.queryByText(/The chart starts after/)).not.toBeInTheDocument();
+
+    // Live prices leave the view alone, and hiding the trade takes its marks away.
+    tick(makeQuote("TCS", 412.5, { time: NOON }));
+    expect(time.setVisibleLogicalRange).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Hide trade" }));
+    expect(marks()).toEqual(["B 10"]);
+
+    act(() => useIntents.getState().showTrade({ ...trade, entry_day: "2020-01-06" }));
+    expect(screen.getByText(/The chart starts after this trade began/)).toBeVisible();
+    expect(marks()).toEqual(expect.arrayContaining(["Exit 7", "B 10"]));
+    const old = { ...trade, entry_day: "2020-01-06", exit_day: "2020-02-10" };
+    act(() => useIntents.getState().showTrade(old));
+    expect(
+      screen.getByText(/This trade ended before the chart starts, so it is not marked\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/The chart starts after/)).not.toBeInTheDocument();
+    expect(marks()).toEqual(["B 10"]);
+    // Another stock has none of it.
+    act(() => usePreferences.getState().setSymbol("INFY"));
+    expect(screen.queryByText(/Backtest trade/)).not.toBeInTheDocument();
   });
 
   it("puts live prices on the last bar without loading the data again", async () => {
@@ -170,6 +254,85 @@ describe("ChartPanel", () => {
         [15, 115],
         [20, 120],
         [25, 126],
+      ]),
+    );
+  });
+
+  it("puts a corrected one-minute candle in place of the old one, or adds it", async () => {
+    const getBars = vi.fn<HarnessApi["getBars"]>((symbol, timeframe) =>
+      barsOf(symbol, timeframe, minuteBars([0, 1])),
+    );
+    const { price, correct } = await live("1m", getBars);
+    price(3, 103);
+    price(4, 104);
+    // One from the backend, one built here, and one that was never seen.
+    await correct(1, 201);
+    await correct(3, 203);
+    await correct(2, 202);
+    await correct(0, 999, "INFY");
+    expect(candles()).toEqual([
+      [0, 100],
+      [1, 201],
+      [2, 202],
+      [3, 203],
+      [4, 104],
+    ]);
+    price(4, 105);
+    expect(candles()?.at(-1)).toEqual([4, 105]);
+    expect(getBars).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for larger bars again after a corrected candle", async () => {
+    const getBars = vi
+      .fn<HarnessApi["getBars"]>()
+      .mockImplementationOnce((symbol, timeframe) =>
+        barsOf(symbol, timeframe, [makeBar(at(0), 100), makeBar(at(5), 105)]),
+      )
+      .mockImplementation((symbol, timeframe) =>
+        barsOf(symbol, timeframe, [makeBar(at(0), 200), makeBar(at(5), 105)]),
+      );
+    const { correct } = await live("5m", getBars);
+    await correct(1, 200);
+    await waitFor(() =>
+      expect(candles()).toEqual([
+        [0, 200],
+        [5, 105],
+      ]),
+    );
+    expect(getBars).toHaveBeenCalledTimes(2);
+  });
+
+  it("has every candle once after a lost event of the real stream", async () => {
+    usePreferences.setState({ timeframe: "1m" });
+    const getBars = vi
+      .fn<HarnessApi["getBars"]>()
+      .mockImplementationOnce((symbol, timeframe) => barsOf(symbol, timeframe, minuteBars([0])))
+      .mockImplementation((symbol, timeframe) =>
+        barsOf(symbol, timeframe, minuteBars([0, 1, 2, 3])),
+      );
+    const streams = [eventStream(), eventStream()];
+    const { fetch, calls } = fakeBackend(() => streams[calls.length - 1]?.response ?? "hang");
+    const { streamQuotes } = createHttpApi({ fetch });
+    renderPanel(<ChartPanel />, backend({ getBars, streamQuotes }));
+    await ready();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const send = (stream: number, seq: number, minute: number, last: number) =>
+      act(async () => {
+        const quote = makeQuote("TCS", last, { time: at(minute) * 1000 });
+        streams[stream]?.send("quotes", { seq, quotes: [quote], meta: META });
+      });
+    await send(0, 1, 1, 101);
+    // Number 2, with minute 2, is lost.
+    await send(0, 3, 3, 103);
+    await waitFor(() => expect(calls).toHaveLength(2), { timeout: 3000 });
+    await send(1, 1, 4, 104);
+    await waitFor(() =>
+      expect(candles()).toEqual([
+        [0, 100],
+        [1, 101],
+        [2, 102],
+        [3, 103],
+        [4, 104],
       ]),
     );
   });

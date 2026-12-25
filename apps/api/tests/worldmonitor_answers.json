@@ -1,0 +1,176 @@
+{
+  "note": "MADE BY HAND, NOT RECORDED: no real WorldMonitor was run. Item fields of earthquakes, natural events, UCDP, unrest and quotes follow the OpenAPI description at commit 726cd04f20652e0897104b2a75506b90de6bb090. The envelope, the section names, the news stories and fear-greed are what this app expects and are not in that description. harness_api.worldmonitor.record replaces this file.",
+  "answers": {
+    "news": {
+      "cached_at": "2026-12-22T09:00:00.000Z",
+      "stale": false,
+      "data": {
+        "insights": {
+          "topStories": [
+            {
+              "primaryTitle": "Made-up headline 1",
+              "primarySource": "Made-up source 1",
+              "primaryLink": "https://example.invalid/1",
+              "pubDate": 1798000000000,
+              "category": "economy",
+              "threatLevel": "high",
+              "countryCode": "IN"
+            },
+            {
+              "primaryTitle": "Made-up headline 2",
+              "primarySource": "Made-up source 2",
+              "primaryLink": "not-a-link",
+              "pubDate": "2026-12-21T10:00:00Z",
+              "category": "made-up-category",
+              "threatLevel": "THREAT_LEVEL_MEDIUM",
+              "countryCode": null
+            },
+            {
+              "primaryTitle": "Made-up headline 3"
+            }
+          ]
+        }
+      }
+    },
+    "India news": {
+      "cached_at": "2026-12-22T09:00:00.000Z",
+      "stale": false,
+      "data": {
+        "insights": {
+          "topStories": [
+            {
+              "primaryTitle": "Made-up headline 1",
+              "primarySource": "Made-up source 1",
+              "primaryLink": "https://example.invalid/1",
+              "pubDate": 1798000000000,
+              "category": "economy",
+              "threatLevel": "high",
+              "countryCode": "IN"
+            }
+          ]
+        }
+      }
+    },
+    "earthquakes": {
+      "cached_at": "2026-12-22T09:01:00.000Z",
+      "stale": false,
+      "data": {
+        "earthquakes": {
+          "earthquakes": [
+            {
+              "id": "id-1",
+              "place": "Made-up place 1",
+              "magnitude": 2.5,
+              "occurredAt": 1797999999000,
+              "source": "Made-up source 3",
+              "sourceUrl": "https://example.invalid/2"
+            }
+          ]
+        }
+      }
+    },
+    "hazards": {
+      "cached_at": "2026-12-22T09:01:00.000Z",
+      "stale": false,
+      "data": {
+        "events": {
+          "events": [
+            {
+              "id": "id-2",
+              "title": "Made-up headline 4",
+              "closed": false,
+              "date": 1797999000000,
+              "sourceName": "Made-up source 4",
+              "sourceUrl": "https://example.invalid/3"
+            }
+          ]
+        }
+      }
+    },
+    "conflicts": {
+      "cached_at": "2026-12-22T08:00:00.000Z",
+      "stale": true,
+      "data": {
+        "ucdp-events": {
+          "events": [
+            {
+              "id": "id-3",
+              "country": "Yemen (North Yemen)",
+              "sideA": "Made-up side 1",
+              "sideB": "Made-up side 2",
+              "deathsBest": 3,
+              "dateStart": 1797999995000
+            }
+          ]
+        },
+        "events": {
+          "events": [
+            {
+              "id": "id-4",
+              "title": "Made-up headline 5",
+              "summary": "Made-up headline 6",
+              "severity": "SEVERITY_LEVEL_HIGH",
+              "country": "India",
+              "occurredAt": 1797999990000,
+              "sources": [
+                "Made-up source 5"
+              ],
+              "sourceUrls": [
+                "https://example.invalid/4"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "quotes": {
+      "cached_at": "2026-12-22T09:00:00.000Z",
+      "stale": false,
+      "data": {
+        "stocks-bootstrap": {
+          "quotes": [
+            {
+              "symbol": "SYM1",
+              "name": "Made-up name 1",
+              "price": 4.5,
+              "change": 5.5
+            }
+          ]
+        },
+        "commodities-bootstrap": {
+          "quotes": [
+            {
+              "symbol": "SYM2",
+              "name": "Made-up name 2",
+              "price": 6.5,
+              "change": 7.5
+            }
+          ]
+        },
+        "crypto": {
+          "quotes": [
+            {
+              "symbol": "SYM3",
+              "price": 8,
+              "change": -9.5
+            }
+          ]
+        },
+        "gulf-quotes": {
+          "quotes": [
+            {
+              "symbol": "SYM4",
+              "price": 1.5
+            }
+          ]
+        },
+        "fear-greed": {
+          "composite": {
+            "score": 2,
+            "label": "Fear"
+          }
+        }
+      }
+    }
+  }
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import AsyncIterator
 from datetime import date
 from pathlib import Path
@@ -168,8 +169,9 @@ async def test_without_a_key_the_forecast_shows_its_costs_and_record(store: SqlR
     ]
     assert {c.side for c in by(report, "forecast")} == {"neutral"}
     assert report.removed == []
-    told = [c.text for c in report.claims] + [s.text for s in report.sources] + report.warnings
-    assert not any("57.3" in t for t in told)  # a report gives no odds
+    # Without its timestamps, whose seconds can read 57.3 by chance.
+    whole = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)?", "", report.model_dump_json())
+    assert "57.3" not in whole  # a report gives no odds
 
 
 async def test_a_proven_model_is_not_called_unproven(store: SqlRunStore) -> None:

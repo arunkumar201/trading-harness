@@ -88,7 +88,8 @@ export const test = base.extend<{
               (answer) => answer.ok,
               () => false,
             ),
-          { message: "the backend starts", timeout: 20_000 },
+          // Making the history of hundreds of stocks takes a while.
+          { message: "the backend starts", timeout: settings.STOCKS ? 90_000 : 20_000 },
         )
         .toBe(true);
       await provide({

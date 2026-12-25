@@ -18,6 +18,7 @@ from harness.sample.day import (
 from harness.sample.market import SampleMarket
 from harness.sample.replay import ReplayQuotes
 from harness.sample.trades import SEED, Trade
+from harness.sample.us import UsSampleMarket
 
 __all__ = [
     "DAY",
@@ -28,6 +29,7 @@ __all__ = [
     "ReplayQuotes",
     "SampleMarket",
     "Trade",
+    "UsSampleMarket",
     "read_trades",
     "recorded_day",
 ]

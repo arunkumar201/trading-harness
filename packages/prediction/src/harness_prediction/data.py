@@ -38,6 +38,10 @@ class DataQualityError(ValueError):
     """The input data is wrong in a way that would corrupt training or tests."""
 
 
+class NotEnoughHistory(ValueError):
+    """There are too few sessions to train and test. A horizon like that counts as failed."""
+
+
 class SurvivorshipError(DataQualityError):
     """A stock disappears from the data and nothing says what happened to it."""
 

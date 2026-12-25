@@ -71,3 +71,13 @@ async def test_a_replay_that_cannot_run_is_explained(
 ) -> None:
     with pytest.raises(ToolError, match=message):
         await registry(source).run("replay_backtest", arguments)
+
+
+async def test_a_replay_says_that_early_days_have_no_charge_rates() -> None:
+    early = FrameProvider(frame({name: [100.0] * 4 for name in "ABCDE"}, start="2023-03-30"))
+    data = (await registry(early).run("replay_backtest", {"strategy": "equal_weight"})).data
+    assert data["from"] == "2023-04-03"
+    assert any("no charge rates before 2023-04-01" in w for w in data["warnings"])
+    before = FrameProvider(frame({"A": [100.0] * 4}, start="2022-01-03"))
+    with pytest.raises(ToolError, match="No NSE charge rates for 2022-01-06"):
+        await registry(before).run("replay_backtest", {"strategy": "equal_weight"})

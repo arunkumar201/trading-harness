@@ -13,6 +13,7 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import cached_property
 
 import numpy as np
 import pandas as pd
@@ -21,6 +22,7 @@ from harness.market import (
     Bar,
     DataMeta,
     Instrument,
+    NoPrices,
     Panel,
     ShareAction,
     UnknownSymbol,
@@ -31,6 +33,7 @@ from harness.tools import ToolError
 from oq_data.corporate_actions import adjust_prices, empty_actions
 
 from harness_market.ids import InstrumentId
+from harness_market.listings import ListNames
 from harness_market.providers.base import HistorySource
 from harness_market.reference import NamesFile
 from harness_market.session import IST, MarketCalendar
@@ -123,21 +126,32 @@ class StoredHistory:
         *,
         actions: pd.DataFrame | ShareActionFile | None = None,
         instruments: dict[str, Instrument] | NamesFile | None = None,
+        names: ListNames | None = None,
         exchange: str = "NSE",
         calendar: MarketCalendar | None = None,
         version: str | None = None,
     ) -> None:
-        """``version`` reads one stored dataset version for ever, so a result can be repeated."""
+        """``version`` reads one stored dataset version for ever, so a result can be repeated.
+
+        ``names`` only fills a blank name or ISIN of a stock that has prices."""
         self._version = version
         self.synthetic = store.synthetic
         self._store = store
         self._file = actions if isinstance(actions, ShareActionFile) else None
         self._given = actions.copy() if isinstance(actions, pd.DataFrame) else empty_actions()
         self._details = instruments or {}
+        self._names = names
         self._exchange = exchange
         self._calendar = calendar or MarketCalendar()
         self._cache: tuple[object, _Cached] | None = None
         self._lock = threading.Lock()
+
+    @cached_property
+    def bse(self) -> StoredHistory:
+        """BSE's bars in the same store, by scrip code. No NSE action or name applies to them."""
+        return StoredHistory(
+            self._store, exchange="BSE", calendar=self._calendar, version=self._version
+        )
 
     @property
     def _actions(self) -> pd.DataFrame:
@@ -155,23 +169,32 @@ class StoredHistory:
         details = self._details
         if isinstance(details, NamesFile):
             details = details.details()
-        return [
-            details.get(s) or Instrument(symbol=s, name="", sector="", exchange=self._exchange)
-            for s, rows in cached.by_symbol.items()
-            if rows["date"].iloc[-1] == newest
-        ]
+        listed = self._names.details() if self._names else {}
+        out = []
+        for s, rows in cached.by_symbol.items():
+            if rows["date"].iloc[-1] != newest:
+                continue
+            found = details.get(s)
+            found = found or Instrument(symbol=s, name="", sector="", exchange=self._exchange)
+            if s in listed and not (found.name and found.isin):
+                name, isin = listed[s]
+                blanks = {"name": found.name or name, "isin": found.isin or isin or None}
+                found = found.model_copy(update=blanks)
+            out.append(found)
+        return out
 
     def every_symbol(self) -> list[str]:
         """Also the stocks that no longer trade, which a fair test of the past must hold."""
         return list(self._load().by_symbol)
 
+    def last_dates(self) -> dict[str, date]:
+        """The day of every symbol's newest bar, also of one that no longer trades."""
+        return {s: rows["date"].iloc[-1].date() for s, rows in self._load().by_symbol.items()}
+
     def last_session(self) -> date:
         newest = self._load().newest
         if newest is None:
-            raise ToolError(
-                "No daily prices are stored yet, so nothing can be shown. "
-                "Whoever runs this server can load them."
-            )
+            raise NoPrices("No daily prices loaded yet. Load past days in the Data panel.")
         return newest
 
     def meta(self) -> DataMeta:

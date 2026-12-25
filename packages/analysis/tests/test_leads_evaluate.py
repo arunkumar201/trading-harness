@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pandas as pd
 import pytest
-from harness.charges import SCHEDULES, charges_for
+from harness.charges import SCHEDULES, NoRates, charges_for
 from harness.domain import ChargeableTrade, InstrumentId, Price, Quantity
 from harness.market import DataMeta, Panel, SyntheticProvider
 from harness_analysis.leads import Lead, Picks
@@ -165,6 +165,22 @@ def test_only_the_days_asked_for_are_tested() -> None:
     assert (report.first, report.last, report.days, report.quiet_days) == (DAYS[2], DAYS[4], 3, 3)
     with pytest.raises(ValueError, match="no session"):
         evaluate(rule, panel, meta(), start=date(2027, 1, 1))
+
+
+def test_no_day_without_charge_rates_is_tested_and_the_report_says_so() -> None:
+    panel = made({"A": [100.0] * 8})
+    # 1 April 2023 was a Saturday, so the fourth of these days is the first with rates.
+    index = pd.bdate_range("2023-03-29", periods=8)
+    early = {name: values.set_axis(index) for name, values in panel.items()}
+    report = evaluate(always("A"), early, meta(), horizons=(1,))
+    assert (report.first, report.days) == (date(2023, 4, 3), 5)
+    assert "There are no charge rates before 2023-04-01, so no earlier day is tested." in (
+        report_text(report)
+    )
+    with pytest.raises(NoRates, match="No NSE charge rates for 2023-03-30"):
+        evaluate(always("A"), early, meta(), end=date(2023, 3, 30))
+    with pytest.raises(NoRates):
+        lead_return(early, "NSE:A", date(2023, 3, 29), 1)
 
 
 def _tomorrows_best(panel: Panel, day: date, announcements: Sequence[Announcement]) -> Picks:
