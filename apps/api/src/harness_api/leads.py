@@ -6,16 +6,19 @@ changed or removed by hand is found.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 import orjson
+from harness.market import MarketDataProvider
 from harness_analysis.leads import LeadDay
 from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from harness_api import schemas
 from harness_api.db import LeadDayRow, Sessions
 
 _LOCK = 7_203_120
@@ -94,6 +97,36 @@ class LeadStore:
                     return count
                 previous = row.hash
         return None
+
+
+async def view(
+    store: LeadStore, provider: MarketDataProvider, day: date | None = None
+) -> schemas.LeadsView:
+    """The list of ``day``, or the newest, as people and the assistant read it."""
+    synthetic = provider.synthetic
+    saved = await store.read(synthetic, day)
+    if saved is None:
+        return schemas.LeadsView(day=None, synthetic=synthetic)
+    unlisted = None
+    if day is None:
+        newest = await asyncio.to_thread(provider.last_session)
+        unlisted = newest if newest > saved.list.day else None
+    names = {i.symbol: i.name for i in await asyncio.to_thread(provider.instruments)}
+    return schemas.LeadsView(
+        day=saved.list.day,
+        synthetic=synthetic,
+        recorded_at=saved.recorded_at,
+        unlisted_day=unlisted,
+        leads=[
+            schemas.LeadView(
+                **lead.model_dump(),
+                symbol=(symbol := lead.instrument_id.partition(":")[2]),
+                name=names.get(symbol, ""),
+            )
+            for lead in saved.list.leads
+        ],
+        issues=list(saved.list.issues),
+    )
 
 
 def _saved(row: LeadDayRow) -> SavedDay:

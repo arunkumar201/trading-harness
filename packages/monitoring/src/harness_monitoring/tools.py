@@ -16,7 +16,15 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .alerts.rules import AlertSpec, InstrumentId, Interval, VolumeJump, works_on_closes
+from .alerts.rules import (
+    AlertSpec,
+    DailyLoss,
+    EventMatch,
+    InstrumentId,
+    Interval,
+    VolumeJump,
+    works_on_closes,
+)
 from .alerts.store import AlertExpiredError, AlertLimitError, StoredRule, UnknownAlertError
 from .forecasts.ledger import StoredForecast, UnknownForecastError
 from .forecasts.model_state import ModelState
@@ -123,8 +131,8 @@ class MonitoringTools:
             MonitoringTool(
                 "create_alert",
                 "Create an alert on a price level, a percent move, a volume jump, a technical"
-                " indicator, news, a stopped price feed or the day's loss. It only notifies; it"
-                " never places an order. Instruments look like NSE:RELIANCE.",
+                " indicator, a company announcement, news, a stopped price feed or the day's loss."
+                " It only notifies; it never places an order. Instruments look like NSE:RELIANCE.",
                 AlertSpec,
                 self._create,
                 changes_state=True,
@@ -230,9 +238,19 @@ class MonitoringTools:
             raise MonitoringToolError(
                 f"That alert could never fire: this app gives alerts no {missing}."
             )
-        if self._closes_only and not works_on_closes(spec.trigger):
+        if (
+            isinstance(spec.trigger, EventMatch)
+            and spec.instrument_id
+            and not spec.instrument_id.startswith("NSE:")
+        ):
             raise MonitoringToolError(
-                "That alert could never fire: this app checks alerts once a day, on the close."
+                "That alert could never fire: announcements and news are linked to NSE shares only."
+            )
+        # News and the account need no price.
+        needs_price = not isinstance(spec.trigger, EventMatch | DailyLoss)
+        if self._closes_only and needs_price and not works_on_closes(spec.trigger):
+            raise MonitoringToolError(
+                "That alert could never fire: this app checks prices once a day, on the close."
                 " Use a price level, a move from the previous close, or a volume jump with the"
                 " interval 1d."
             )

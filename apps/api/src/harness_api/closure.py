@@ -17,6 +17,7 @@ from harness_api.backtest_runs import KIND
 from harness_api.context import Caller
 from harness_api.db import (
     BacktestRow,
+    ChatAttachmentRow,
     ConversationRow,
     JobRow,
     OrderDraftRow,
@@ -72,6 +73,7 @@ async def _erase(session: AsyncSession, owner: str) -> None:
             "A backtest, a factor test or a research run of yours is still at work. Stop it or "
             "wait for it, and then close your account.",
         )
+    await session.execute(delete(ChatAttachmentRow).where(ChatAttachmentRow.owner_id == owner))
     await session.execute(delete(ConversationRow).where(ConversationRow.owner_id == owner))
     await session.execute(delete(BacktestRow).where(BacktestRow.owner_id == owner))
     await session.execute(delete(OrderDraftRow).where(OrderDraftRow.owner_id == owner))

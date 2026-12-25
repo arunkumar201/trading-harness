@@ -84,8 +84,12 @@ async def _headlines(desk: Desk) -> Findings:
     stock = next((i for i in instruments if i.symbol == desk.symbol), None)
     rules = await asyncio.to_thread(rule_lines, list(items.values()), stock) if stock else {}
     # News of the company itself, then what a rule links to it, then its sector and market.
+    # News about the market as a whole would count for every stock, so it counts for none.
     mine = sorted(
-        [*matched, *(i for i in rules if i not in matched)],
+        [
+            *(i for i in matched if matched[i] != "market" or i in rules),
+            *(i for i in rules if i not in matched),
+        ],
         key=lambda i: 0 if matched.get(i) == "company" else 1 if i in rules else 2,
     )
 

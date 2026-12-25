@@ -155,7 +155,7 @@ function LimitsForm({ start, reload }: FormProps) {
                 {isChanged && (
                   <p
                     id={`${id}-${field}-before`}
-                    className="text-xs font-medium text-primary tabular-nums"
+                    className="text-xs font-medium text-link tabular-nums"
                   >
                     Changed, was {before[field]}
                   </p>

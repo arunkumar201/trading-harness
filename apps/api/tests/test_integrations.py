@@ -219,7 +219,9 @@ async def test_without_its_address_it_shows_a_sample_beside_made_up_prices(
         # The headlines stay the marked sample ones, and none of them is stored as news.
         impacts = (await client.get("/api/v1/intelligence/impacts")).json()
         assert impacts["meta"]["synthetic"]
-        assert (await client.get("/api/v1/intelligence/events")).json()["events"] == []
+        events = (await client.get("/api/v1/intelligence/events")).json()
+        assert events["events"] and events["meta"]["synthetic"]
+        assert not await client.services.world_events.has_any()
 
 
 async def test_a_switch_without_its_key_says_so_when_tested(connect: Connect) -> None:

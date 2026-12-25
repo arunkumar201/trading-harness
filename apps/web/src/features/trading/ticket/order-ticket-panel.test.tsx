@@ -493,3 +493,13 @@ it("says an order waits for a close when the backend fills it", async () => {
     await screen.findByText("Waits for the next session's close, then fills there."),
   ).toBeVisible();
 });
+
+it("says an order fills in a practice session while the market is shut", async () => {
+  renderPanel(<OrderTicketPanel />, {
+    kind: "api",
+    getAccount: async () => makeAccount({ fills_in: "PRACTICE" }),
+  });
+  expect(
+    await screen.findByText(/practice session\. Fills at the next sample price/),
+  ).toBeVisible();
+});

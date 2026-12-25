@@ -2,6 +2,8 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from harness.calendar import SessionCalendar
+from harness_market import MarketCalendar
 from harness_market.session import CALENDARS, load_calendars
 from oq_core.calendar import HOLIDAYS_BY_YEAR
 
@@ -104,3 +106,9 @@ def test_differences_from_the_vendored_calendar_are_the_known_ones() -> None:
         2024: [date(2024, 1, 22), date(2024, 11, 20)],
         2025: [],
     }
+
+
+def test_the_core_and_market_calendars_have_the_same_sessions() -> None:
+    first, last = date(2022, 1, 1), date(2027, 12, 31)
+    core = list(SessionCalendar().sessions(first, last))
+    assert core == list(MarketCalendar().sessions(first, last))

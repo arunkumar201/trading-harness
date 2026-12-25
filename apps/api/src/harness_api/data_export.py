@@ -35,6 +35,7 @@ from harness_api.db import (
     BacktestRow,
     Base,
     BrokerConnectionRow,
+    ChatAttachmentRow,
     ConversationRow,
     CustomerLimitRow,
     DailyPriceDayRow,
@@ -43,6 +44,7 @@ from harness_api.db import (
     ForecastRow,
     GoalRow,
     GoalRunRow,
+    IdeaBriefRow,
     JobRow,
     LayoutRow,
     LedgerEntryRow,
@@ -96,6 +98,7 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("research/news.json", WorldEventRow),
     ("research/news_impacts.json", WorldEventImpactRow),
     ("research/price_days.json", DailyPriceDayRow),
+    ("research/idea_briefs.json", IdeaBriefRow),
 )
 
 _OWN_README = """Your data from Trading harness
@@ -110,6 +113,7 @@ skills.json         the skills you wrote for the assistant
 memory.json         the facts you let the assistant remember
 layouts.json        the screens you saved
 chats.json          your conversations with the assistant, every message
+files/              the files that you added to those conversations
 backtests.json      your finished backtests, with their full reports
 factor_tests.json   your tests in the factor lab and their results
 research.json       your research runs and their reports
@@ -137,7 +141,8 @@ paper/              the paper account. account_now.json has all of it: cash, hol
                     the app runs without a separate order process
 plan/               the plan of the workspace and what was used of it each month, with
                     what each call of an AI model cost
-research/           forecast models, forecasts, news with the stocks it bears on, and price days
+research/           forecast models, forecasts, news with the stocks it bears on, price days and
+                    the evening briefs on the leads
 alerts.json         price and indicator alerts, at most the newest 200
 private.json        how many private items each person has, not what is in them
 
@@ -254,6 +259,7 @@ class DataExport:
             ),
         )
         await archive.rows("chats.json", self._chats(who.owner))
+        await self._files(archive, who.owner)
         await archive.rows(
             "backtests.json",
             self._read(
@@ -340,6 +346,18 @@ class DataExport:
                     ],
                 }
                 session.expunge_all()
+
+    async def _files(self, archive: Archive, owner: str) -> None:
+        """The files of the chats, one at a time: together they may be large."""
+        row = ChatAttachmentRow
+        async with self._sessions() as session:
+            ids = (await session.scalars(select(row.id).where(row.owner_id == owner))).all()
+            for one in ids:
+                found = (
+                    await session.execute(select(row.name, row.data).where(row.id == one))
+                ).first()
+                if found is not None:
+                    await archive.file(f"files/{one}-{found.name}", found.data)
 
     async def _goals(self, owner: str) -> AsyncIterator[dict[str, Any]]:
         async with self._sessions() as session:

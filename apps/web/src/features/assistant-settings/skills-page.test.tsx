@@ -64,3 +64,8 @@ it("deletes a skill only after asking", async () => {
   await waitFor(() => expect(screen.queryByText("morning-check")).not.toBeInTheDocument());
   expect(remove).toHaveBeenCalledWith("one");
 });
+
+it("says when there are no skills", async () => {
+  open({ getAssistantSkills: async () => ({ skills: [], most: 20 }) });
+  expect(await screen.findByText("No skills yet")).toBeVisible();
+});

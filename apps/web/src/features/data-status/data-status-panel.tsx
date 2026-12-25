@@ -161,10 +161,10 @@ function Services() {
               ))}
               <ServiceRow
                 title="Chat"
-                state={data.chat.mode === "commands" ? "Commands only" : "AI model"}
+                state={data.chat.mode === "commands" ? "No AI model" : "AI model"}
                 detail={
                   data.chat.mode === "commands"
-                    ? "No AI model is connected, so the chat answers commands and nothing else."
+                    ? "The chat answers simple questions and commands. Talking freely needs an AI model."
                     : `Answers come from ${data.chat.model ?? "an AI model"}.`
                 }
               />

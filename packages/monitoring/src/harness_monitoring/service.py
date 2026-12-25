@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .alerts.engine import AlertEngine, QuoteResult
+from .alerts.seen import SeenEvents
 from .alerts.store import AlertStore, Firing
 from .calendar import CalendarError, TradingCalendar
 from .clock import Clock, SystemClock
@@ -135,6 +136,8 @@ class MonitoringService:
         # API and chat.
         self.audit = AuditLog(self._api_db, self.clock)
         self.alerts = AlertStore(self._api_db, self.clock, self.audit)
+        self.seen = SeenEvents(self._api_db, self.clock)
+        """For whoever calls ``on_event``: which events are new."""
         self.forecasts = ForecastLedger(
             self._api_db, calendar, self.clock, self.audit, self.metrics
         )

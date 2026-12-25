@@ -1,4 +1,7 @@
 import type {
+  Idea,
+  IdeaBriefs,
+  IdeaPoint,
   Lead,
   LeadRecord,
   LeadRecordRow,
@@ -114,4 +117,49 @@ export const leadMessages = object<LeadMessages>({
   available: flag,
   email: nullable(text),
   last: nullable(object({ day: text, sent: flag })),
+});
+
+const points = list(
+  object<IdeaPoint>({
+    text,
+    opinion: flag,
+    synthetic: flag,
+    sources: list(object({ title: text, url: nullable(text) })),
+  }),
+);
+
+export const ideaBriefs = object<IdeaBriefs>({
+  synthetic: flag,
+  stocks: number,
+  waiting_day: nullable(text),
+  brief: nullable(
+    object<NonNullable<IdeaBriefs["brief"]>>({
+      day: text,
+      synthetic: flag,
+      made_at: text,
+      analysed: flag,
+      ideas: list(
+        object<Idea>({
+          rank: number,
+          lead_rank: number,
+          instrument_id: text,
+          symbol: text,
+          name: text,
+          close: text,
+          invalid_below: text,
+          reasons: list(text),
+          against: list(text),
+          why_not: nullable(text),
+          proven_for: number,
+          proven_against: number,
+          speaks_for: points,
+          speaks_against: points,
+          facts: points,
+          unknown: list(text),
+          notes: list(text),
+          synthetic: flag,
+        }),
+      ),
+    }),
+  ),
 });

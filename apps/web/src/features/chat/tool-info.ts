@@ -15,6 +15,8 @@ const NAMES: Record<string, string> = {
   get_market_regime: "Market regime",
   get_stock_forecast: "Model forecast",
   get_forecast_rankings: "Forecast rankings",
+  get_daily_leads: "Daily leads",
+  get_lead_record: "How past leads did",
   list_forecasts: "Saved forecasts",
   get_forecast: "Saved forecast",
   get_forecast_scorecard: "Forecast track record",
@@ -35,12 +37,14 @@ const NAMES: Record<string, string> = {
   get_stock_news: "News about a stock",
   get_event_impacts: "Headlines linked by a rule",
   get_company_announcements: "Company announcements",
+  get_stock_timeline: "What happened to a stock",
   get_live_analysis: "Live analysis",
   scan_live_analysis: "Live analysis ranking",
   screen_stocks: "Screener",
   get_analysis_events: "Live analysis changes",
   get_service_status: "Services",
   load_skill: "Open a skill",
+  propose_schedule: "Suggested schedule",
   propose_memory: "Suggested memory",
   propose_alert: "Suggested alert",
   propose_watchlist_change: "Suggested watchlist change",
@@ -51,6 +55,7 @@ const NAMES: Record<string, string> = {
   list_notifications: "Alert messages",
   mark_notifications_read: "Mark alert messages as read",
   list_audit_log: "Alert changes",
+  plan_research: "Research plan",
   start_research: "Research",
   get_research_report: "Research report",
   list_research_runs: "Research runs",
@@ -78,6 +83,8 @@ const STEPS: Record<string, readonly [string, string]> = {
   get_market_regime: ["Judging the state of the market", "Judged the state of the market"],
   get_stock_forecast: ["Looking for a forecast for $", "Looked for a forecast for $"],
   get_forecast_rankings: ["Ranking stocks by their forecast", "Ranked stocks by their forecast"],
+  get_daily_leads: ["Reading the daily leads", "Read the daily leads"],
+  get_lead_record: ["Checking how past leads did", "Checked how past leads did"],
   run_backtest: ["Testing $ on past prices", "Tested $ on past prices"],
   start_backtest: ["Starting a backtest of $", "Started a backtest of $"],
   get_backtest: ["Looking up the backtest", "Looked up the backtest"],
@@ -91,6 +98,7 @@ const STEPS: Record<string, readonly [string, string]> = {
   get_stock_news: ["Looking for news about $", "Looked for news about $"],
   get_event_impacts: ["Matching headlines to stocks", "Matched headlines to stocks"],
   get_company_announcements: ["Reading announcements of $", "Read announcements of $"],
+  get_stock_timeline: ["Reading what happened to $", "Read what happened to $"],
   get_live_analysis: ["Analysing the prices of $", "Analysed the prices of $"],
   scan_live_analysis: ["Ranking the watched stocks", "Ranked the watched stocks"],
   screen_stocks: ["Filtering the stocks", "Filtered the stocks"],
@@ -98,6 +106,7 @@ const STEPS: Record<string, readonly [string, string]> = {
   propose_alert: ["Preparing an alert for $", "Prepared an alert for $"],
   propose_watchlist_change: ["Preparing a watchlist change", "Prepared a watchlist change"],
   list_alerts: ["Reading your alerts", "Read your alerts"],
+  plan_research: ["Planning research on $", "Planned research on $"],
   start_research: ["Starting research on $", "Started research on $"],
   get_research_report: ["Opening the research report", "Opened the research report"],
   list_research_runs: ["Listing your research", "Listed your research"],
@@ -111,7 +120,7 @@ export function stepText({ name, arguments: args, state }: ToolCallView): string
   const text = words[state === "done" ? 1 : 0];
   return typeof about === "string"
     ? text.replace("$", about.replaceAll("_", " "))
-    : text.replace(/ (?:of|for|on|about) \$/, "").replace("$ ", "");
+    : text.replace(/ (?:of|for|on|about|to) \$/, "").replace("$ ", "");
 }
 
 /** A draft is only a proposal. The person places it from its card. */
@@ -179,3 +188,7 @@ export const resultResearchId = (tool: ToolCallView): string | null =>
 /** Whether the AI view of the stock shows the same, with its track record and the evidence beside it. */
 export const isInAiView = (name: string): boolean =>
   /(^|[._/])(get_stock_forecast|get_live_analysis)$/.test(name);
+
+/** A tool that drafts, places or cancels a paper order. The question that ran it stays as it was. */
+export const isOrderTool = (name: string): boolean =>
+  ["draft_paper_order", "place_paper_order", "cancel_paper_order"].includes(baseName(name));

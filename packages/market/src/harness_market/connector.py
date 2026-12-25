@@ -144,6 +144,8 @@ class AnnouncementsConnector:
             found = await asyncio.to_thread(self._store.read, "")
         except ToolError as error:
             return Health.DOWN, str(error)
+        if not found.loaded:
+            return Health.NOT_CONFIGURED, " ".join(found.issues)
         if found.synthetic:
             return Health.OK, " ".join(found.issues)
         if found.issues:
@@ -172,6 +174,7 @@ class AnnouncementsConnector:
                     "synthetic": found.synthetic,
                     "rejected": found.rejected,
                     "issues": found.issues,
+                    "loaded": found.loaded,
                 },
             },
             source=found.source,
