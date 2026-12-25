@@ -26,7 +26,7 @@ from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as
 from harness_api.core.commands import PlaceOrder, Request, Sender
 from harness_api.core.halt import ask
 from harness_api.core.reconcile import examine
-from harness_api.db import create_engine, migrate
+from harness_api.db import JsonColumn, create_engine, migrate
 from harness_api.http import ApiError
 from harness_api.settings import Settings
 from harness_api.trader_accounts import AccountKey, account_id_of, is_own, organisation_of
@@ -532,10 +532,17 @@ async def test_an_account_with_a_loss_of_its_own_stays_stopped(opened: Open) -> 
         await buy(company["ravi"], 10)
         await company["ravi"].next_session()
 
+        account_id = await company.account_id("ravi")
+
         async def stopped() -> bool:
-            return bool((await account(company["ravi"]))["trading_state"] == "HALTED")
+            """And saved: before that, the reader has worked the loss out and ``core`` not yet."""
+            async with company.client.services.sessions() as session:
+                query = text("SELECT state FROM paper_accounts WHERE id = :id")
+                state = await session.scalar(query.columns(state=JsonColumn), {"id": account_id})
+            return bool(state["trading_state"]["state"] == "HALTED")
 
         await until(stopped)
+        assert (await account(company["ravi"]))["trading_state"] == "HALTED"
         assert (await account(company["mira"]))["trading_state"] == "ACTIVE"
         only_sells = {"state": "REDUCING", "reason": "Only sells"}
         reply = await company["mira"].post(STATE, json=only_sells)
