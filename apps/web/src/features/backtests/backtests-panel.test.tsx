@@ -348,6 +348,18 @@ it("puts the warnings before the numbers, and keeps their count in view", async 
   expect(screen.getByRole("note", { name: "Before you read the numbers" })).toHaveFocus();
 });
 
+it("shows every warning without a press, however many there are", async () => {
+  const run = makeRun("a");
+  run.report.warnings = ["One.", "Two.", "Three.", "Four.", "Five."];
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => run,
+  });
+  const list = within(await screen.findByRole("list", { name: "Warnings" }));
+  expect(list.getAllByRole("listitem")).toHaveLength(5);
+  expect(list.getByText("Five.")).toBeVisible();
+});
+
 it("says in the run card how to run the same test again", async () => {
   renderPanel(<BacktestsPanel />, {
     listBacktests: async () => [summary("a")],
