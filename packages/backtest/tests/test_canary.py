@@ -10,11 +10,12 @@ import pandas as pd
 import pytest
 from harness import research
 from harness.calendar import sample_calendar
-from harness.market import MarketDataProvider, SyntheticProvider
+from harness.market import Instrument, MarketDataProvider, SyntheticProvider, listings
 from harness.research import BacktestSpec
 from harness.strategy import BarView, PortfolioView, Signal
+from harness.strategy.registry import StrategyEntry, StrategyRegistry
 from harness.testing import FrameProvider, frame
-from harness_backtest import Lookahead, RankedStrategy, check_lookahead
+from harness_backtest import Lookahead, RankedStrategy, check_lookahead, run_spec
 from harness_backtest.canary import ScrambledFuture
 
 START = date(2024, 7, 1)
@@ -36,6 +37,56 @@ def _signals(weights: Mapping[str, float]) -> list[Signal]:
 
 def _as_written(signals: Sequence[Signal], bars: BarView) -> dict[str, float]:
     return {s.symbol: s.strength for s in signals}
+
+
+def test_two_stocks_that_rank_within_a_paisa_are_no_reason_to_blame_a_strategy() -> None:
+    # As after a split: adjusted prices are no whole paise.
+    days = range(12)
+    prices = frame({"A": [100 + n / 10_000 for n in days], "B": [100 + n / 5_000 for n in days]})
+    spec = BacktestSpec(lookback=2, top_n=1, rebalance_days=1)
+
+    found = check_lookahead(FrameProvider(prices), lambda _: RankedStrategy(spec), checks=3)
+
+    assert found == []
+
+
+class NoLongerListed(SyntheticProvider):
+    """As with real prices: a stock that stopped trading keeps its bars and leaves the list."""
+
+    def instruments(self) -> list[Instrument]:
+        return [i for i in super().instruments() if i.symbol != "ZELQORA"]
+
+
+def test_a_stock_that_is_not_on_the_nse_list_is_no_reason_to_blame_a_strategy() -> None:
+    source = NoLongerListed(seed=11, end=date(2025, 6, 30), years=1)
+    on_the_bse = [i.symbol for i in listings(source) if i.exchange == "BSE"][:3]
+    assert len(on_the_bse) == 3
+    for symbols, also in ((on_the_bse, []), (["ZELQORA", "NIMBRASK"], ["ZELQORA"])):
+        spec = BacktestSpec(symbols=symbols, lookback=20, top_n=1)
+        assert (
+            check_lookahead(source, lambda _, s=spec: RankedStrategy(s), checks=2, also=also) == []
+        )
+
+
+class NoRoom(RankedStrategy):
+    """Runs once. Every later one finds no memory."""
+
+    made = 0
+
+    def __init__(self, spec: BacktestSpec) -> None:
+        super().__init__(spec)
+        NoRoom.made += 1
+        if NoRoom.made > 1:
+            raise MemoryError
+
+
+def test_too_little_memory_for_the_check_is_no_reason_to_blame_a_strategy(
+    source: SyntheticProvider,
+) -> None:
+    strategies = StrategyRegistry([StrategyEntry("momentum", 1, NoRoom)])
+    report = run_spec(source, BacktestSpec(lookback=60), strategies=strategies)
+    assert report.figures and report.figures["lookahead"] is None
+    assert "Nobody checked" in report.warnings[0]
 
 
 class ScalesByTheWholeSeries:

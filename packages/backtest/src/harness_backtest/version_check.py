@@ -26,7 +26,8 @@ CHECKS = 3
 def check_version(
     source: MarketDataProvider, strategy: StrategyEntry, *, shared: bool = False
 ) -> list[Lookahead] | None:
-    """What :func:`check_lookahead` found for ``strategy``, or ``None`` if there are too few prices.
+    """What :func:`check_lookahead` found for ``strategy``, or ``None`` if there are too few prices
+    or too little memory.
 
     The answer is kept for as long as the process and the ``source`` live.
 
@@ -35,7 +36,7 @@ def check_version(
     """
     try:
         return list(_check(source, strategy, shared))  # type: ignore[arg-type] # by identity
-    except (ToolError, ValueError):  # it could not decide anything on so few prices
+    except (ToolError, ValueError, MemoryError):  # too few prices to decide on, or no room left
         return None
 
 

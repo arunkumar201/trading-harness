@@ -433,6 +433,14 @@ async def test_the_next_run_reads_the_last_report(connect: Connect) -> None:
         assert "All was quiet on Monday." in model.seen[1][2].text
 
 
+async def test_a_report_holds_no_chance_that_no_tool_gave(connect: Connect) -> None:
+    model = ScriptedModel(steps=[Step("ZELQORA has an 82% chance of a gain. It is quiet.")])
+    async with starting(connect, model) as client:
+        report = await run_now(client, await make(client))
+    assert report["status"] == "done"
+    assert "82" not in report["report"] and "It is quiet." in report["report"]
+
+
 # --- when it goes wrong -------------------------------------------------------------------------
 
 

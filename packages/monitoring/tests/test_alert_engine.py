@@ -508,6 +508,18 @@ def test_an_event_fires_once_however_often_it_arrives(desk: Desk) -> None:
     assert len(desk.engine.on_event(event(desk.clock, "n2"))) == 1
 
 
+def test_an_alert_set_again_waits_for_other_news(desk: Desk) -> None:
+    rule_id = desk.add({"kind": "event", "keywords": ["fire"]})
+    first, missed = event(desk.clock, "n1"), event(desk.clock, "n2")
+    assert len(desk.engine.on_event(first)) == 1
+    desk.clock.advance(timedelta(minutes=5))
+    desk.store.resume(rule_id, "arun")
+    desk.restart()  # the app then sends the last hours again
+    assert desk.engine.on_event(first) == ()
+    assert desk.engine.on_event(missed) == (), "it came while the alert was off"
+    assert len(desk.engine.on_event(event(desk.clock, "n3"))) == 1
+
+
 def test_events_that_arrive_together_all_fire(desk: Desk) -> None:
     desk.add({"kind": "event", "keywords": ["fire"]}, repeat="every")
     first, second = event(desk.clock, "n1"), event(desk.clock, "n2")
