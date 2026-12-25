@@ -37,6 +37,8 @@ test("a watchlist, a saved screen and the sections follow a person to another co
   await open(page);
   await newList(page, "Software");
   await page.getByRole("combobox", { name: /Add a symbol/ }).fill("NIMBRASK");
+  // The matches come from the server.
+  await expect(page.getByRole("option", { name: /^NIMBRASK NSE/ })).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(list(page).getByRole("listitem")).toHaveCount(1);
   await expect(page).toHaveURL(/list=Software/);

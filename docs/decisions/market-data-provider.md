@@ -19,7 +19,8 @@ people needs a licence, whichever provider you choose.
 |---|---|---|---|---|
 | Data price a month | ₹0; a paid Plus plan adds capacity, price not read | Not read ("free of cost" is said of trading only) | ₹500 | API price not read; access needs a separate approval |
 | NSE and BSE | Equity and indices of both | NSE, BSE and MCX named | Cash and derivatives of both named in the trading terms | NSE and BSE equity and indices, F&O, MCX |
-| Live prices | WebSocket, Protobuf | WebSocket | WebSocket | WebSocket; the free tier is 15 minutes late |
+| Live prices | WebSocket, Protobuf | WebSocket | WebSocket | WebSocket |
+| Delay | Not read | Not read | Not read | Free tier 15 minutes late; paid not read |
 | Instruments, connections | Standard: 2 connections; up to 5,000 keys for last price, 2,000 in full | Not read | Not read | Not read |
 | Past prices | Minutes and hours from January 2022, days from January 2000 | Offered, depth not read | Offered, depth not read | 1 and 5 minute and daily, depth not read |
 | REST limits | 50 a second, 500 a minute, 2,000 in 30 minutes | Not read | Not read | Not read |
@@ -40,7 +41,7 @@ people needs a licence, whichever provider you choose.
   while a machine summary of its terms says it gives no data for virtual trading. Ask them before relying on
   either.
 - **NSE** ([data policy](https://www.nseindia.com/nse-data-policy)): **not read**, the page did not answer.
-  Read NSE's terms yourself first; our notes say they bar use for virtual trading.
+  Read NSE's terms yourself first. They may bar use for virtual trading; this is not verified.
 
 ## Other pages read
 

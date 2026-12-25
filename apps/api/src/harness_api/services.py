@@ -410,7 +410,7 @@ async def build_services(
     registry.register(ProposalConnector(provider))
     registry.register(ScreenConnector(provider))
     leads = LeadStore(sessions)
-    registry.register(LeadConnector(leads, provider))
+    registry.register(LeadConnector(leads, provider, overrides.clock))
     brokers = BrokerConnections(
         sessions,
         audit,

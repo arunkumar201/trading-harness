@@ -181,7 +181,7 @@ class WorldMarketInput(ToolInput):
     limit: int = Field(default=30, ge=1, le=100)
 
 
-_EVENT_FEEDS: tuple[tuple[str, dict[str, Any], str], ...] = (
+EVENT_FEEDS: tuple[tuple[str, dict[str, Any], str], ...] = (
     ("get_news_intelligence", {"limit": 40}, "news"),
     ("get_news_intelligence", {"limit": 20, "country": "IN"}, "India news"),
     (
@@ -192,8 +192,9 @@ _EVENT_FEEDS: tuple[tuple[str, dict[str, Any], str], ...] = (
     ("get_natural_disasters", {"limit": 20, "active_only": True, "dataset": ["other"]}, "hazards"),
     ("get_conflict_events", {"limit": 30}, "conflicts"),
 )
+QUOTE_FEED: tuple[str, dict[str, Any], str] = ("get_market_data", {"limit": 60}, "quotes")
 Reader = Callable[[dict[str, Any]], Iterable[Event | None]]
-_READERS: dict[str, Reader] = {
+READERS: dict[str, Reader] = {
     "get_news_intelligence": normalise.news_events,
     "get_natural_disasters": normalise.disaster_events,
     "get_conflict_events": normalise.conflict_events,
@@ -282,7 +283,7 @@ class WorldMonitorConnector:
         if client is None:
             raise UpstreamError(NOT_CONFIGURED)
         replies = await asyncio.gather(
-            *(client.call_tool(tool, arguments) for tool, arguments, _ in _EVENT_FEEDS),
+            *(client.call_tool(tool, arguments) for tool, arguments, _ in EVENT_FEEDS),
             return_exceptions=True,
         )
         groups: list[list[Event | None]] = []
@@ -292,10 +293,10 @@ class WorldMonitorConnector:
         first_error: BaseException | None = None
         unknown: dict[str, str] = {}
         readers: dict[str, Reader] = {
-            **_READERS,
+            **READERS,
             "get_news_intelligence": partial(normalise.news_events, unknown=unknown),
         }
-        for (tool, _, label), reply in zip(_EVENT_FEEDS, replies, strict=True):
+        for (tool, _, label), reply in zip(EVENT_FEEDS, replies, strict=True):
             if isinstance(reply, BaseException):
                 if not isinstance(reply, UpstreamError):
                     raise reply
@@ -333,7 +334,8 @@ class WorldMonitorConnector:
     async def _fetch_quotes(self) -> QuotesSnapshot:
         if self._client is None:
             raise UpstreamError(NOT_CONFIGURED)
-        reply = await self._client.call_tool("get_market_data", {"limit": 60})
+        tool, arguments, _ = QUOTE_FEED
+        reply = await self._client.call_tool(tool, arguments)
         return QuotesSnapshot(
             quotes=normalise.quotes(reply),
             sentiment=normalise.sentiment(reply),

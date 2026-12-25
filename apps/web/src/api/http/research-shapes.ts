@@ -147,6 +147,22 @@ const report = object<Required<BacktestReport>>({
   strategy_version: nullable(number),
   figures: nullable(figures),
   run_card: nullable(runCard),
+  trades: nullable(
+    list(
+      object({
+        symbol: text,
+        quantity: number,
+        entry_day: text,
+        entry_price: money,
+        exit_day: nullable(text),
+        exit_price: nullable(money),
+        charges: money,
+        net_profit: nullable(money),
+      }),
+    ),
+  ),
+  trades_left_out: withDefault(number, 0),
+  closed_profit: nullable(money),
 });
 
 export const backtestRun = object<BacktestRun>({ id: text, created_at: text, report });

@@ -12,6 +12,7 @@ from harness_market.session import CalendarGap
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from harness_api import account_checks
 from harness_api.data_status import late_at, trading_days
 from harness_api.db import ForecastRow, JobRow, WorldEventRow, is_up
 from harness_api.schemas import DataFreshness, StatusPart, StatusView
@@ -39,11 +40,12 @@ _BOOKS = {
 async def status_view(app: Services, trading: dict[str, Any]) -> StatusView:
     """``trading`` is what ``/services`` says about it."""
     now = datetime.now(UTC)
-    database, cache, connectors, work, data = await asyncio.gather(
+    database, cache, connectors, work, check, data = await asyncio.gather(
         is_up(app.engine),
         app.cache.state(),
         app.registry.statuses(),
         _work(app, now),
+        _account_check(app, now),
         _data(app, now),
     )
     parts = [
@@ -71,6 +73,7 @@ async def status_view(app: Services, trading: dict[str, Any]) -> StatusView:
             else "No AI model is connected. It answers common questions by fixed rules.",
         ),
         work,
+        *check,
     ]
     if cache != "not_configured":
         parts.append(
@@ -138,6 +141,14 @@ async def _work(app: Services, now: datetime) -> StatusPart:
             "minutes. Backtests, evening prices and forecasts may be late.",
         )
     return part("ok", "No backtest or evening job is waiting too long.")
+
+
+async def _account_check(app: Services, now: datetime) -> list[StatusPart]:
+    try:
+        async with asyncio.timeout(2):
+            return [await account_checks.status_part(app.sessions, now)]
+    except (SQLAlchemyError, OSError, TimeoutError):
+        return []  # the database has a line of its own
 
 
 async def _data(app: Services, now: datetime) -> list[DataFreshness]:

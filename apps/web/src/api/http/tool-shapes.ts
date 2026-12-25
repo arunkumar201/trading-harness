@@ -37,7 +37,7 @@ export interface AlertDraft extends Omit<NewAlert, "trigger" | "instrument_id"> 
         level: number | null;
         interval: AlertInterval;
       }
-    | Extract<AlertTrigger, { kind: "event" | "daily_loss" }>;
+    | Extract<AlertTrigger, { kind: "event" | "daily_loss" | "forecast_change" }>;
   /** The default, `once`, ends the alert when it fires. */
   repeat?: "every";
   /** False waits for the condition to become true after the alert was made. The default is true. */
@@ -79,6 +79,7 @@ const TRIGGERS: { [K in AlertTrigger["kind"]]: Decode<TriggerOf<K>> } = {
   }),
   stale_feed: object({ kind: oneOf(["stale_feed"]), seconds: number }),
   daily_loss: object({ kind: oneOf(["daily_loss"]), pct_of_limit: decimal }),
+  forecast_change: object({ kind: oneOf(["forecast_change"]), points: decimal }),
 };
 
 const trigger: Decode<AlertTrigger> = (value, path) => {

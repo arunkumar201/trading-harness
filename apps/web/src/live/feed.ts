@@ -1,7 +1,7 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { HarnessApi } from "@/api/client";
-import type { DataMeta, FeedState, Quote } from "@/api/types";
+import type { BarCorrection, DataMeta, FeedState, Quote } from "@/api/types";
 
 import { QuoteStore } from "./quote-store";
 
@@ -20,8 +20,11 @@ export interface FeedStatus {
 
 const RESUBSCRIBE_DELAY_MS = 50;
 const CLOCK_MS = 1000;
-/** The backend writes at least every 15 seconds, also while no price changes. */
-const SILENT_MS = 20_000;
+/**
+ * The backend writes at least every 2 seconds, also while no price changes. The clock looks once a
+ * second, so silence is told within 5 seconds.
+ */
+const SILENT_MS = 4000;
 /** Once prices stop, even a young one gets its age. */
 const YOUNG_MS = 4000;
 /** While other prices move, a thin stock may be quiet for a minute. The market service agrees. */
@@ -45,6 +48,7 @@ export class LiveFeed {
 
   private readonly api: HarnessApi;
   private readonly wanted = new Map<string, number>();
+  private readonly correctionListeners = new Set<(correction: BarCorrection) => void>();
   private subscribed = "";
   private stop: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -76,6 +80,12 @@ export class LiveFeed {
       }
       this.schedule();
     };
+  }
+
+  /** Each one-minute bar of a watched symbol that changed after it had closed. */
+  subscribeCorrections(listener: (correction: BarCorrection) => void): () => void {
+    this.correctionListeners.add(listener);
+    return () => void this.correctionListeners.delete(listener);
   }
 
   close(): void {
@@ -132,6 +142,9 @@ export class LiveFeed {
           this.status.setState({ meta });
         }
         this.receive(quotes);
+      },
+      onCorrected: (correction) => {
+        for (const listener of this.correctionListeners) listener(correction);
       },
       onAlive: () => {
         this.aliveAt = Date.now();

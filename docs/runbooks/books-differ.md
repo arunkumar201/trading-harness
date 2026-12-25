@@ -5,6 +5,18 @@
 When `core` started, it worked out the paper account again from its trades, and stored values differ. `core` stays
 stopped, so no order can be placed. Its log has them as `reconciliation_differences`.
 
+The worker looks too, after each trading day. It stops nothing: its job `paper_day` fails, which raises
+[JobsFailing](jobs-failing.md), and the status page shows the first difference. All of them are in the job's report:
+
+```bash
+docker compose exec -T postgres psql -U harness -d harness -c \
+  "SELECT id, jsonb_pretty(progress::jsonb) FROM jobs WHERE kind = 'paper_day' AND status = 'failed' ORDER BY id DESC LIMIT 5"
+```
+
+If only the worker found it, trading goes on: stop it in the app before you go on. The next daily check clears the status
+page. A difference in `fills` means that a fill's price is outside what the stock traded at that day: look at the day's
+file first. In a [paper run](../validation/paper-run.md), explain the difference once it is fixed.
+
 ## First check
 
 ```bash

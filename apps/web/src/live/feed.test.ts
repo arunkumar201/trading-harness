@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { QuoteStreamHandlers } from "@/api/client";
+import type { BarCorrection } from "@/api/types";
 import { fakeApi, makeQuote, SAMPLE_META } from "@/test/render";
 
 import { LiveFeed } from "./feed";
@@ -31,7 +32,8 @@ function open(symbols = ["TCS"]) {
   const ping = () => subscriptions.at(-1)?.onAlive?.();
   const say = (...args: Parameters<QuoteStreamHandlers["onState"]>) =>
     subscriptions.at(-1)?.onState(...args);
-  return { feed, send, say, ping, status: () => feed.status.getState() };
+  const correct = (correction: BarCorrection) => subscriptions.at(-1)?.onCorrected?.(correction);
+  return { feed, send, say, ping, correct, status: () => feed.status.getState() };
 }
 
 describe("a feed that stops", () => {
@@ -41,10 +43,12 @@ describe("a feed that stops", () => {
     send(100);
     vi.advanceTimersByTime(3000);
     send(101);
-    vi.advanceTimersByTime(18_000);
+    // The backend writes every 2 seconds, so one that comes late is no fault.
+    vi.advanceTimersByTime(3000);
     expect(status().state).toBe("live");
     expect(feed.staleFor("TCS")).toBeNull();
-    vi.advanceTimersByTime(3000);
+    // 5 seconds after the last thing that came.
+    vi.advanceTimersByTime(2000);
     expect(status()).toMatchObject({
       state: "stopped",
       detail: expect.stringMatching(/may be old/),
@@ -61,13 +65,16 @@ describe("a feed that stops", () => {
     send(100);
     for (let second = 1; second <= 45; second++) {
       vi.advanceTimersByTime(1000);
-      if (second % 15 === 0) ping();
+      if (second % 2 === 0) ping();
       expect(status().state).toBe("live");
     }
     expect(feed.staleFor("TCS")).toBeNull();
     // The price itself still says how old it is, in time.
-    ping();
-    vi.advanceTimersByTime(16_000);
+    for (let second = 46; second <= 61; second++) {
+      vi.advanceTimersByTime(1000);
+      if (second % 2 === 0) ping();
+    }
+    expect(status().state).toBe("live");
     expect(feed.staleFor("TCS")).toBeGreaterThanOrEqual(60_000);
   });
 
@@ -170,6 +177,17 @@ describe("recoveries", () => {
     send(103);
     expect(status().recoveries).toBe(1);
   });
+});
+
+it("passes a corrected bar on to whoever listens", () => {
+  const { feed, correct } = open();
+  const heard: string[] = [];
+  const stop = feed.subscribeCorrections(({ symbol }) => heard.push(symbol));
+  const bar = { time: 0, open: 1, high: 1, low: 1, close: 1, volume: 1 };
+  correct({ symbol: "TCS", interval: "1m", bar });
+  stop();
+  correct({ symbol: "TCS", interval: "1m", bar });
+  expect(heard).toEqual(["TCS"]);
 });
 
 it("forgets the price of a symbol that nobody watches any more", () => {

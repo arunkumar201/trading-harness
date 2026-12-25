@@ -26,6 +26,7 @@ from harness_api.worker.runner import JobRunner
 from harness_market.session import EXTRA_HOLIDAYS, SPECIAL
 from harness_prediction import DEFAULT_SPECS, FileModelRegistry, ModelStatus, TrainSettings
 from harness_prediction.models import LightGbmSettings
+from harness_prediction.runs import load_runs
 from harness_prediction.types import DataKind
 from job_support import ended, until
 
@@ -87,6 +88,10 @@ async def test_train_read_and_move_a_model(connect: Connect, tmp_path: Path) -> 
         found = await view(client)
         (model,) = found["models"]
         assert found["trainings"][0]["model"] == model["id"]
+        # The run is written down, so that it can be listed and repeated.
+        (run,) = load_runs(tmp_path)
+        assert (run.state, run.model_id) == ("done", model["id"])
+        assert run.years == LightGbmIntegration().years
         assert (model["stage"], model["approved"], model["is_sample"]) == ("candidate", False, True)
         assert "real_data" in model["failed_checks"]
         assert model["checks"] > len(model["failed_checks"])

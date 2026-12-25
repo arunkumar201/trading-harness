@@ -1,6 +1,6 @@
 import { PanelRightOpenIcon } from "lucide-react";
 
-import { useAccount, useInstruments } from "@/api/queries";
+import { useAccount, useInstruments, useListings } from "@/api/queries";
 import { TIMEFRAMES, type AccountSnapshot, type Side, type Timeframe } from "@/api/types";
 import {
   CloseNote,
@@ -37,7 +37,11 @@ interface ChartHeaderProps {
 
 export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: ChartHeaderProps) {
   const wide = useMediaQuery("(min-width: 1024px)");
-  const name = useInstruments().data?.instruments.find((item) => item.symbol === symbol)?.name;
+  const instruments = useInstruments().data?.instruments;
+  const priced = instruments?.find((item) => item.symbol === symbol);
+  // A share without a price has its name in the list of every share only.
+  const listed = useListings(instruments && !priced ? [symbol] : []).data?.listings[0];
+  const name = priced?.name ?? listed?.name;
 
   // The bar at the top already says it when everything is a sample.
   const alone = useAccount(selectSynthetic).data === false;

@@ -34,7 +34,14 @@ async def record(
     """Every past lead, newest first, and totals over all of them."""
     days = await app.leads.all(app.provider.synthetic)
     return json_response(
-        await asyncio.to_thread(lead_record.record, days, app.provider, limit=limit, offset=offset)
+        await asyncio.to_thread(
+            lead_record.record,
+            days,
+            app.provider,
+            now=app.overrides.clock(),
+            limit=limit,
+            offset=offset,
+        )
     )
 
 

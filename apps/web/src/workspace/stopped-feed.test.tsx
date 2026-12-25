@@ -63,19 +63,37 @@ it("says that prices stopped when the stream goes quiet, and shows the age of ea
   expect(screen.getByRole("button", { name: "Prices live" })).toBeVisible();
   expect(screen.queryByText(/^Stale/)).toBeNull();
   // Quiet stocks on a stream that shows signs of life are no fault.
-  await wait(15_000);
-  stream.raw(": still working\n\n");
-  await wait(15_000);
+  for (let second = 0; second < 30; second += 2) {
+    await wait(2000);
+    stream.raw(": still working\n\n");
+  }
+  await wait(3000);
   expect(screen.getByRole("button", { name: "Prices live" })).toBeVisible();
   expect(screen.queryByText(/^Stale/)).toBeNull();
-  // The connection stays open, but nothing at all comes.
-  await wait(6000);
+  // The connection stays open, but nothing at all comes: 5 seconds after the last of it.
+  await wait(2000);
   expect(screen.getByRole("button", { name: "Prices stopped" })).toBeVisible();
-  expect(row("TCS")).toHaveTextContent(/100\.00.*Stale 3[56] s/);
-  expect(row("INFY")).toHaveTextContent(/Stale 3[56] s/);
+  expect(row("TCS")).toHaveTextContent(/100\.00.*Stale 3[45] s/);
+  expect(row("INFY")).toHaveTextContent(/Stale 3[45] s/);
   stream.send("quotes", batch(101));
   await wait();
   expect(screen.getByRole("button", { name: "Prices live" })).toBeVisible();
+  expect(screen.queryByText(/^Stale/)).toBeNull();
+});
+
+it("stays live on the sample market, whose prices show their own signs of life", async () => {
+  const { streamQuotes } = createSampleApi({ storage: null, latencyMs: 0 });
+  renderPanel(
+    <>
+      <StatusMenu />
+      <WatchlistPanel />
+    </>,
+    { streamQuotes },
+  );
+  for (let second = 0; second < 30; second++) {
+    await wait(1000);
+    expect(screen.getByRole("button", { name: "Prices live" })).toBeVisible();
+  }
   expect(screen.queryByText(/^Stale/)).toBeNull();
 });
 
@@ -144,7 +162,8 @@ it("shows the age of a stopped price in every panel that has live prices", async
   );
   await wait(1000);
   expect(screen.queryByText(/^Stale/)).toBeNull();
-  await wait(21_000);
+  // The last prices come just after the panels have asked for their symbols.
+  await wait(4100);
   for (const name of Object.keys(panels)) {
     expect(within(screen.getByTestId(name)).queryAllByText(/^Stale \d+ s$/), name).not.toEqual([]);
   }
@@ -170,7 +189,8 @@ describe("the sample badge beside the state of the prices", () => {
       await wait(1000);
       const bar = within(screen.getByRole("banner"));
       expect(bar.getByRole("button", { name: "Prices live" })).toBeVisible();
-      expect(bar.getByText("Sample market")).not.toHaveClass("hidden");
+      // Under the bar, which has no room for it on a phone, and shown at every width.
+      expect(screen.getByText("Sample market")).not.toHaveClass("hidden");
     },
   );
 
