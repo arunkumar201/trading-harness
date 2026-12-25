@@ -3,10 +3,12 @@ import { useState } from "react";
 import { LeadRecordView } from "@/features/lead-record";
 import { cn } from "@/lib/utils";
 
+import { EveningBrief } from "./evening-brief";
 import { TodaysLeads } from "./today";
 
 const VIEWS = [
   ["today", "Latest list"],
+  ["brief", "Evening brief"],
   ["record", "Past leads"],
 ] as const;
 
@@ -31,7 +33,13 @@ export function LeadsPanel() {
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        {view === "today" ? <TodaysLeads /> : <LeadRecordView />}
+        {view === "today" ? (
+          <TodaysLeads />
+        ) : view === "brief" ? (
+          <EveningBrief />
+        ) : (
+          <LeadRecordView />
+        )}
       </div>
     </div>
   );

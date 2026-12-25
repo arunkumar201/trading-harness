@@ -80,7 +80,14 @@ const filings: HarnessApi["getAnnouncementFeed"] = async (symbols) => ({
     attachment: null,
   })),
   more: false,
-  meta: { source: "NSE file", as_of: "2026-12-22", synthetic: false, rejected: 0, issues: [] },
+  meta: {
+    source: "NSE file",
+    as_of: "2026-12-22",
+    synthetic: false,
+    rejected: 0,
+    issues: [],
+    loaded: true,
+  },
 });
 
 const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({

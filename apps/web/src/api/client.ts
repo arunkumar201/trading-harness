@@ -26,6 +26,7 @@ import type {
   BrokerLogin,
   BrokerPortfolio,
   Billing,
+  ChatAttachment,
   ChatEvent,
   CompanyAnswer,
   CompanyLogin,
@@ -48,6 +49,7 @@ import type {
   ForecastHistory,
   ForecastRankings,
   GoalList,
+  IdeaBriefs,
   LeadRecord,
   LeadMessages,
   LeadMessagesChoice,
@@ -80,6 +82,8 @@ import type {
   NewLink,
   NewUser,
   Offer,
+  Money,
+  OrderChange,
   OrderPage,
   OrderTicket,
   OrderView,
@@ -109,6 +113,7 @@ import type {
   StageRequest,
   StatusData,
   StockForecasts,
+  StockTimeline,
   Timeframe,
   ToolResult,
   TradingState,
@@ -126,6 +131,8 @@ export interface CallOptions {
 
 export interface QuoteStreamHandlers {
   onQuotes: (batch: QuoteBatch) => void;
+  /** The stream shows that it still works, also while no price changes. */
+  onAlive?: () => void;
   onState: (state: FeedState, detail?: string) => void;
 }
 
@@ -168,6 +175,8 @@ export interface HarnessApi {
     tickers: readonly string[] | null,
     options?: CallOptions,
   ): Promise<AnnouncementFeed>;
+  /** What happened to one stock, newest first. A BSE listing is written `BSE:TCS`. */
+  getTimeline(symbol: string, options?: CallOptions): Promise<StockTimeline>;
   /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
   getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
 
@@ -238,10 +247,17 @@ export interface HarnessApi {
   getDrafts(options?: CallOptions): Promise<DraftList>;
   /** Throws a draft away, so it can't be confirmed from anywhere. */
   dismissDraft(id: string): Promise<void>;
+  /**
+   * Changes a waiting order in one step. What is left out stays. Rejects with status 409 and the reason
+   * when a limit refuses it, and then the order waits on as it was, or when it no longer waits.
+   */
+  modifyOrder(id: string, change: OrderChange): Promise<OrderView>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
   /** "REDUCING" takes only sells and cancels the waiting buys. Allowing more needs a recent sign-in. */
   setTradingState(state: TradingState, reason: string): Promise<AccountSnapshot>;
+  /** Starts the practice account again. The old orders stay in `getOrders`. For an admin. */
+  resetAccount(startingCash: Money, reason: string): Promise<AccountSnapshot>;
 
   /** The saved layouts of the person who is signed in, by name. */
   listLayouts(options?: CallOptions): Promise<Layout[]>;
@@ -258,6 +274,11 @@ export interface HarnessApi {
   saveWorkspace(workspace: SavedWorkspace, version: number): Promise<WorkspaceState>;
 
   streamChat(request: ChatQuestion, options?: CallOptions): AsyncIterable<ChatEvent>;
+  /** A file for a question. It waits until a message takes it. */
+  uploadAttachment(file: File, options?: CallOptions): Promise<ChatAttachment>;
+  removeAttachment(id: string): Promise<void>;
+  /** Where the file can be shown from. Null when this backend can't show it. */
+  attachmentUrl(id: string): string | null;
   /** Newest first. `search` looks in the names and in what was written. */
   listConversations(options?: CallOptions & { search?: string }): Promise<ConversationSummary[]>;
   renameConversation(id: string, title: string): Promise<ConversationSummary>;
@@ -267,6 +288,8 @@ export interface HarnessApi {
 
   /** The newest saved list of daily leads. */
   getLeads(options?: CallOptions): Promise<Leads>;
+  /** The newest evening brief: the top leads, researched and ranked. */
+  getIdeas(options?: CallOptions): Promise<IdeaBriefs>;
   /** Every past lead, newest first, and totals over all of them. */
   getLeadRecord(options?: CallOptions): Promise<LeadRecord>;
   /** Resolves at once. The same prices are tested once, so asking again gives the same test. */
@@ -280,6 +303,7 @@ export interface HarnessApi {
   listGoals(options?: CallOptions): Promise<GoalList>;
   /** Rejects with status 409 when as many run as one person may have. */
   createGoal(goal: NewGoal): Promise<GoalList>;
+  updateGoal(id: string, goal: NewGoal): Promise<GoalList>;
   /** Pauses it, or takes it up again. */
   pauseGoal(id: string, paused: boolean): Promise<GoalList>;
   /** For good, with its reports. */
@@ -475,6 +499,10 @@ export interface ChatQuestion {
   message: string;
   /** Answers the last question of the chat again, in place of its first answer. */
   retry?: boolean;
+  /** The text of the last question, when this message is that question edited. */
+  replaces?: string;
+  /** Uploaded files that go with the message. */
+  attachment_ids?: string[];
 }
 
 export class ApiError extends Error {

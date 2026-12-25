@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Literal
 
 from harness.market import Instrument, UnknownSymbol
 from harness.tools import Effect, Health, Tool, ToolError, ToolInput, ToolResult
@@ -27,6 +27,12 @@ class StartInput(ToolInput):
         default="standard",
         description="committee adds a bull and bear debate and a risk review. It costs more, so "
         "only use it when the person asked for the committee.",
+    )
+
+
+class StartChosenInput(StartInput):
+    researchers: list[Literal["price", "market", "company", "news", "risk"]] | None = Field(
+        default=None, description="Which to run. Leave out to run all. Price and risk always run."
     )
 
 
@@ -71,12 +77,20 @@ class StartConnector:
     def tools(self) -> Iterable[Tool]:
         return (
             Tool(
+                name="plan_research",
+                description="Show what research on one stock would do: the researchers, their "
+                "sources, the known gaps and the cost, on a card where the person chooses and "
+                "presses Start. It starts nothing. Use it when they ask for a plan.",
+                input_model=StartInput,
+                handler=self._plan,
+            ),
+            Tool(
                 name="start_research",
                 description="Start research on one stock: several researchers study its prices, "
                 "sector, peers, news and falls, and a reviewer argues against them. It takes a "
                 "minute or so; read the result with get_research_report. Only use it when the "
                 "person asked.",
-                input_model=StartInput,
+                input_model=StartChosenInput,
                 handler=self._start,
                 effect=Effect.ACT,
             ),
@@ -85,10 +99,24 @@ class StartConnector:
     async def status(self) -> tuple[Health, str]:
         return model_status(self._service)
 
-    async def _start(self, args: StartInput) -> ToolResult:
-        if looks_like_instructions(args.question):
+    def _check_question(self, question: str) -> None:
+        if looks_like_instructions(question):
             raise ToolError("Ask a question about the stock, not instructions for the researchers.")
-        record, created = await self._service.start(args.symbol, args.question, args.depth)
+
+    async def _plan(self, args: StartInput) -> ToolResult:
+        self._check_question(args.question)
+        plan = await self._service.plan(args.symbol, args.question)
+        return ToolResult(
+            summary=f"A research plan for {plan['symbol']}. Nothing has started. {plan['cost']}",
+            data={"plan": plan},
+            source=SOURCE,
+        )
+
+    async def _start(self, args: StartChosenInput) -> ToolResult:
+        self._check_question(args.question)
+        record, created = await self._service.start(
+            args.symbol, args.question, args.depth, args.researchers
+        )
         what = "started" if created else "is already under way"
         return ToolResult(
             summary=f"Research on {record.request.symbol} {what}. Run id {record.id}.",

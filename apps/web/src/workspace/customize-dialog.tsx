@@ -26,6 +26,7 @@ import { returnFocus } from "./focus-return";
 import { openLayouts } from "./layouts/dialog-store";
 import { openLayout } from "./layouts/open-layout";
 import { PRESETS } from "./layouts/presets";
+import { useNavGroups } from "./nav-items";
 import { panelTitle } from "./panels";
 import { useIsAllowed } from "./allowed";
 import { DOCK_TABS, PINNED_TABS, usePreferences, type DockTab } from "./preferences";
@@ -78,6 +79,7 @@ export function CustomizeDialog() {
             arrange them.
           </p>
         )}
+        <Navigation />
         <Look />
         <div className="sticky -bottom-6 -mx-6 -mb-6 flex flex-wrap justify-end gap-2 border-t bg-background px-6 py-3">
           <Button
@@ -287,6 +289,44 @@ function DockTabs() {
           );
         })}
       </ul>
+    </Group>
+  );
+}
+
+/** Which destinations the sidebar lists. */
+function Navigation() {
+  const groups = useNavGroups();
+  const { navHidden, setNavHidden, showAllNav } = usePreferences();
+  return (
+    <Group title="Navigation">
+      <div className="rounded-md border px-2.5 py-2 sm:columns-2">
+        {groups.map((group) => (
+          <ul key={group.id} aria-label={group.title} className="mb-2 break-inside-avoid">
+            <li aria-hidden className="text-2xs text-muted-foreground">
+              {group.title}
+            </li>
+            {group.items.map(({ id, label }) => (
+              <li key={id} className="flex h-8 items-center gap-2">
+                <Switch
+                  size="sm"
+                  aria-label={`Show ${label} in the sidebar`}
+                  checked={!navHidden.includes(id)}
+                  onCheckedChange={(on) => setNavHidden(id, !on)}
+                />
+                <span className="min-w-0 flex-1 truncate">{label}</span>
+              </li>
+            ))}
+          </ul>
+        ))}
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          The search box still finds what you hide. This stays in this browser.
+        </p>
+        <Button variant="outline" size="sm" disabled={!navHidden.length} onClick={showAllNav}>
+          Show all
+        </Button>
+      </div>
     </Group>
   );
 }

@@ -46,6 +46,7 @@ async def test_services_and_tools(client: Client) -> None:
         "paper",
         "worldmonitor",
         "announcements",
+        "timeline",
         "analysis",
         "quotes",
         "analyst",
@@ -56,6 +57,7 @@ async def test_services_and_tools(client: Client) -> None:
         "models",
         "proposals",
         "screener",
+        "leads",
         "brokers",
         "skills",
     }
@@ -79,6 +81,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_broker_holdings",
         "draft_paper_order",
         "cancel_paper_order",
+        "plan_research",
         "start_research",
         "get_research_report",
         "list_research_runs",
@@ -86,6 +89,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_stock_news",
         "get_event_impacts",
         "get_company_announcements",
+        "get_stock_timeline",
         "get_quote",
         "get_stock_forecast",
         "get_forecast_rankings",
@@ -96,7 +100,10 @@ async def test_services_and_tools(client: Client) -> None:
         "propose_alert",
         "propose_watchlist_change",
         "screen_stocks",
+        "get_daily_leads",
+        "get_lead_record",
         "load_skill",
+        "propose_schedule",
         "propose_memory",
         "create_alert",
         "list_alerts",
@@ -223,8 +230,8 @@ async def test_errors_have_one_shape(client: Client, path: str, status: int, cod
 
 async def test_events_without_worldmonitor(client: Client) -> None:
     body = (await client.get("/api/v1/intelligence/events")).json()
-    assert body["events"] == []
-    assert body["meta"]["health"] == "not_configured" and body["meta"]["as_of"] is None
+    assert body["events"] and body["meta"]["synthetic"] is True
+    assert body["meta"]["health"] == "not_configured" and "made up" in body["meta"]["source"]
 
 
 async def test_events(connect: Connect) -> None:
@@ -236,6 +243,7 @@ async def test_events(connect: Connect) -> None:
             "as_of": "2026-12-22T09:01:00+00:00",
             "health": "ok",
             "detail": "Connected.",
+            "synthetic": False,
         }
 
 
@@ -547,6 +555,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/preferences/watchlist",
         "GET /api/v1/leads",
         "GET /api/v1/leads/record",
+        "GET /api/v1/ideas",
         "POST /api/v1/leads/rule-tests",
         "GET /api/v1/leads/rule-tests/{test_id}",
         "GET /api/v1/lead-messages",
@@ -573,6 +582,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/market/stream",
         "GET /api/v1/market/announcements",
         "GET /api/v1/market/announcements/{symbol}",
+        "GET /api/v1/market/timeline/{symbol}",
         "GET /api/v1/intelligence/events",
         "GET /api/v1/intelligence/impacts",
         "POST /api/v1/research/backtests",
@@ -592,13 +602,18 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/paper/orders",
         "GET /api/v1/paper/drafts",
         "POST /api/v1/paper/orders",
+        "PATCH /api/v1/paper/orders/{order_id}",
         "DELETE /api/v1/paper/orders/{order_id}",
         "POST /api/v1/paper/kill-switch",
         "POST /api/v1/paper/trading-state",
         "POST /api/v1/paper/limits",
+        "POST /api/v1/paper/reset",
         "POST /api/v1/paper/drafts/{draft_id}/confirm",
         "DELETE /api/v1/paper/drafts/{draft_id}",
         "POST /api/v1/chat",
+        "POST /api/v1/chat/attachments",
+        "GET /api/v1/chat/attachments/{attachment_id}",
+        "DELETE /api/v1/chat/attachments/{attachment_id}",
         "GET /api/v1/chat/conversations",
         "PATCH /api/v1/chat/conversations/{conversation_id}",
         "DELETE /api/v1/chat/conversations/{conversation_id}",
@@ -630,6 +645,7 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/mcp-keys/{key_id}",
         "GET /api/v1/goals",
         "POST /api/v1/goals",
+        "PUT /api/v1/goals/{goal_id}",
         "PATCH /api/v1/goals/{goal_id}",
         "DELETE /api/v1/goals/{goal_id}",
         "POST /api/v1/goals/{goal_id}/runs",

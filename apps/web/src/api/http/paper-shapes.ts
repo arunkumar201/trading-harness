@@ -13,6 +13,8 @@ import { flag, list, money, nullable, number, object, oneOf, text, withDefault }
 import { orderDraft } from "../order-draft";
 import { stockKey } from "./market-shapes";
 
+const fillsIn = oneOf(["CLOSE", "DAY", "PRACTICE"]);
+
 export const orderView = object<OrderView>({
   id: text,
   symbol: stockKey,
@@ -28,6 +30,9 @@ export const orderView = object<OrderView>({
   reason: nullable(text),
   placed_at: text,
   filled_at: nullable(text),
+  fills_in: withDefault(nullable(fillsIn), null),
+  fills_on: withDefault(nullable(text), null),
+  synthetic: withDefault(nullable(flag), null),
   state: nullable(
     oneOf([
       "INITIALIZED",
@@ -81,6 +86,8 @@ export const accountSnapshot = object<AccountSnapshot>({
   trading_state: oneOf(["ACTIVE", "REDUCING", "HALTED"]),
   trading_state_reason: nullable(text),
   kill_switch: object({ engaged: flag, reason: nullable(text) }),
+  fills_in: withDefault(fillsIn, "CLOSE"),
+  reset_at: withDefault(nullable(text), null),
   synthetic: flag,
   as_of: text,
 });

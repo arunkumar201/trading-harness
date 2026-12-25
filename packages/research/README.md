@@ -1,7 +1,7 @@
 # harness-research
 
-Research on one NSE stock: five researchers (price, market, company, news, risk) work side by side,
-a reviewer argues against their claims, and every claim in the report links to a stored source. A
+Research on one NSE stock: seven researchers (price, market, company, news, risk, strategy, forecast)
+work side by side, a reviewer argues against their claims, and every claim in the report links to a stored source. A
 report shows what speaks for the stock and against it, and ends with points to weigh. It never says
 to buy or sell.
 
@@ -40,13 +40,22 @@ it used, and a test fails when an old file changes. Researchers answer in one sh
   the app adds the falls it worked out itself, and says so.
 - **company** knows the name, the sector and how the stock did beside up to 4 peers. The app has no
   source for results, debt or shareholding, and each report says that.
+- **strategy** runs one quick backtest over about a year: a momentum rule on the stock and up to 4 peers of
+  its sector, or buying and keeping the stock when it has none. The result, its costs and every limit that
+  the backtest names go into the report. It takes no side: a rule's result says nothing of the stock. In the app
+  this backtest counts against the plan's backtests, as one from the chat does. A plan with none left costs
+  this part of the report only. Prices that are not adjusted for splits are not tested.
+- **forecast** reads the app's saved forecasts with their costs and track record. A model that is not in use,
+  or has too few finished forecasts, is called not proven in the text and in a warning, and code marks every claim
+  about it, and about a forecast that was made late, as a neutral opinion with low confidence. The report tells which
+  way a model leans and not the chance it gives, because a report holds no odds.
 - **reviewer** sees the claims and their sources. It doesn't see who made a claim, how sure they
   were or what they said is unknown.
 
 ## What keeps it honest and safe
 
-- Researchers gather their data in code, from five read-only tools. The model picks no tool and
-  sends nothing, so web text it reads can't make it act.
+- Researchers gather their data in code, from seven tools that draft no order and
+  touch no account. The model picks no tool and sends nothing, so web text it reads can't make it act.
 - Headlines that read like instructions never reach the model. A claim or a reviewer's note that
   reads like one is left out of the report, which the chat model reads. The check is by English
   patterns only, so `evals/` shows that a text which gets through changes nothing. A plain report
@@ -75,7 +84,8 @@ it used, and a test fails when an old file changes. Researchers answer in one sh
 
 No model key: reports list facts and headlines, marked as not analysed. No WorldMonitor: the news
 is made-up sample news and the report says so. The same goes for company announcements until
-`oq sync-announcements` has saved some.
+`oq sync-announcements` has saved some. Beside real prices nothing is made up: there is then no news and
+no announcement, and the report says that they are not loaded.
 
 ## From an event to stocks
 

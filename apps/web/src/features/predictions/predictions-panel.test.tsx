@@ -258,6 +258,9 @@ describe("the forecast", () => {
       "Its picks made -0.21% over 5 sessions after costs, or somewhere from -0.60% to +0.12%",
     );
     expect(record).toHaveTextContent("It failed 9 of the checks for approval");
+    // The longest heading may break, or the table is wider than a narrow phone.
+    const longest = within(record).getByRole("columnheader", { name: "Gain followed" });
+    expect(longest).toHaveClass("whitespace-normal");
   });
 
   it("says that a model found nothing to buy in its test, and not that it made 0%", async () => {
@@ -639,7 +642,7 @@ describe("what could change this", () => {
         announcements: [
           { subject: "Board meets", date: "2026-12-17", category: "", attachment: null },
         ],
-        meta: { ...SAMPLE_META, as_of: "2026-12-17", rejected: 0, synthetic: false },
+        meta: { ...SAMPLE_META, as_of: "2026-12-17", rejected: 0, loaded: true, synthetic: false },
       }),
       ...withTools(reading()),
     });

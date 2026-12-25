@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
+from harness_research.agents import SPECIALISTS
 from harness_research.types import Depth, RunRecord
 from pydantic import BaseModel
 from starlette.responses import Response
@@ -115,7 +116,7 @@ class ResearchRunState(BaseModel):
     """The steps that a run of this depth takes, in order."""
 
 
-_STEPS = ["price", "market", "company", "news", "risk", "review"]
+_STEPS = [*(s.name for s in SPECIALISTS), "review"]
 _DEBATE = ["bull", "bear", "risk_review"]
 
 
@@ -208,7 +209,7 @@ def _state(record: RunRecord) -> ResearchRunState:
         error=record.error,
         created_at=record.created_at,
         updated_at=record.updated_at,
-        steps=[*_STEPS, *debate],
+        steps=[s for s in [*_STEPS, *debate] if s not in record.state.get("skip", [])],
     )
 
 

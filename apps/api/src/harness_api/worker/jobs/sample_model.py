@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import structlog
-from harness.calendar import SessionCalendar
+from harness.calendar import sample_calendar
 from harness.market import FIELDS, MarketDataProvider
 from harness_prediction import (
     DEFAULT_SPECS,
@@ -53,7 +53,7 @@ def sample_data(provider: MarketDataProvider) -> MarketData:
         synthetic=True,
         adjusted=True,
         # A month ahead, so that the next session is known.
-        calendar=SessionCalendar(assume_weekdays=True).sessions(first, last + timedelta(days=30)),
+        calendar=sample_calendar().sessions(first, last + timedelta(days=30)),
     )
 
 

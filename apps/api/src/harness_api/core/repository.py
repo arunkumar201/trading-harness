@@ -203,7 +203,14 @@ class Repository:
         changed = await session.execute(
             update(OrderRow)
             .where(OrderRow.id == order["id"])
-            .values(state=order["state"], filled_quantity=order["filled_quantity"], updated_at=at)
+            .values(
+                state=order["state"],
+                quantity=order["quantity"],
+                limit_price=_decimal(order["price"]),
+                trigger_price=_decimal(order["trigger_price"]),
+                filled_quantity=order["filled_quantity"],
+                updated_at=at,
+            )
             .returning(OrderRow.id)
         )
         if changed.first() is not None:

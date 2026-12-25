@@ -85,7 +85,7 @@ function PastOfRules({ lead, day, label }: { lead: Lead; day: string; label: str
   );
 }
 
-function Points({ title, items }: { title: string; items: readonly ReactNode[] }) {
+export function Points({ title, items }: { title: string; items: readonly ReactNode[] }) {
   const id = useId();
   if (!items.length) return null;
   return (

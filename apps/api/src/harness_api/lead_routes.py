@@ -11,6 +11,7 @@ from starlette.responses import Response
 
 from harness_api import lead_record, schemas
 from harness_api.http import ApiError, json_response
+from harness_api.leads import view
 from harness_api.routes import TRADER, VIEWER, App, api_dependencies, api_errors
 
 api = APIRouter(
@@ -21,33 +22,7 @@ api = APIRouter(
 @api.get("", response_model=schemas.LeadsView, dependencies=[VIEWER])
 async def leads(app: App, day: date | None = None) -> Response:
     """The list of ``day``, or the newest. ``day`` is null when nothing is saved."""
-    synthetic = app.provider.synthetic
-    saved = await app.leads.read(synthetic, day)
-    unlisted = None
-    if saved is not None and day is None:
-        newest = await asyncio.to_thread(app.provider.last_session)
-        unlisted = newest if newest > saved.list.day else None
-    if saved is None:
-        return json_response(schemas.LeadsView(day=None, synthetic=synthetic))
-    names = {i.symbol: i.name for i in await asyncio.to_thread(app.provider.instruments)}
-    found = [
-        schemas.LeadView(
-            **lead.model_dump(),
-            symbol=(symbol := lead.instrument_id.partition(":")[2]),
-            name=names.get(symbol, ""),
-        )
-        for lead in saved.list.leads
-    ]
-    return json_response(
-        schemas.LeadsView(
-            day=saved.list.day,
-            synthetic=synthetic,
-            recorded_at=saved.recorded_at,
-            unlisted_day=unlisted,
-            leads=found,
-            issues=list(saved.list.issues),
-        )
-    )
+    return json_response(await view(app.leads, app.provider, day))
 
 
 @api.get("/record", response_model=schemas.LeadRecordView, dependencies=[VIEWER])

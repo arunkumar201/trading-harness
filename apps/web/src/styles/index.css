@@ -15,6 +15,7 @@
  *   up, down   price moves and profit or loss, always next to a + or - sign
  *   sample     marigold: this is not real money or not real market data
  *   primary    what you can press, and where the keyboard is (light-mode fill; dark-mode fill & text)
+ *   link       primary where it is text: a link, or the place that is open
  *   warning    caution, approaching limits, or stale feeds
  *   info       neutral system notice or guidance
  * Everything else is neutral. src/styles/contrast.test.ts checks every text/surface pair >= 4.5:1.
@@ -28,6 +29,8 @@
   --popover-foreground: oklch(0.4202 0 0);
   --primary: oklch(0.7347 0.1109 81.9404);
   --primary-foreground: oklch(0.2002 0 0);
+  /* Primary as text. On a light surface the gold itself has a contrast of only 2.4:1. */
+  --link: oklch(0.4202 0 0);
   --secondary: oklch(0.9551 0 0);
   --secondary-foreground: oklch(0.4202 0 0);
   --muted: oklch(0.9551 0 0);
@@ -102,6 +105,7 @@
   --popover-foreground: oklch(0.9612 0 0);
   --primary: oklch(0.7347 0.1109 81.9404);
   --primary-foreground: oklch(0 0 0);
+  --link: oklch(0.7347 0.1109 81.9404);
   --secondary: oklch(0.252 0 0);
   --secondary-foreground: oklch(0.9189 0 0);
   --muted: oklch(0.2134 0 0);
@@ -175,6 +179,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-link: var(--link);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -258,7 +263,6 @@
   html {
     color-scheme: light;
     scrollbar-color: var(--input) transparent;
-    scrollbar-width: thin;
     --row: 2rem;
     --panel-pad: 0.75rem;
     --header-h: 2.75rem;
@@ -330,23 +334,30 @@
     }
   }
 
-  /* Custom browser scrollbars aligned with the active theme palette. */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+  /* The colour above is inherited, but the width is not. */
+  * {
+    scrollbar-width: thin;
   }
 
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
+  /* Only for a browser without the two properties above: where it has them, it ignores these. */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
 
-  ::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--input) 55%, transparent);
-    border-radius: 9999px;
-  }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
 
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--input);
+    ::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--input) 55%, transparent);
+      border-radius: 9999px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--input);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -362,6 +373,33 @@
 }
 
 @layer components {
+  /* The faint squares behind the top of a public page. */
+  .site-grid {
+    background-image:
+      radial-gradient(
+        60rem 30rem at 15% 0%,
+        color-mix(in srgb, var(--primary) 10%, transparent),
+        transparent
+      ),
+      linear-gradient(color-mix(in srgb, var(--border) 35%, transparent) 1px, transparent 1px),
+      linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--border) 35%, transparent) 1px,
+        transparent 1px
+      );
+    background-size:
+      100% 100%,
+      4rem 4rem,
+      4rem 4rem;
+  }
+
+  /* The large name at the foot of a public page: decoration only, hidden from screen readers. */
+  .site-wordmark {
+    background: linear-gradient(var(--foreground), transparent 95%);
+    background-clip: text;
+    color: transparent;
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }

@@ -3,7 +3,7 @@
  * company or its lawyer can say stands in [square brackets]: never fill one in with a guess.
  */
 export interface Notice {
-  id: "risk" | "terms" | "privacy";
+  id: "risk" | "terms" | "privacy" | "cookies";
   title: string;
   lead: string;
   sections: readonly { title: string; text?: readonly string[]; items?: readonly string[] }[];
@@ -35,7 +35,7 @@ export const LEGAL: readonly Notice[] = [
         title: "Paper trading is not real trading",
         items: [
           "All money here is practice money. No order reaches a broker or an exchange.",
-          "Orders fill at the close of a session, at one price and in full or in part by fixed rules. A real order can fill at a worse price, or not at all.",
+          "Orders fill at the close of a session, or at a made-up sample price, at one price and in full or in part by fixed rules. A real order can fill at a worse price, or not at all.",
           "Costs are worked out from published charges and may differ from what a broker takes.",
           "A good paper result or backtest doesn’t mean that the same trades would have made money.",
         ],
@@ -140,14 +140,14 @@ export const LEGAL: readonly Notice[] = [
         items: [
           "Where an AI model is connected, your questions to the assistant and the data that answers them go to Google’s Gemini. The status page says whether one is. [Contract with the supplier, and the country.]",
           "Alerts go out by Telegram, e-mail or a webhook where an admin of your workspace, or whoever runs the server, set that up.",
-          "Where the server can send e-mail, links to join, links for a new password and notices of a new sign-in go to your address. With company sign-in, your browser goes to your company’s own sign-in service.",
+          "Where the server can send e-mail, links to join, links for a new password and notices of a new sign-in go to your address, and so does the evening list of leads if you turn it on. With company sign-in, your browser goes to your company’s own sign-in service.",
           "The app has no advertising and no tracking by others.",
         ],
       },
       {
         title: "Cookies and your browser",
         text: [
-          "One cookie keeps you signed in. Another lasts for the few minutes between your password and your code. The browser also remembers your watchlist, theme and the arrangement of the screen. All of it is needed for the app to work as it does.",
+          "One cookie keeps you signed in. Two others last a few minutes: one between your password and your code, one while you sign in with your company’s service. The browser also remembers your watchlist, theme and the arrangement of the screen. All of it is needed for the app to work as it does.",
         ],
       },
       {
@@ -169,6 +169,59 @@ export const LEGAL: readonly Notice[] = [
       {
         title: "Your rights",
         text: ["[Rights under the law that applies, and where to complain.]"],
+      },
+    ],
+  },
+  {
+    id: "cookies",
+    title: "Cookies",
+    lead: "What the app stores in your browser, what for, and how to remove it.",
+    sections: [
+      {
+        title: "Cookies the app sets",
+        text: [
+          "All are needed to sign in. Scripts on the page can’t read them, the browser sends them to this site only, and away from the server’s own computer they are sent over HTTPS only.",
+        ],
+        items: [
+          "harness_session keeps you signed in, for up to 12 hours unless whoever runs the server chose another time. The sign-in also ends after a while without use, 60 minutes unless changed.",
+          "harness_login_step lasts up to 5 minutes, between your password and your two-step code.",
+          "harness_company_step lasts up to 10 minutes, while you sign in with your company’s service.",
+        ],
+      },
+      {
+        title: "Kept in your browser until removed",
+        text: [
+          "This is local storage, which is not sent to the server with each request. The name of some entries ends with your organisation and sign-in name.",
+        ],
+        items: [
+          "Settings such as theme, watchlists, saved screens and the arrangement of the screen.",
+          "Chart settings and drawings, alerts kept in this browser and news filters.",
+          "The sizes of panels, whether the sidebar and the chat list are open, and whether the voice typing note was shown.",
+          "The organisation you last signed in to, and whether you put off making the first admin.",
+          "On a copy that runs on sample data, the practice account and what you make in it.",
+        ],
+      },
+      {
+        title: "Kept until the tab closes",
+        items: [
+          "The last open chat, text you have not sent, and your answers to what the assistant proposed.",
+          "Paper orders that were sent and have had no answer yet.",
+          "The page to return to after a company sign-in.",
+        ],
+      },
+      {
+        title: "Nothing for advertising or tracking",
+        text: [
+          "The app’s pages set no advertising or analytics cookies and load none from others. Your company’s sign-in service, if you use it, sets its own on its site.",
+          "[Whether hosting or another service in front of the server sets cookies of its own. For whoever runs it.]",
+          "[Whether the law that applies asks for consent to any of this. For the lawyer.]",
+        ],
+      },
+      {
+        title: "Remove it",
+        text: [
+          "Signing out ends the session. It leaves your settings in the browser. Closing your account removes the entries kept under your name in that browser. Clearing this site’s data in your browser removes all of it.",
+        ],
       },
     ],
   },

@@ -10,6 +10,8 @@ const NAMES: Record<string, string> = {
   company: "Company researcher",
   news: "News researcher",
   risk: "Risk researcher",
+  strategy: "Strategy researcher",
+  forecast: "Forecast researcher",
   review: "Reviewer",
   bull: "Bull",
   bear: "Bear",

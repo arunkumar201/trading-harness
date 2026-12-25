@@ -1,5 +1,5 @@
 import { focusManager } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
@@ -137,6 +137,8 @@ it("lists where the person is signed in and ends one or all others", async () =>
   });
   expect(await screen.findByText("This one and 2 more.")).toBeVisible();
   expect(screen.getByText("Chrome on Linux")).toBeVisible();
+  const browsers = within(screen.getByRole("list", { name: "Signed-in browsers" }));
+  expect(browsers.getAllByRole("listitem")).toHaveLength(3);
   await user.click(button("Sign out Safari on iOS, 10.0.0.7"));
   expect(endSession).toHaveBeenCalledExactlyOnceWith("b".repeat(16));
   expect(await screen.findByText("Safari on iOS was signed out.")).toHaveFocus();
@@ -262,4 +264,18 @@ it("saves company sign-in role via the shadcn Select", async () => {
       new_role: "trader",
     }),
   );
+});
+
+it("shows no second menu of the account pages, which the sidebar already lists", async () => {
+  show("/account/roles", { listPermissions });
+  const title = await screen.findByRole("heading", { name: "What each role can do", level: 1 });
+  expect(screen.queryByRole("navigation", { name: "Account" })).toBeNull();
+  // The page's icon sits beside its title.
+  expect(title.closest("[data-slot=page-header]")?.querySelector("svg")).not.toBeNull();
+});
+
+it("keeps the first column of the roles table in view", async () => {
+  show("/account/roles", { listPermissions });
+  expect(await screen.findByRole("rowheader", { name: /Add people/ })).toHaveClass("sticky");
+  expect(screen.getByRole("columnheader", { name: "Can" })).toHaveClass("sticky");
 });

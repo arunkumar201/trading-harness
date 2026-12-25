@@ -8,6 +8,8 @@ answers its tools and waits.
 With real daily prices and no live ones, the job ``worker/jobs/daily_alerts.py`` checks them on each
 day's close. It writes what fired to the same file, and this process sends it.
 
+Company announcements, news and the day's loss come from ``alert_events``.
+
 Each organisation has a file and a service of its own (``AlertsByOrganisation``), so a rule, a
 firing or a message can't reach another one. Where its messages go is its own too
 (``alert_targets``).
@@ -52,7 +54,6 @@ _RETRY_SECONDS = 5.0
 _LOOK_SECONDS = 5.0
 _STOP_SECONDS = 10.0
 
-_NOT_FED = {"event": "news", "daily_loss": "results of the paper account"}
 _NO_FORECASTS = frozenset(
     ("list_forecasts", "get_forecast", "get_forecast_scorecard", "list_model_states")
 )
@@ -73,7 +74,10 @@ class _DayCloses(MonitoringConnector):
     async def status(self) -> tuple[Health, str]:
         health, detail = await super().status()
         if health is Health.OK:
-            detail = "Price and volume alerts are checked once, after each day's prices load."
+            detail = (
+                "Price and volume alerts are checked once, after each day's prices load."
+                " Announcements, news and the day's loss are looked at all day."
+            )
         return health, detail
 
 
@@ -117,10 +121,10 @@ class Alerts:
         self._channels = tuple(channels)
         self._settings = {channel.name: channel for channel in settings}
         self._targets: object = None
-        not_fed = dict(_NOT_FED)
+        not_fed: dict[str, str] = {}
         kind = MonitoringConnector
         if prices is None:
-            not_fed |= dict.fromkeys(_FROM_LIVE_PRICES if closes else _FROM_PRICES, "live prices")
+            not_fed = dict.fromkeys(_FROM_LIVE_PRICES if closes else _FROM_PRICES, "live prices")
             kind = _DayCloses if closes else _NoPrices
         # An alert that can never fire is refused, so that nobody relies on it.
         self.connector = kind(

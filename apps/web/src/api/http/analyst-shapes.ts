@@ -13,6 +13,7 @@ import {
   RESEARCH_SIDES,
   RESEARCH_STATUSES,
   type ResearchAnswer,
+  type ResearchPlan,
   type ResearchReport,
   type ResearchRun,
   type ResearchStatus,
@@ -49,6 +50,15 @@ export const researchRuns = object<{ runs: ResearchRun[] }>({
 export const researchState = object<{ run_id: string; status: ResearchStatus }>({
   run_id: text,
   status,
+});
+
+export const researchPlan = object<ResearchPlan>({
+  symbol: text,
+  question: text,
+  steps: list(object({ name: text, title: text, does: text, sources: list(text), optional: flag })),
+  reviewer: text,
+  gaps: list(text),
+  cost: text,
 });
 
 const cited = { text, claims: list(number) };
