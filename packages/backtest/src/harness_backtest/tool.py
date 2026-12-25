@@ -10,7 +10,7 @@ from harness.research import BacktestSpec, StrategySpec
 from harness.tools import Tool, ToolError, ToolResult
 
 from harness_backtest.engine import run_backtest
-from harness_backtest.replay import sessions
+from harness_backtest.replay import charged, sessions
 from harness_backtest.report import build_report
 from harness_backtest.spec_run import STRATEGIES
 from harness_backtest.version_check import check_version
@@ -38,7 +38,7 @@ def _replay(provider: MarketDataProvider, spec: StrategySpec) -> ToolResult:
         if not spec.symbols:
             raise ToolError("There are no stocks to test.")
         provider.panel(spec.symbols, end=spec.end)  # names a stock that has no prices
-    days = sessions(provider, spec.start, spec.end)
+    days = charged(sessions(provider, spec.start, spec.end))
     if len(days) < 2:
         raise ToolError("There are too few sessions of prices in that date range.")
     strategy = STRATEGIES.get(spec.strategy)

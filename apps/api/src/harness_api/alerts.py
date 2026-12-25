@@ -31,6 +31,7 @@ from harness.calendar import SessionCalendar
 from harness.market import MarketDataProvider
 from harness.tools import Health, Tool, ToolResult
 from harness_market import Flag
+from harness_market import Quality as PriceQuality
 from harness_market import Quote as LiveQuote
 from harness_monitoring.clock import SystemClock
 from harness_monitoring.harness_bridge import HarnessCalendar, MonitoringConnector, ProviderHistory
@@ -199,7 +200,9 @@ class Alerts:
             while True:
                 _, _, quotes, _ = await listening.take()
                 for quote in quotes:
-                    self.service.on_quote(to_quote(quote))
+                    # The alert checks can't see the quality, so a doubtful price stops here.
+                    if quote.quality not in (PriceQuality.STALE, PriceQuality.SUSPECT):
+                        self.service.on_quote(to_quote(quote))
         except Exception:  # the health of the alerts then says that no price comes
             log.exception("alert_feed_failed")
 

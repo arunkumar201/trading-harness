@@ -109,7 +109,9 @@ class MarketFeed:
     def on_tick(self, tick: Tick) -> None:
         began = perf_counter()
         self.last_received = tick.received_ts
-        verdict = self.gate.check(tick)
+        # Real and sample prices are never mixed, whatever a provider sends.
+        mixed = tick.synthetic != self.source.synthetic
+        verdict = Rejected.MIXED if mixed else self.gate.check(tick)
         if isinstance(verdict, Rejected):
             self.counts[f"rejected_{verdict.value}"] += 1
             self._refused_in_a_row += 1
@@ -270,7 +272,7 @@ class MarketFeed:
         """During trading: the price is old. Otherwise: it, or the feed, missed the last close."""
         now = (now or self.clock()).astimezone(IST)
         quote = self.hub.latest.get(instrument)
-        if quote is None or self.last_received is None:
+        if quote is None or quote.quality is Quality.STALE or self.last_received is None:
             return True
         day = now.date()
         try:
@@ -384,6 +386,7 @@ class MarketFeed:
                 self.connected = False
                 if not reconnect:
                     break
+                self._mark_old()
                 self.builder.lose(self.clock())
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30.0)
@@ -395,6 +398,22 @@ class MarketFeed:
             else:
                 self._emit(self.builder.flush())
             await self.write_pending()
+
+    def _mark_old(self) -> None:
+        """The connection is gone: say again every price that may move meanwhile, as stale. Only a
+        newer one replaces it. A stock whose market is shut keeps its last price."""
+        now = self.clock().astimezone(IST)
+        for who, quote in list(self.hub.latest.items()):
+            try:
+                session = self.gate.session(who, now.date())
+            except CalendarGap:
+                continue  # stale already, see ``is_stale``
+            shut = session is None or session.phase(now) is Phase.CLOSED
+            if shut or quote.quality is Quality.STALE:
+                continue
+            self._quote_seq[who] += 1
+            old = replace(quote, quality=Quality.STALE, seq=self._quote_seq[who])
+            self.hub.publish_quote(old)
 
     async def _keep(self, every: float, *, live: bool) -> None:
         """Writes bars out. In a live run, also closes bars when no tick does it: a quiet

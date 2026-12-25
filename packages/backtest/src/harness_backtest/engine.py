@@ -40,6 +40,7 @@ from harness_backtest.benchmark import equal_parts
 from harness_backtest.replay import (
     IndexUniverse,
     ReplayProvider,
+    charged,
     members_of,
     sessions,
     shown_on,
@@ -245,6 +246,8 @@ class RunResult:
     events: list[DomainEvent] = field(default_factory=list)
     """Everything the account did, in order. ``orders``, ``fills`` and ``ledger`` come from it."""
     rules: ExchangeRules | None = None
+    starts_late: bool = False
+    """It leaves out earlier days that it was asked for, since they have no charge rates."""
 
     @property
     def starting_cash(self) -> float:
@@ -303,7 +306,8 @@ def run_backtest(
 ) -> RunResult:
     """Replay ``strategy`` on ``source`` through the paper account.
 
-    ``start`` is the first session the strategy is asked. Earlier prices stay visible to it.
+    ``start`` is the first session the strategy is asked. Earlier prices stay visible to it. Days
+    before the table of charges starts are left out, unless there is nothing to charge.
 
     With a ``universe``, ``market.instruments()`` gives the strategy only the index's members of
     each day. A strategy that names its own stocks is not limited by it; the report says so.
@@ -320,9 +324,10 @@ def run_backtest(
     if rules is not None and account_factory is not None:
         raise ValueError("give the rules to the account that account_factory makes")
     started_at = datetime.now(UTC)
-    days = sessions(source, start, end)
-    if not days:
+    asked = sessions(source, start, end)
+    if not asked:
         raise ValueError("there are no sessions of prices in that range")
+    days = asked if costs == "zero" and rules is None else charged(asked)
     members = {} if universe is None else {day: universe.on(day) for day in days}
     listed = source.instruments()
     for day, known in members.items():
@@ -455,6 +460,7 @@ def run_backtest(
         blocked={reason.value: count for reason, count in account.blocked.items()},
         events=events,
         rules=rules,
+        starts_late=days[0] > asked[0],
     )
 
 

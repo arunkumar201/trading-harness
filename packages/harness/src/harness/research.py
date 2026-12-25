@@ -34,8 +34,10 @@ from pydantic import BaseModel, Field, model_validator
 from vibe_factors.analysis import compute_ic_series
 from vibe_factors.zoo import qlib158
 
-from harness.charges import BROKERAGE, earliest_day, rates_on
+from harness.charges import BROKERAGE, NoRates, earliest_day, rates_on, starts_late
+from harness.domain import US_EXCHANGES
 from harness.market import DataMeta, MarketDataProvider, Panel
+from harness.money import Rupees
 from harness.tools import ToolError, ToolInput
 
 COST_ITEMS = ("brokerage", "stt", "exchange", "sebi", "gst", "stamp_duty", "dp", "slippage")
@@ -127,6 +129,27 @@ class FoldReport(BaseModel):
     net_sharpe: float | None
 
 
+class BacktestTrade(BaseModel):
+    """Shares bought and, unless they were still held at the end, sold again.
+
+    A holding that is sold in parts gives one trade for each sale. Prices are per share as the paper
+    account filled them, after slippage. ``entry_price`` is the average of the buys, to the paisa,
+    in the shares of the exit when a split or bonus came between. The cash paid for a part of a
+    share then is in no trade, only in ``BacktestReport.closed_profit``.
+    """
+
+    symbol: str
+    quantity: int
+    entry_day: date = Field(description="The day of the first buy.")
+    entry_price: Rupees
+    exit_day: date | None = Field(description="None while the shares were still held at the end.")
+    exit_price: Rupees | None
+    charges: Rupees = Field(description="Of the sale and the buys of its shares.")
+    net_profit: Rupees | None = Field(
+        description="What the sale made, with ``charges`` taken off. None without an exit."
+    )
+
+
 class BacktestReport(BaseModel):
     """``folds`` cover only the test windows of a walk-forward split.
 
@@ -135,7 +158,13 @@ class BacktestReport(BaseModel):
 
     ``engine`` says who worked it out: ``quick`` is :func:`run_backtest` here, and ``paper`` is
     ``harness_backtest``, which sends whole-share orders through the paper account. Their numbers
-    differ, so don't compare one with the other. Only ``paper`` fills in the last three.
+    differ, so don't compare one with the other. Only ``paper`` fills in what follows it.
+
+    ``trades`` are in the order they ended, those still held last. A long list keeps its newest, and
+    ``trades_left_out`` counts the others. ``closed_profit`` is what the account made on the shares
+    it gave up, after their charges: the ``net_profit`` of every closed trade, listed or not, and
+    the gain or loss on parts of a share paid in cash at a split or bonus. So it need not equal the
+    sum of the listed ``net_profit``.
     """
 
     spec: BacktestSpec
@@ -149,6 +178,9 @@ class BacktestReport(BaseModel):
     strategy_version: int | None = None
     figures: dict[str, Any] | None = None
     run_card: dict[str, Any] | None = None
+    trades: list[BacktestTrade] | None = None
+    trades_left_out: int = 0
+    closed_profit: Rupees | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,7 +238,7 @@ def dated_costs(broker: str) -> Costs:
     brokerage_rate = float(BROKERAGE[broker])
 
     def costs(day: date, buys: np.ndarray, sells: np.ndarray) -> Mapping[str, float]:
-        rates = rates_on(max(day, earliest_day()))
+        rates = rates_on(day)
         bought, sold = float(buys.sum()), float(sells.sum())
         value = bought + sold
         brokerage = value * brokerage_rate
@@ -294,7 +326,14 @@ def run_backtest(
     first_trade = warmup + execution_lag
     if spec.start is not None:
         first_trade = max(first_trade, int(raw.index.searchsorted(pd.Timestamp(spec.start))))
+    asked, first_trade = first_trade, max(first_trade, _first_charged(raw, spec))
     if len(raw) - first_trade < MIN_SESSIONS:
+        if first_trade > asked:
+            raise ToolError(
+                f"There are only {max(len(raw) - first_trade, 0)} sessions of prices from "
+                f"{earliest_day()} on, and no charge rates before it. A test needs at least "
+                f"{MIN_SESSIONS}."
+            )
         if first_trade > warmup + execution_lag:
             raise ToolError(
                 f"There are only {max(len(raw) - first_trade, 0)} sessions of prices from "
@@ -338,9 +377,22 @@ def run_backtest(
         costs=CostTotals(**{k: round(v, 2) for k, v in result.costs.items()}),
         equity=equity,
         folds=fold_reports(index, result.net, benchmark.net),
-        warnings=_warnings(provider, spec, raw, filled, first_trade, result.trades),
+        warnings=_warnings(
+            provider, spec, raw, filled, first_trade, result.trades, late=first_trade > asked
+        ),
         meta=meta,
     )
+
+
+def _first_charged(close: pd.DataFrame, spec: BacktestSpec) -> int:
+    """The first row whose trades can be charged."""
+    if spec.costs == "zero":
+        return 0
+    if any(str(symbol).partition(":")[0] in US_EXCHANGES for symbol in close.columns):
+        raise NoRates("This backtest has Indian charges only, so it can't test a US share.")
+    days = cast("pd.DatetimeIndex", close.index)
+    rates_on(days[-1].date())  # with no rates on the last day there are none on any
+    return int(days.searchsorted(pd.Timestamp(earliest_day())))
 
 
 def _load_close(provider: MarketDataProvider, spec: BacktestSpec) -> pd.DataFrame:
@@ -403,6 +455,7 @@ def _warnings(
     filled: pd.DataFrame,
     first_trade: int,
     trades: int,
+    late: bool,
 ) -> list[str]:
     out = []
     if provider.synthetic:
@@ -419,7 +472,9 @@ def _warnings(
     if sessions < SHORT_WINDOW:
         out.append(f"The test covers {sessions} sessions, less than a year.")
     first_day = cast("pd.Timestamp", raw.index[first_trade]).date()
-    if spec.start is not None and (first_day - spec.start).days > 7:
+    if late:
+        out.append(starts_late(first_day))
+    elif spec.start is not None and (first_day - spec.start).days > 7:
         out.append(f"Trading starts on {first_day}, because earlier prices are needed to rank.")
     gaps = int((raw.isna() & filled.notna()).to_numpy()[first_trade:].sum())
     if gaps:

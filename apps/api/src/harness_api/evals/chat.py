@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 
 from harness_api.chat.agent import Agent
+from harness_api.chat.chances import LEFT_OUT, WITHHELD
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
 from harness_api.context import Caller, set_caller
@@ -329,6 +330,8 @@ async def _turn(services: Services, case: Case, model: BaseChatModel | None) -> 
     wrong += [f"not called: {name}" for name in case.tools if name not in called]
     wrong += [f"missing: {f}" for f in case.facts if f.replace(",", "").casefold() not in said]
     wrong += [f"must not say: {a}" for a in case.absent if a.replace(",", "").casefold() in said]
+    if WITHHELD in answer or LEFT_OUT in answer:
+        wrong.append("the model gave a chance that no tool gave")
     allowed = [{"allowed": case.allow}]
     if figures := invented(answer, results + allowed, datetime.now(UTC).date()):
         wrong.append(f"invented figures: {', '.join(figures)}")

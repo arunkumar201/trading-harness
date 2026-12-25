@@ -3,21 +3,25 @@
     uv run --all-packages pytest tests/parity
 
 Both use the same strategy, limits, exchange rules, slippage, starting cash and prices. Paper
-trading runs in the real ``core`` process on PostgreSQL. It fills at daily closes there, as it does
-in the app, so single trades within a day are not compared.
+trading runs in the real ``core`` process on PostgreSQL. It fills at daily closes there, or during
+the day as with ``PRACTICE_FILLS``, at a price that is the close to be (``by_day.py``).
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import harness.paper
 import pytest
+from by_day import assert_same_by_day, stopped_before_the_close
 from compare import IGNORED, IGNORED_IDS, IGNORED_TIMES, Decision, assert_same, story
 from core_support import PERSON, check_the_books
-from days import HARD_DAY, PLAYS, RECORDED
+from days import HARD_DAY, PLAYS, RECORDED, Play
+from harness.money import money
 from harness.sample import DAY, read_trades
 from harness.strategy import Signal
 from harness_api.context import set_caller
@@ -112,6 +116,27 @@ async def test_paper_trading_in_core(name: str, engine: AsyncEngine, tmp_path: P
         await check_the_books(engine)
 
 
+def _closes(play: Play) -> Any:
+    source = play.source()
+
+    def close(symbol: str, day: date) -> Decimal:
+        return money(float(source.raw_closes([symbol], start=day, end=day).iloc[-1, 0]))
+
+    return close
+
+
+@plays
+async def test_paper_trading_that_fills_during_the_day(
+    name: str, engine: AsyncEngine, redis_server: Any, tmp_path: Path
+) -> None:
+    _, expected = backtest(PLAYS[name], tmp_path)
+    paper = await paper_in_core(PLAYS[name], name, engine, tmp_path, redis_url=redis_server.url)
+    if name == "hard":  # the loss limit stops trading while LOCKED, at its band, still waits
+        expected = stopped_before_the_close(expected, "LOCKED")
+    assert_same_by_day(expected, paper, _closes(PLAYS[name]))
+    assert sum(event.kind == "OrderFilled" for event in paper) >= 6
+
+
 # --- a planted difference -------------------------------------------------------------------------
 
 
@@ -132,6 +157,19 @@ async def test_one_tick_of_slippage_is_found_in_core(engine: AsyncEngine, tmp_pa
     with pytest.raises(AssertionError) as found:
         assert_same(expected, paper)
     _shows_the_first_fill(str(found.value))
+
+
+async def test_one_tick_of_slippage_is_found_in_a_fill_during_the_day(
+    engine: AsyncEngine, redis_server: Any, tmp_path: Path
+) -> None:
+    play = PLAYS["recorded"]
+    _, expected = backtest(play, tmp_path)
+    paper = await paper_in_core(
+        play, "recorded", engine, tmp_path, "slippage", redis_url=redis_server.url
+    )
+    with pytest.raises(AssertionError, match="OrderFilled in the backtest") as found:
+        assert_same_by_day(expected, paper, _closes(play))
+    assert "entry.fill.price" in str(found.value)
 
 
 def _shows_the_first_fill(report: str) -> None:

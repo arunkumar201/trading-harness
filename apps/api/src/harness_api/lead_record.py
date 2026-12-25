@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import numpy as np
 import pandas as pd
+from harness.calendar import IST, SessionCalendar, open_of, sample_calendar
 from harness.charges import broker_charges
 from harness.market import MarketDataProvider, UnknownSymbol
 from harness_analysis.leads import Lead, shares
@@ -33,7 +34,12 @@ nobody could buy on the way up or sell on the way down."""
 
 
 def record(
-    days: Sequence[SavedDay], provider: MarketDataProvider, *, limit: int, offset: int
+    days: Sequence[SavedDay],
+    provider: MarketDataProvider,
+    *,
+    now: datetime,
+    limit: int,
+    offset: int,
 ) -> schemas.LeadRecordView:
     """Newest first. Blocks: call it in a thread."""
     names = {i.symbol: i.name for i in provider.instruments()}
@@ -64,6 +70,26 @@ def record(
         ],
         rows=rows[offset : offset + limit],
         count=len(rows),
+        evenings=_evenings(
+            {saved.list.day for saved in days},
+            sample_calendar() if provider.synthetic else SessionCalendar(),
+            now,
+        ),
+    )
+
+
+def _evenings(saved: set[date], calendar: SessionCalendar, now: datetime) -> schemas.LeadEvenings:
+    """A list can be saved until the next session opens, so only then is its evening missed."""
+    today = now.astimezone(IST).date()
+    day = min(saved, default=today)
+    opened = []
+    while day <= today and calendar.covers(day.year):
+        if calendar.is_session(day) and open_of(day) <= now:
+            opened.append(day)
+        day += timedelta(days=1)
+    missing = [d for d in reversed(opened[:-1]) if d not in saved]
+    return schemas.LeadEvenings(
+        saved=len(saved), expected=len(saved) + len(missing), missing=missing
     )
 
 

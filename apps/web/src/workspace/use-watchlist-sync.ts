@@ -12,6 +12,7 @@ import { useApi } from "@/api/context";
 import { keys, useInstruments, useSession } from "@/api/queries";
 
 import { startingWatchlist, usePreferences } from "./preferences";
+import { useUnpriced } from "./use-unpriced";
 import { planWatchlist } from "./watchlist-plan";
 
 const EVERY_MS = 60_000;
@@ -39,7 +40,13 @@ export function useWatchlistSync(): void {
   const instruments = useInstruments().data?.instruments;
   const { data: account, dataUpdatedAt } = useQuery(savedWatchlist(api));
   const mine = usePreferences((state) => state.watchlist);
+  const lastSaved = usePreferences((state) => state.watchlistSaved);
   const isSaving = useRef(false);
+  const { found, waiting, failed } = useUnpriced(instruments, [
+    ...(account?.symbols ?? []),
+    ...mine,
+    ...(lastSaved?.symbols ?? []),
+  ]);
 
   const { mutate } = useMutation({
     mutationKey: keys.watchlist,
@@ -67,11 +74,28 @@ export function useWatchlistSync(): void {
     // Every look at the account runs this again, also one that found the same list: a save may have failed.
     if (!account || dataUpdatedAt === 0) return;
     // Another tab in front does it, or this one once it is looked at again.
-    if (!session || !instruments?.length || isSaving.current || document.hidden) return;
-    const symbols = instruments.map(({ symbol }) => symbol);
+    if (!session || !instruments || isSaving.current || document.hidden) return;
+    // Without its answer a list of unpriced shares would look like another market's, and be replaced.
+    if (waiting || failed) return;
+    const invented = found?.invented ?? [];
+    const priced = instruments.map(({ symbol }) => symbol);
+    if (!priced.length) {
+      // Nothing to compare the lists with. Only the made-up companies can be told apart.
+      const kept = account.symbols?.filter((symbol) => !invented.includes(symbol));
+      if (kept && kept.length < (account.symbols?.length ?? 0)) {
+        isSaving.current = true;
+        mutate({
+          symbols: kept.length ? kept : startingWatchlist(mine),
+          version: account.version,
+        });
+      }
+      return;
+    }
+    const symbols = [...priced, ...(found?.listings.map(({ symbol }) => symbol) ?? [])];
     const { watchlistSaved: saved } = usePreferences.getState();
-    const starting = startingWatchlist(symbols);
-    const plan = planWatchlist({ mine, saved, person, theirs: account.symbols, symbols, starting });
+    const starting = startingWatchlist(priced);
+    const theirs = account.symbols;
+    const plan = planWatchlist({ mine, saved, person, theirs, symbols, starting, invented });
     if (plan.push) {
       isSaving.current = true;
       mutate({ symbols: plan.show, version: account.version });
@@ -87,7 +111,7 @@ export function useWatchlistSync(): void {
       });
     }
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each new look tries again
-  }, [account, dataUpdatedAt, session, person, instruments, mine, mutate]);
+  }, [account, dataUpdatedAt, session, person, instruments, mine, mutate, found, waiting, failed]);
 }
 
 /** Whether the last try to save the watchlist, or to read it, failed. */

@@ -1,8 +1,10 @@
 """How a lead rule would have done on past prices, after charges, against the average stock.
+Slippage, when given, is taken from each side of both.
 
 A lead of session ``t`` is bought at the open of the next session and sold at the close of session
 ``t + horizon``, as the forecasts in ``harness_prediction`` count it. It is compared with holding
-every scanned stock in equal parts over the same days, after the same charges.
+every scanned stock in equal parts over the same days, after the same charges. ``min_traded_value``
+leaves out of that average the stocks under it, which the rules could not have picked.
 
 Returns are fractions: 0.05 is 5%. They are research readings, not money in a ledger. Prices must
 be adjusted for splits and bonuses, or a split looks like a loss.
@@ -13,7 +15,7 @@ from __future__ import annotations
 import hashlib
 from bisect import bisect_left
 from collections.abc import Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from itertools import groupby
@@ -22,13 +24,12 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
-from harness.charges import SCHEDULES, charges_for, earliest_day
+from harness.charges import SCHEDULES, charges_on, earliest_day, rates_on
 from harness.domain import (
     ChargeableTrade,
     ChargeBreakdown,
     DataMeta,
     InstrumentId,
-    Money,
     Price,
     Quantity,
     Side,
@@ -38,6 +39,7 @@ from harness.money import exact, money
 from harness.ports import ChargeSchedule
 from harness_market.announcements import Announcement
 
+from harness_analysis.leads.rules import WINDOW
 from harness_analysis.leads.types import PickLeads, Picks
 
 HORIZONS = (5, 20)
@@ -66,18 +68,12 @@ class NotBought(ValueError):
 
 
 class DeliveryCharges:
-    """What a delivery trade on NSE costs on its day, at a broker that takes no brokerage.
-
-    A day before the table of rates starts pays its first row.
-    """
+    """What a delivery trade on NSE costs on its day, at a broker that takes no brokerage."""
 
     def charges(self, trade: ChargeableTrade, /) -> ChargeBreakdown:
         if trade.instrument_id.exchange != "NSE":
             raise ValueError(f"There are no charge rates here for {trade.instrument_id}.")
-        day = max(trade.day, earliest_day("NSE"))
-        value = Decimal(trade.price) * int(trade.quantity)
-        parts = charges_for(day, trade.side, value)
-        return ChargeBreakdown(**{name: Money(part) for name, part in asdict(parts).items()})
+        return charges_on(trade)
 
 
 _DELIVERY = DeliveryCharges()
@@ -129,6 +125,9 @@ class HorizonResult:
     error: float | None
     """Standard error of ``difference`` as if every lead were independent, which they are not."""
     worst_run: WorstRun | None
+    by_session: tuple[tuple[float, ...], ...] = ()
+    """Each session in order whose days have passed: what each of its leads made over the average
+    stock. A session without a lead is empty. The gate draws its range from these."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +143,8 @@ class Report:
     """Sessions without a lead."""
     stocks: int
     results: tuple[HorizonResult, ...]
+    slippage: float = 0.0
+    """The share of the price lost on each side, taken from the leads and the average alike."""
 
 
 def lead_return(
@@ -184,7 +185,7 @@ def _row(panel: Panel, day: date) -> int:
     return at
 
 
-def _holding(panel: Panel, at: int, horizon: int) -> _Holding | None:
+def _holding(panel: Panel, at: int, horizon: int, min_traded_value: float = 0.0) -> _Holding | None:
     if horizon < 1:
         raise ValueError("a lead is held for at least one session")
     days = _days(panel)
@@ -197,16 +198,24 @@ def _holding(panel: Panel, at: int, horizon: int) -> _Holding | None:
     locked = one_price & (opens >= scanned * (1 + _LOCKED_MOVE))
     last = close.iloc[buy : sell + 1].ffill().iloc[-1]
     moves = (last / opens - 1).where(scanned.notna() & (opens > 0) & ~locked)
+    counted = moves
+    if min_traded_value:
+        # As ``rules.pick`` measures it: over the sessions before this one, none of them missing.
+        before = slice(max(at - WINDOW, 0), at)
+        value = close.iloc[before].round(2) * panel["volume"].iloc[before]
+        counted = moves.where(value.mean(skipna=False) >= min_traded_value)
     return _Holding(
         bought=days[buy].date(),
         sold=days[sell].date(),
         moves=moves,
-        average=float(moves.mean()),
+        average=float(counted.mean()),
         stopped=close.iloc[sell].isna(),
     )
 
 
-def _lead_return(holding: _Holding, instrument_id: str, charges: ChargeSchedule) -> LeadReturn:
+def _lead_return(
+    holding: _Holding, instrument_id: str, charges: ChargeSchedule, slippage: float = 0.0
+) -> LeadReturn:
     instrument = InstrumentId(instrument_id)
     if instrument.key not in holding.moves.index:
         raise ValueError(f"There are no prices for {instrument}.")
@@ -225,8 +234,11 @@ def _lead_return(holding: _Holding, instrument_id: str, charges: ChargeSchedule)
         )
         return charges.charges(trade).total
 
+    # Bought a little higher and sold a little lower.
+    kept = (1 - exact(slippage)) / (1 + exact(slippage))
+
     def after_charges(gross: float) -> float:
-        proceeds = money(ORDER_VALUE * (1 + exact(gross)))
+        proceeds = money(ORDER_VALUE * (1 + exact(gross)) * kept)
         paid = cost(holding.bought, "BUY", ORDER_VALUE) + cost(holding.sold, "SELL", proceeds)
         return float((proceeds - paid) / ORDER_VALUE - 1)
 
@@ -251,15 +263,21 @@ def evaluate(
     end: date | None = None,
     horizons: Sequence[int] = HORIZONS,
     charges: ChargeSchedule = _DELIVERY,
+    slippage: float = 0.0,
+    min_traded_value: float = 0.0,
 ) -> Report:
     """Ask ``rule`` for the leads of each session from ``start`` to ``end``, and follow them.
 
-    It is given the announcements up to that session, newest first.
+    It is given the announcements up to that session, newest first. With ``DeliveryCharges`` the
+    first session is not before the table of rates starts.
 
     Raises ``LookAhead`` if the rule reads a price after the session it is asked about. A rule that
     keeps prices of its own, from outside ``panel``, is not caught.
     """
     days = _days(panel)
+    if len(days) and isinstance(charges, DeliveryCharges):
+        rates_on(min(end or date.max, days[-1].date()))  # none on the last day: none on any
+        start = max(start or date.min, earliest_day("NSE"))
     rows = [
         i
         for i, day in enumerate(days.date)
@@ -281,7 +299,11 @@ def evaluate(
         days=len(rows),
         quiet_days=sum(not picks.leads for picks in picked.values()),
         stocks=panel["close"].shape[1],
-        results=tuple(_follow(panel, picked, horizon, charges) for horizon in horizons),
+        results=tuple(
+            _follow(panel, picked, horizon, charges, slippage, min_traded_value)
+            for horizon in horizons
+        ),
+        slippage=slippage,
     )
 
 
@@ -300,24 +322,30 @@ def _pick(rule: PickLeads, panel: Panel, at: int, known: Sequence[Announcement])
 
 
 def _follow(
-    panel: Panel, picked: dict[int, Picks], horizon: int, charges: ChargeSchedule
+    panel: Panel,
+    picked: dict[int, Picks],
+    horizon: int,
+    charges: ChargeSchedule,
+    slippage: float,
+    min_traded_value: float,
 ) -> HorizonResult:
     by_day: dict[date, list[LeadReturn]] = {}
+    by_session: list[tuple[float, ...]] = []
     still_open = not_bought = 0
     for at, picks in picked.items():
-        if not picks.leads:
-            continue
-        holding = _holding(panel, at, horizon)
+        holding = _holding(panel, at, horizon, min_traded_value)
         if holding is None:
             still_open += len(picks.leads)
             continue
+        results = []
         for lead in picks.leads:
             try:
-                result = _lead_return(holding, lead.instrument_id, charges)
+                results.append(_lead_return(holding, lead.instrument_id, charges, slippage))
             except NotBought:
                 not_bought += 1
-            else:
-                by_day.setdefault(_days(panel)[at].date(), []).append(result)
+        if results:
+            by_day[_days(panel)[at].date()] = results
+        by_session.append(tuple(r.after_charges - r.average for r in results))
     done = [result for results in by_day.values() for result in results]
     ahead = [r.after_charges - r.average for r in done]
     return HorizonResult(
@@ -335,6 +363,7 @@ def _follow(
         difference=_mean(ahead),
         error=stdev(ahead) / len(ahead) ** 0.5 if len(ahead) > 1 else None,
         worst_run=_worst_run(by_day),
+        by_session=tuple(by_session),
     )
 
 
@@ -376,7 +405,8 @@ def _lines(report: Report) -> Iterator[str]:
     if meta.synthetic:
         yield "SAMPLE DATA: these prices are made up, so this proves nothing about the rules."
         yield ""
-    yield "Lead rules on past prices, after delivery charges"
+    slipped = f" and {report.slippage:.2%} slippage a side" if report.slippage else ""
+    yield f"Lead rules on past prices, after delivery charges{slipped}"
     yield f"Data: {meta.source}, version {report.data_version}, {report.stocks} stocks"
     yield (
         f"Tested: {report.days} sessions from {report.first} to {report.last}, "
@@ -397,9 +427,14 @@ def cautions(report: Report) -> list[str]:
         "Companies that left the exchange may be missing, which makes the past look better.",
         "Leads of one day move together, and leads of nearby days share their holding days. So "
         "the real error is larger than the plain one.",
-        f"Each lead is ₹{ORDER_VALUE:,} from the exact open to the exact close. The gap between "
-        "buying and selling prices is not counted.",
-        "Days before April 2023 pay the charges of April 2023.",
+        f"Each lead is ₹{ORDER_VALUE:,} from the open to the close. The gap between buying and "
+        "selling prices "
+        + (
+            f"is counted only as {report.slippage:.2%} a side."
+            if report.slippage
+            else "is not counted."
+        ),
+        f"There are no charge rates before {earliest_day('NSE')}, so no earlier day is tested.",
         *report.meta.issues,
     ]
 

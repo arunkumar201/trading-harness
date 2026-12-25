@@ -7,6 +7,11 @@ Holidays, special sessions and settlement holidays come from the files of
 ``MarketCalendar(exchange="BSE")`` answers only for years with a BSE file. The default NSE calendar
 is what the rest of the package uses for both exchanges.
 
+The US exchanges' hours are in New York time, which moves with summer time while India's never does.
+Some of their days close early. A year without a file always raises ``CalendarGap``. While the US
+market is closed by setting, asking for its calendar is an error. Trading before and after hours is
+left out.
+
 The closing auction started on 3 August 2026: NSE/CMTR/75479 (30 July 2026).
 """
 
@@ -25,13 +30,17 @@ from harness.calendar import (
     SessionCalendar,
 )
 from harness.calendar_files import (
+    ALL_CALENDARS,
     CALENDARS,
     EXCHANGES,
+    US_CALENDARS,
     YearCalendar,
     holidays_of,
     load_calendars,
     special_sessions_of,
 )
+from harness.domain import us_market_open
+from harness.markets import US_MARKETS
 
 CALENDAR_VERSION = "2026-12-22"
 CLOSING_AUCTION_FROM = date(2026, 8, 3)
@@ -55,7 +64,7 @@ class Phase(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Session:
-    """One day's trading hours for one instrument. Times carry the IST zone."""
+    """One day's trading hours for one instrument. Times carry the exchange's zone."""
 
     day: date
     open: datetime
@@ -82,16 +91,18 @@ class MarketCalendar:
     """
 
     def __init__(self, base: SessionCalendar | None = None, *, exchange: str = "NSE") -> None:
-        if exchange not in EXCHANGES:
+        self._american = US_MARKETS.get(exchange) if us_market_open() else None
+        if self._american is None and exchange not in EXCHANGES:
             raise ValueError(f"Unknown exchange {exchange}")
         self.exchange = exchange
+        self.time_zone = IST if self._american is None else self._american.time_zone
         self._special = special_sessions_of(exchange)
         self.base = base or SessionCalendar(holidays_of(exchange), special_sessions=self._special)
 
     def covers(self, day: date) -> bool:
         """True when there is a holiday list for the year of ``day``."""
         # harness.calendar's own lists are NSE's, so they can't answer for another exchange.
-        listed = self.exchange == "NSE" or (self.exchange, day.year) in CALENDARS
+        listed = self.exchange == "NSE" or (self.exchange, day.year) in ALL_CALENDARS
         return listed and self.base.covers(day.year)
 
     def is_trading_day(self, day: date) -> bool:
@@ -104,7 +115,7 @@ class MarketCalendar:
 
     def is_settlement_day(self, day: date) -> bool:
         """True when trades can settle on ``day``. Weekends never settle, even with a session."""
-        year = CALENDARS.get((self.exchange, day.year))
+        year = ALL_CALENDARS.get((self.exchange, day.year))
         if year is None or year.settlement_holidays is None:
             raise CalendarGap(
                 f"There is no {self.exchange} settlement holiday list for {day.year}."
@@ -115,11 +126,19 @@ class MarketCalendar:
         """Hours on ``day``, or None when the market is shut. Raises ``CalendarGap``."""
 
         def at(moment: time) -> datetime:
-            return datetime.combine(day, moment, IST)
+            return datetime.combine(day, moment, self.time_zone)
 
         auction = closing_auction and day >= CLOSING_AUCTION_FROM
         if not self.is_trading_day(day):
             return None
+        if self._american is not None:
+            short = ALL_CALENDARS[self.exchange, day.year].short_days.get(day)
+            return Session(
+                day=day,
+                open=at(self._american.opens),
+                close=at(short or self._american.closes),
+                auction_end=None,
+            )
         special = self._special.get(day)
         if special is not None:
             opens, closes = special
@@ -138,7 +157,10 @@ class MarketCalendar:
         """True when ``day`` had trading and it is over, so its daily bar is final."""
         try:
             session = self.session(day, closing_auction=True)
-        except CalendarGap:  # no list for that year: a past weekday is the best we know
+        except CalendarGap:
+            if self._american is not None:
+                raise
+            # No list for that year: a past weekday is the best we know.
             return day.weekday() < 5 and day < now.astimezone(IST).date()
         return session is not None and now >= (session.auction_end or session.close)
 
@@ -176,6 +198,7 @@ __all__ = [
     "EXTRA_HOLIDAYS",
     "IST",
     "SPECIAL",
+    "US_CALENDARS",
     "CalendarGap",
     "MarketCalendar",
     "Phase",

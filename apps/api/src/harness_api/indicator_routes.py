@@ -19,11 +19,12 @@ from harness.indicators import (
     scan,
 )
 from harness.indicators.bars import DailyInterval, Interval
-from harness.market import UnknownSymbol
+from harness.market import NoPrices, UnknownSymbol
 from harness_market.session import IST
 from starlette.responses import Response
 
 from harness_api.http import ApiError, dumps, json_response
+from harness_api.listings.search import stored_bse
 from harness_api.routes import (
     VIEWER,
     App,
@@ -32,6 +33,7 @@ from harness_api.routes import (
     api_errors,
     listing_of,
     live_feed,
+    refuse_unpriced,
 )
 
 api = APIRouter(
@@ -66,33 +68,32 @@ async def indicator_values(
     """Repeat ``indicator`` for several. Below a day, today's bars from the live feed, whatever
     ``days``."""
     symbol, specs = listing_of(symbol), parse_many(indicator)
+    # The same prices as the chart: stored BSE prices are by scrip code, apart from the price list.
+    provider, stored_as = await stored_bse(app, symbol) or (app.provider, symbol)
     try:
         if interval in ("1m", "5m", "15m", "1h"):
             series = live_feed(app).bars(symbol, interval)
             rows = series["bars"]
-            return json_response(
-                await asyncio.to_thread(
-                    intraday_series,
-                    app.provider,
-                    symbol,
-                    specs,
-                    interval=interval,
-                    rows=rows,
-                    days=[row["time"].astimezone(IST).date() for row in rows],
-                    meta=series["meta"],
-                )
+            found = await asyncio.to_thread(
+                intraday_series,
+                provider,
+                stored_as,
+                specs,
+                interval=interval,
+                rows=rows,
+                days=[row["time"].astimezone(IST).date() for row in rows],
+                meta=series["meta"],
             )
+            return json_response(found.model_copy(update={"symbol": symbol}))
+
+        def compute() -> bytes:
+            found = indicator_series(provider, stored_as, specs, interval=interval, days=days)
+            return dumps(found.model_copy(update={"symbol": symbol}))
+
         key = f"indicators:{symbol}:{interval}:{days}:{' '.join(spec.text for spec in specs)}"
-        return json_response(
-            await app.market_cache.get(
-                key,
-                lambda: dumps(
-                    indicator_series(app.provider, symbol, specs, interval=interval, days=days)
-                ),
-            )
-        )
-    except UnknownSymbol as error:
-        raise ApiError(404, "unknown_symbol", str(error)) from error
+        return json_response(await app.market_cache.get(key, compute))
+    except (UnknownSymbol, NoPrices) as error:
+        await refuse_unpriced(app, symbol, error)
 
 
 @api.get("/indicator-scan", response_model=IndicatorScan)
