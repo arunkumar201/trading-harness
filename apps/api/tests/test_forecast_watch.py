@@ -83,5 +83,38 @@ async def test_only_fair_forecasts_of_these_prices_are_watched(client: Client) -
     assert late["watched"] is False
 
 
+async def changes(client: Client) -> list[str]:
+    return [m["title"] for m in await messages(client) if "chance of a gain" in m["title"]]
+
+
+async def test_a_turned_forecast_is_told_once_also_after_a_restart(client: Client) -> None:
+    await model(client, stage="shadow")
+    await model(client, "m2", stage="shadow")
+    turned, other_model = STOCK, SYMBOLS[1]
+    before = move(DAY, -1)
+    await save(client, say(turned, before, 0.62), say(other_model, before, 0.62))
+    for symbol in (turned, other_model):
+        alert = {
+            "name": symbol,
+            "instrument_id": f"NSE:{symbol}",
+            "trigger": {"kind": "forecast_change"},
+            "repeat": "every",
+        }
+        made = await client.post("/api/v1/tools/create_alert", json={"arguments": alert})
+        assert made.status_code == 200, made.text
+    await look(client)
+    assert await changes(client) == []
+
+    # One that a limit left out still shows in the app, so its turn counts.
+    await save(client, say(turned, DAY, 0.4), reason="direction_unclear")
+    await save(client, say(other_model, DAY, 0.4, "m2"))
+    await look(client)  # a new watch each time, as after a restart
+    await look(client)
+    (title,) = await changes(client)
+    assert title == (
+        f"[SAMPLE] {turned} forecast turned down: chance of a gain 62.0% before, 40.0% now"
+    )
+
+
 def test_the_day_is_one_that_the_clock_has_passed() -> None:
     assert datetime.now(IST).date() > DAY

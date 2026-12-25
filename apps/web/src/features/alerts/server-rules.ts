@@ -18,6 +18,7 @@ export type ServerCondition =
   | "announcement"
   | "news"
   | "daily_loss"
+  | "forecast_change"
   | `${"rsi" | "sma" | "ema" | "macd"}_${"above" | "below"}`;
 
 const LOSS = "% of the limit";
@@ -68,6 +69,13 @@ export const SERVER_CHOICES: readonly [Choice, ...Choice[]] = [
     help: "One message for each new story that names the company or that a rule links to it. A link is no forecast.",
   },
   {
+    id: "forecast_change",
+    group: "Forecast",
+    label: "Forecast turns or moves",
+    level: "Points moved",
+    help: "A new forecast that turns from rise to fall or back, or whose chance of a gain moved this many points from the same model's one before: from 50% to 60% is 10. NSE listings only.",
+  },
+  {
     id: "daily_loss",
     group: "Your paper account",
     label: "The account loses in a day",
@@ -97,6 +105,7 @@ export function startLevel(condition: ServerCondition, quote: Quote | undefined)
   if (condition.startsWith("move")) return "2.00";
   if (condition === "volume_jump") return "3";
   if (condition === "daily_loss") return "80";
+  if (condition === "forecast_change") return "10";
   if (condition === "rsi_above") return "70";
   if (condition === "rsi_below") return "30";
   return condition.startsWith("macd") ? "0" : "";
@@ -130,6 +139,13 @@ function readTrigger(condition: ServerCondition, input: AlertInput): Trigger | A
   if (condition === "announcement" || condition === "news") {
     const all = { tags: [], keywords: [], min_severity: 0, verified_only: false };
     return { kind: "event", kinds: [condition], ...all };
+  }
+  if (condition === "forecast_change") {
+    const points = toNumber(input.level);
+    if (points === null || points <= 0 || points > 100) {
+      return wrong("level", "Enter percentage points above 0, up to 100.");
+    }
+    return { kind: "forecast_change", points };
   }
   if (condition === "daily_loss") {
     const pct = toNumber(input.level);
@@ -175,8 +191,12 @@ export function readAlert(
   if ("field" in trigger) return trigger;
   const instrument_id = trigger.kind === "daily_loss" ? null : toInstrumentId(symbol);
   const alert = { name: alertName(instrument_id, trigger), instrument_id, trigger };
-  // Each announcement, story or day of loss is another one to hear of.
-  if (trigger.kind === "event" || trigger.kind === "daily_loss") {
+  // Each announcement, story, changed forecast or day of loss is another one to hear of.
+  if (
+    trigger.kind === "event" ||
+    trigger.kind === "daily_loss" ||
+    trigger.kind === "forecast_change"
+  ) {
     return { ...alert, repeat: "every" };
   }
   if (trigger.kind === "volume_jump" || trigger.kind === "indicator") {

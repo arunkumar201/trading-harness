@@ -468,7 +468,8 @@ with the routes below. Alerts are tools, run with
 
 ```jsonc
 // AlertSpec {"name","instrument_id":"NSE:INFY","trigger":{"kind":"price_level","side":"above|below","level"}
-//   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|indicator|stale_feed,
+//   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|indicator|stale_feed
+//   |{"kind":"forecast_change","points"?:10},
 //   "severity"?,"channels"?,"repeat"?:"once|every","expires_at"?,"quiet"?, ...}
 // Alert = AlertSpec with every field, and {"id","status":"active|paused|done|archived","created_at","fired_on_sample":bool}.
 //   Decimals are text. A sample price fires a "once" alert once but leaves it active, since it still waits for a real price.
@@ -501,6 +502,12 @@ with the routes below. Alerts are tools, run with
   restart. What was there before the alert never fires it, nor does a story older than 6 hours or an announcement older than 5 days. They are
   linked to NSE shares only, so another exchange's `instrument_id` is refused (400). What comes from sample announcements has `is_sample`
   true and `[SAMPLE]` in the title, and never ends an alert that waits for real ones. Sample headlines fire nothing.
+- `forecast_change` alerts need an NSE `instrument_id` (another is refused, 400). Within about 30 seconds of a new forecast that the app
+  shows, of any horizon, it is compared with the one before it. The alert fires when the direction turned (`expected_return` of 0 or more
+  is a rise, below 0 a fall) or `probability` moved by `points` percentage points or more. Nothing fires when the one before is by another
+  model or more than 14 days older. It fires at most once for each horizon and session, also after a restart. Each new forecast is looked at
+  once: one that was looked at before the alert was made, or while it was off, never fires it, nor do those there at the very first look.
+  A late forecast and one by a model that was not in use don't count; one that a limit left out does. It needs no live prices.
 - `daily_loss` alerts look at the organisation's own paper account every 30 seconds and fire once a session. The loss of a session counts until
   the next one opens, because with daily prices it is known only after the close.
 - On sample prices without the live feed, alerts that need a price are refused (400), and the `monitoring` service says `not_configured`, so
