@@ -93,6 +93,17 @@ async def test_a_run_goes_from_queued_to_done_and_is_not_done_twice(client: Clie
         second = await backtest_in(client, forced.json()["id"], "done")
         assert second["report"]["run_card"]["result_hash"] == report["run_card"]["result_hash"]
 
+        # A run saved before trades were listed still opens.
+        assert report["trades"] and isinstance(report["closed_profit"], str)
+        added = ("trades", "trades_left_out", "closed_profit")
+        old = {k: v for k, v in report.items() if k not in added}
+        async with client.services.sessions() as session:
+            owner = await session.scalar(select(BacktestRow.owner_id).limit(1))
+        await BacktestStore(client.services.sessions).save(old, "old", owner=owner)
+        opened = await client.get(f"{BACKTESTS}/old")
+        assert opened.status_code == 200, opened.text
+        assert opened.json()["report"] == old  # as it was saved, without the three
+
 
 async def test_new_prices_make_a_new_run(client: Client) -> None:
     pool = client.services.pool

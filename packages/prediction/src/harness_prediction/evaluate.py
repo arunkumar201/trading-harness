@@ -16,6 +16,7 @@ from pydantic import Field
 
 from .baselines import RULES
 from .costs import CostSettings, round_trip_cost
+from .data import NotEnoughHistory
 from .feature_sets import CORE, FeatureSet
 from .labels import LABEL_COLUMNS
 from .models import (
@@ -27,6 +28,7 @@ from .models import (
     fit_model,
 )
 from .ranking import select
+from .rules import BLOCK_HORIZONS, CONFIDENCE, MAX_CALIBRATION_ERROR, MIN_BLOCKS
 from .splits import walk_forward_folds
 from .types import (
     PROBABILITY_HEADS,
@@ -41,9 +43,6 @@ MODEL = "lightgbm"
 BASELINES = ("base_rate", *RULES, "linear")
 # Holding every stock makes no forecast, so only its return can be compared.
 EQUAL_WEIGHT = "equal_weight"
-MAX_CALIBRATION_ERROR = 0.05
-# A block bootstrap over fewer blocks than this gives ranges that are far too narrow.
-MIN_BLOCKS = 20
 
 
 class TrainSettings(Record):
@@ -127,7 +126,7 @@ def out_of_sample(
                 part[f"{model_name}.{head.value}"] = values
         parts.append(part)
     if not parts:
-        raise ValueError(
+        raise NotEnoughHistory(
             f"not enough history: need more than {settings.min_train_sessions} sessions"
         )
     tested = pd.concat(parts, ignore_index=True)
@@ -149,11 +148,11 @@ def out_of_sample(
 
 def block_length(horizon: int) -> int:
     """Long enough to keep the overlap between neighbouring labels together."""
-    return 2 * horizon
+    return BLOCK_HORIZONS * horizon
 
 
 def block_bootstrap(
-    daily: np.ndarray, block: int, rounds: int, seed: int, level: float = 0.9
+    daily: np.ndarray, block: int, rounds: int, seed: int, level: float = CONFIDENCE
 ) -> tuple[float, float, float]:
     """Mean of a daily series with a confidence range that respects its autocorrelation.
 
@@ -414,7 +413,7 @@ def build_report(
     """Score out-of-sample predictions. Contains only JSON types."""
     rows = tested[tested["ret"].notna()].reset_index(drop=True)
     if rows.empty:
-        raise ValueError("no test forecast has a known result yet")
+        raise NotEnoughHistory("no test forecast has a known result yet")
     block = block_length(spec.horizon)
     session = rows["session"]
     heads: dict[str, Any] = {}

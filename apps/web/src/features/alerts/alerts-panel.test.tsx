@@ -106,7 +106,7 @@ it("sets, pauses, resumes and deletes an alert on the backend", async () => {
   expect(useAlerts.getState().alerts).toEqual([]);
 });
 
-it("lists stale feed and daily loss alerts", async () => {
+it("lists stale feed, daily loss and forecast alerts", async () => {
   const alert = {
     status: "active",
     created_at: "2026-12-22T05:30:00Z",
@@ -115,9 +115,11 @@ it("lists stale feed and daily loss alerts", async () => {
   };
   const stale = { kind: "stale_feed", seconds: 90 };
   const loss = { kind: "daily_loss", pct_of_limit: "80" };
+  const forecast = { kind: "forecast_change", points: "10" };
   const alerts = [
     { ...alert, id: "a1", name: "Feed", instrument_id: "NSE:TCS", trigger: stale },
     { ...alert, id: "a2", name: "Loss", instrument_id: null, trigger: loss },
+    { ...alert, id: "a3", name: "Model", instrument_id: "NSE:TCS", trigger: forecast },
   ];
   const runTool: HarnessApi["runTool"] = async (name, args) => {
     const answer = await inbox()(name, args);
@@ -125,9 +127,10 @@ it("lists stale feed and daily loss alerts", async () => {
   };
   setup({ runTool });
   const list = await screen.findByRole("list", { name: "Alerts" });
-  const [feed, account] = within(list).getAllByRole("listitem");
+  const [feed, account, model] = within(list).getAllByRole("listitem");
   expect(feed).toHaveTextContent("TCS No price for over 90 s");
   expect(account).toHaveTextContent("Account Today's loss reaches 80.00% of the daily limit");
+  expect(model).toHaveTextContent("TCS Forecast turns, or its chance moves by 10 points");
 });
 
 it("says when only sample prices triggered an alert", async () => {
@@ -319,6 +322,26 @@ it("sets an alert on announcements, on news and on the day's loss", async () => 
     name: "Account, Today's loss reaches 50.00% of the daily limit",
     instrument_id: null,
     trigger: { kind: "daily_loss", pct_of_limit: 50 },
+    repeat: "every",
+  });
+});
+
+it("sets an alert on a changed forecast", async () => {
+  const runTool = vi.fn(inbox());
+  const { user } = setup({ runTool });
+  await user.click(await screen.findByRole("combobox", { name: "When TCS" }));
+  await user.click(await screen.findByRole("option", { name: "Forecast turns or moves" }));
+  const points = screen.getByRole("textbox", { name: "Points moved" });
+  expect(points).toHaveValue("10");
+  await user.clear(points);
+  await user.type(points, "101{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("above 0, up to 100");
+  await user.clear(points);
+  await user.type(points, "7.5{Enter}");
+  expect(runTool).toHaveBeenCalledWith("create_alert", {
+    name: "TCS, Forecast turns, or its chance moves by 7.5 points",
+    instrument_id: "NSE:TCS",
+    trigger: { kind: "forecast_change", points: 7.5 },
     repeat: "every",
   });
 });

@@ -24,6 +24,7 @@ from harness_api.worker.runner import JobRunner, NotYet
 from harness_api.worker.scheduler import Scheduler
 from harness_prediction import DEFAULT_SPECS, ForecastSpec, TrainSettings
 from harness_prediction.models import LightGbmSettings
+from harness_prediction.runs import load_runs
 from job_support import MakeQueue, ended
 from sqlalchemy import text
 
@@ -122,6 +123,38 @@ async def test_training_leaves_slots_for_other_jobs(monkeypatch: pytest.MonkeyPa
     assert [type(end) for end in ends] == [RuntimeError, RuntimeError, NotYet, NotYet]
     with pytest.raises(RuntimeError):  # a failed training gives its place back
         await one(DEFAULT_SPECS[0])
+
+
+async def test_a_sample_run_says_which_commit_trained_it(tmp_path: Path) -> None:
+    """A release has no git, so only the app knows."""
+
+    class Retired:
+        async def list(self, stages: object) -> list[object]:
+            return []
+
+        async def add(self, *_: object) -> bool:
+            return True
+
+        async def get(self, model_id: str) -> None:
+            return None
+
+    async def save(result: object) -> None:
+        pass
+
+    samples = SampleModels(
+        Retired(),  # type: ignore[arg-type]
+        None,  # type: ignore[arg-type]
+        make_provider,
+        tmp_path,
+        wanted=True,
+        settings=FAST,
+        commit="abc123",
+    )
+    spec = DEFAULT_SPECS[0].key
+    run = SimpleNamespace(payload={"spec": spec}, save=save)
+    await samples.functions()["sample_model"](run)  # type: ignore[arg-type]
+    (record,) = load_runs(tmp_path)
+    assert record.commit == "abc123"
 
 
 async def test_real_prices_get_no_sample_model(tmp_path: Path) -> None:

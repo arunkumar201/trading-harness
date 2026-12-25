@@ -58,6 +58,7 @@ docker compose up --detach --build --wait --wait-timeout 300 ||
 
 say "App:     http://localhost:$(setting WEB_PORT 3100)"
 say "API:     http://localhost:$(setting API_PORT 8000)/docs"
+note_made_up
 if has https; then
   port="$(setting HTTPS_PORT 443)"
   [ "$port" = 443 ] && port="" || port=":$port"

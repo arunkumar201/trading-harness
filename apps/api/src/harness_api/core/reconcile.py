@@ -159,8 +159,6 @@ async def examine(session: AsyncSession, account_id: str) -> Report:
     """Compare what is stored. Reads one snapshot, and leaves any change to be rolled back."""
     if session.get_bind().dialect.name == "postgresql":
         await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-    else:  # SQLite's driver opens no transaction for a read, so each would see a newer state
-        await (await session.connection()).exec_driver_sql("BEGIN")
     # Where the API saved beside core, the rows are first brought level, as core itself does.
     state = await Repository(account_id).level(session)
     now = datetime.now(UTC)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from harness.market import MarketDataProvider, SyntheticProvider
-from harness_market import BarStore, NamesFile, ShareActionFile, StoredHistory
+from harness_market import BarStore, ListNames, NamesFile, ShareActionFile, StoredHistory
 
 
 def price_provider(kind: str, folder: Path) -> MarketDataProvider:
@@ -16,6 +16,7 @@ def price_provider(kind: str, folder: Path) -> MarketDataProvider:
         BarStore(folder, synthetic=False),
         actions=ShareActionFile(folder),
         instruments=NamesFile(folder),
+        names=ListNames(folder),  # the synced list fills blank names
     )
 
 

@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
-import { ApiError, errorMessage } from "@/api/client";
+import { ApiError, errorMessage, isNoPrices } from "@/api/client";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -67,6 +67,9 @@ export function QueryNote({
         ))}
       </div>
     );
+  }
+  if (isNoPrices(error)) {
+    return <p className="text-muted-foreground">No daily prices loaded yet.</p>;
   }
   // An older backend. Nothing failed, so it is not dressed as a failure.
   if (error instanceof ApiError && error.status === 404) {

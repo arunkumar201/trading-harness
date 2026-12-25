@@ -144,10 +144,12 @@ trade: ignore its prices.
 - **Regimes:** results are also split by up or down market and calm or volatile market.
 
 A model is `approved` only when every check in `engine.release_checks` passes: real data, a
-point-in-time universe, 250 test sessions (800 for the 20-session horizon), better than every
+point-in-time universe, 250 test sessions (400 for 10 sessions, 800 for 20), better than every
 baseline (in forecast error, in net return after costs, and after costs in most test periods),
 calibrated, ranks stocks, and profitable after costs. Otherwise it stays `experimental`, and
 rankings stay empty unless the caller asks for experimental ones. Sample data can never be approved.
+On real prices a run must also use the written settings, and renamed stocks must be joined, which
+they are not yet: so no real model can be approved today.
 
 ## Repeat a model
 
@@ -159,6 +161,19 @@ with hashes, never pickle. MLflow is optional: pass `tracking.MlflowTracker`.
 
 Any edit to `features.py` changes the feature fingerprint, and `forecast` then refuses older models.
 Retrain models saved before the lookahead check began to name the leaking columns.
+
+## Every training run is written down
+
+A training that an admin starts in the app, and `recorded_train(folder, spec, settings, load)`, first
+write down what was asked, then the exact prices, then how it ended. Failed and crashed runs stay.
+
+```bash
+uv run harness-prediction report --dir /tmp/prediction              # every run, PASS or FAIL per horizon
+uv run harness-prediction reproduce <run id> --dir /tmp/prediction  # train again and compare
+```
+
+The report holds no price. What passing means was written before the first run on real prices:
+[docs/models/pass-rules.md](../../docs/models/pass-rules.md). The numbers are in `rules.py`.
 
 ## Make a forecast again
 

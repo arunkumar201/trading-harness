@@ -62,6 +62,12 @@ env_set() {
 
 random_secret() { openssl rand -hex 32; }
 
+# An .env from before keeps its made-up companies: say so, and never change it.
+note_made_up() {
+  [ "$(setting MARKET_PROVIDER synthetic)" != synthetic ] ||
+    say "Note: the app shows made-up companies and prices. For real stocks, set MARKET_PROVIDER=bhavcopy in .env."
+}
+
 # setting NAME DEFAULT: the shell wins over .env, as it does for Compose.
 setting() {
   local value=${!1:-}

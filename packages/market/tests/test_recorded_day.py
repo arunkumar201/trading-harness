@@ -11,14 +11,13 @@ from harness_market import (
     MarketFeed,
     Tick,
     TickGate,
-    TimeBar,
 )
 from harness_market.bars import daily_bars, resample
 from harness_market.providers import ReplaySource
 from harness_market.quality import Accepted
 from hypothesis import given
 from hypothesis import strategies as st
-from market_support import INFY, TCS, at, tick
+from market_support import INFY, TCS, at, line, tick
 
 RECORDED = Path(__file__).parent / "recorded_day"
 
@@ -30,16 +29,6 @@ class Recorder(LiveHub):
 
     def publish_bar(self, event: BarEvent) -> None:
         self.events.append(event)
-
-
-def values(b: TimeBar) -> str:
-    prices = " ".join(f"{p.normalize():f}" for p in (b.open, b.high, b.low, b.close))
-    return f"{prices} v{b.volume} r{b.revision} {','.join(sorted(b.flags))}"
-
-
-def line(kind: str, b: TimeBar, previous: TimeBar | None = None) -> str:
-    was = "" if previous is None else f" was {values(previous)}"
-    return f"{kind:10} {b.interval} {b.instrument} {b.start:%H:%M} {values(b)}{was}\n"
 
 
 async def test_the_recorded_day_gives_the_expected_bytes() -> None:
