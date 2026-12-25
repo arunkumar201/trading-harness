@@ -1,10 +1,11 @@
 """The pass/fail gate of the lead rules, fixed before any run on real prices.
 
-The rules are tuned on days before 2025. The gate judges only the days from 2025 on, and passes
-when after 5 and after 20 sessions alike
+The rules are tuned on days before 2025. The gate judges only the days from 2025 on. It needs
+prices that start in the first week of 2025 or earlier, and 250 judged sessions, and passes when
+after 5 and after 20 sessions alike
 
 * 100 or more leads have finished,
-* the leads gained more than the average scanned stock, and
+* the leads gained more than the average stock over the rules' floor of traded value, and
 * the lower end of a 90% range of that gain is above zero too.
 
 Don't change these to suit a result. Each run on real prices is a row in ``docs/models/leads.md``.
@@ -26,10 +27,14 @@ from harness.market import DataMeta, Panel
 from harness_market.announcements import Announcement
 
 from harness_analysis.leads.evaluate import Report, evaluate
+from harness_analysis.leads.rules import MIN_TRADED_VALUE, WINDOW
 from harness_analysis.leads.types import PickLeads
 
 GATE_FROM = date(2025, 1, 1)
 NEEDED = 100
+START_BY = date(2025, 1, 7)
+SESSIONS = 250
+"""Judged ones, about a year. The range of a short window is far too narrow."""
 SLIPPAGE = 0.001
 """0.10% a side. A run may take more, never less."""
 BLOCK = 20
@@ -95,15 +100,26 @@ def run_gate(
     if not slippage >= SLIPPAGE:
         raise ValueError(f"The gate takes a slippage of at least {SLIPPAGE:.2%} a side.")
     code = _code_version()  # before the run, so an edit made during it doesn't count
-    report = evaluate(rule, panel, meta, announcements, start=GATE_FROM, slippage=slippage)
+    days = panel["close"].index
+    # The floor of traded value is measured over the 20 sessions before a day.
+    start = max(GATE_FROM, days[WINDOW].date()) if len(days) > WINDOW else GATE_FROM
+    report = evaluate(
+        rule,
+        panel,
+        meta,
+        announcements,
+        start=start,
+        slippage=slippage,
+        min_traded_value=MIN_TRADED_VALUE,
+    )
+    in_time = days[0].date() <= START_BY  # a late start could be chosen to suit
     horizons = tuple(
         Judged(
             horizon=r.horizon,
             leads=r.leads,
             difference=r.difference,
-            # Under two blocks, every draw is nearly the same and the range says nothing.
             lower=lower_end(r.by_session)
-            if r.leads >= NEEDED and len(r.by_session) >= 2 * BLOCK
+            if in_time and r.leads >= NEEDED and len(r.by_session) >= SESSIONS
             else None,
         )
         for r in report.results
@@ -133,6 +149,8 @@ def write_down(result: GateResult, *, rule: str, news_from: date | None) -> None
         rule,
         f"{result.report.slippage:.2%}",
         news_from.isoformat() if news_from else "none",
+        result.report.first.isoformat(),
+        result.report.last.isoformat(),
         result.report.data_version,
         result.code_version,
         result.answer,

@@ -18,6 +18,7 @@ from functools import partial
 from pathlib import Path
 from typing import NoReturn
 
+import pandas as pd
 from harness.market import MarketDataProvider, SyntheticProvider
 from harness.tools import ToolError
 from harness_market import BarStore, NamesFile, ShareActionFile, StoredHistory
@@ -99,6 +100,8 @@ def _run(args: argparse.Namespace) -> int:
     if args.gate:
         _ready_for_the_gate(args, names)
     panel = provider.panel([s for s in shares(provider, gone=True) if s not in funds])
+    if args.gate:
+        _splits_are_loaded(args.folder, panel["close"].index[-1].date())
     meta = provider.meta()
     found = AnnouncementStore().newest(limit=sys.maxsize - 1)
     news: list[Announcement] = []
@@ -148,6 +151,19 @@ def _ready_for_the_gate(args: argparse.Namespace, names: NamesFile) -> None:
         )
     if not gate.LOG.is_file():
         raise ValueError(f"{gate.LOG} is not there. Run the gate from a clone of the repo.")
+
+
+def _splits_are_loaded(folder: Path, last: date) -> None:
+    """A split that is not loaded looks like a fall. It lowers the average, which favours a pass."""
+    actions = ShareActionFile(folder)
+    # The evening job only fetches the days near today, so a file alone says little about 2025.
+    found = {f"{a.ex_date:%Y-%m}" for a in actions.between(gate.GATE_FROM, date.max)}
+    months = map(str, pd.period_range(gate.GATE_FROM, last, freq="M"))
+    if missing := [month for month in months if month not in found]:
+        raise ValueError(
+            f"There are no splits or bonuses in {actions.path} for {', '.join(missing)}. "
+            "docs/real-data.md says how to add them."
+        )
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@ Slippage, when given, is taken from each side of both.
 
 A lead of session ``t`` is bought at the open of the next session and sold at the close of session
 ``t + horizon``, as the forecasts in ``harness_prediction`` count it. It is compared with holding
-every scanned stock in equal parts over the same days, after the same charges.
+every scanned stock in equal parts over the same days, after the same charges. ``min_traded_value``
+leaves out of that average the stocks under it, which the rules could not have picked.
 
 Returns are fractions: 0.05 is 5%. They are research readings, not money in a ledger. Prices must
 be adjusted for splits and bonuses, or a split looks like a loss.
@@ -39,6 +40,7 @@ from harness.money import exact, money
 from harness.ports import ChargeSchedule
 from harness_market.announcements import Announcement
 
+from harness_analysis.leads.rules import WINDOW
 from harness_analysis.leads.types import PickLeads, Picks
 
 HORIZONS = (5, 20)
@@ -190,7 +192,7 @@ def _row(panel: Panel, day: date) -> int:
     return at
 
 
-def _holding(panel: Panel, at: int, horizon: int) -> _Holding | None:
+def _holding(panel: Panel, at: int, horizon: int, min_traded_value: float = 0.0) -> _Holding | None:
     if horizon < 1:
         raise ValueError("a lead is held for at least one session")
     days = _days(panel)
@@ -203,11 +205,17 @@ def _holding(panel: Panel, at: int, horizon: int) -> _Holding | None:
     locked = one_price & (opens >= scanned * (1 + _LOCKED_MOVE))
     last = close.iloc[buy : sell + 1].ffill().iloc[-1]
     moves = (last / opens - 1).where(scanned.notna() & (opens > 0) & ~locked)
+    counted = moves
+    if min_traded_value:
+        # As ``rules.pick`` measures it: over the sessions before this one, none of them missing.
+        before = slice(max(at - WINDOW, 0), at)
+        value = close.iloc[before].round(2) * panel["volume"].iloc[before]
+        counted = moves.where(value.mean(skipna=False) >= min_traded_value)
     return _Holding(
         bought=days[buy].date(),
         sold=days[sell].date(),
         moves=moves,
-        average=float(moves.mean()),
+        average=float(counted.mean()),
         stopped=close.iloc[sell].isna(),
     )
 
@@ -263,6 +271,7 @@ def evaluate(
     horizons: Sequence[int] = HORIZONS,
     charges: ChargeSchedule = _DELIVERY,
     slippage: float = 0.0,
+    min_traded_value: float = 0.0,
 ) -> Report:
     """Ask ``rule`` for the leads of each session from ``start`` to ``end``, and follow them.
 
@@ -293,7 +302,10 @@ def evaluate(
         days=len(rows),
         quiet_days=sum(not picks.leads for picks in picked.values()),
         stocks=panel["close"].shape[1],
-        results=tuple(_follow(panel, picked, horizon, charges, slippage) for horizon in horizons),
+        results=tuple(
+            _follow(panel, picked, horizon, charges, slippage, min_traded_value)
+            for horizon in horizons
+        ),
         slippage=slippage,
     )
 
@@ -318,12 +330,13 @@ def _follow(
     horizon: int,
     charges: ChargeSchedule,
     slippage: float,
+    min_traded_value: float,
 ) -> HorizonResult:
     by_day: dict[date, list[LeadReturn]] = {}
     by_session: list[tuple[float, ...]] = []
     still_open = not_bought = 0
     for at, picks in picked.items():
-        holding = _holding(panel, at, horizon)
+        holding = _holding(panel, at, horizon, min_traded_value)
         if holding is None:
             still_open += len(picks.leads)
             continue

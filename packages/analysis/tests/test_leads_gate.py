@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from harness.market import DataMeta, Panel
+from harness.market import DataMeta, Panel, ShareAction
 from harness_analysis.leads import Lead, Picks, gate, rules
 from harness_analysis.leads.__main__ import main
 from harness_analysis.leads.evaluate import evaluate, report_text
@@ -19,21 +19,26 @@ from harness_market import (
     InstrumentMaster,
     InstrumentVersion,
     NamesFile,
+    ShareActionFile,
     TimeBar,
 )
 from harness_market.announcements import Announcement
 from harness_market.session import IST
 
 
-def closes(days: int, start: str = "2025-01-01") -> pd.DataFrame:
-    """UP gains 1% a session and FLAT never moves, so a lead on UP beats the average of both."""
-    index = pd.bdate_range(start, periods=days)
-    up = [round(100 * 1.01**n, 2) for n in range(days)]
+def closes(days: int, start: str = "2025-01-01", before: int = 20) -> pd.DataFrame:
+    """UP gains 1% a session and FLAT never moves, so a lead on UP beats the average of both.
+
+    ``days`` sessions from ``start``, with ``before`` more ahead of them for the rules to read.
+    """
+    earlier = pd.bdate_range(end=pd.Timestamp(start) - pd.offsets.BDay(), periods=before)
+    index = earlier.append(pd.bdate_range(start, periods=days))
+    up = [round(100 * 1.01**n, 2) for n in range(len(index))]
     return pd.DataFrame({"UP": up, "FLAT": 100.0}, index=index)
 
 
 def panel(close: pd.DataFrame) -> Panel:
-    volume = close * 0 + 1000.0
+    volume = close * 0 + 2_000_000.0
     return {
         "open": close,
         "high": close * 1.001,
@@ -49,7 +54,7 @@ def meta(synthetic: bool = False) -> DataMeta:
     )
 
 
-def picking(symbol: str):
+def picking(symbol: str, on: pd.DatetimeIndex | None = None):
     lead = Lead(
         instrument_id=f"NSE:{symbol}",
         rank=1,
@@ -63,7 +68,7 @@ def picking(symbol: str):
     def rule(
         panel: Panel, day: date, announcements: Sequence[Announcement], *, only: object = ()
     ) -> Picks:
-        return Picks(leads=(lead,))
+        return Picks(leads=(lead,)) if on is None or pd.Timestamp(day) in on else Picks()
 
     return rule
 
@@ -95,23 +100,58 @@ def test_a_day_without_a_lead_is_part_of_its_block_and_adds_nothing() -> None:
 
 
 def test_leads_that_beat_the_average_pass() -> None:
-    result = gate.run_gate(picking("UP"), panel(closes(140)), meta())
-    assert leads_and_answer(result) == ([135, 120], "pass")
+    result = gate.run_gate(picking("UP"), panel(closes(270)), meta())
+    assert leads_and_answer(result) == ([265, 250], "pass")
     for judged in result.horizons:
         assert judged.lower is not None and judged.difference is not None
         assert 0 < judged.lower <= judged.difference
 
 
 def test_leads_behind_the_average_fail() -> None:
-    result = gate.run_gate(picking("FLAT"), panel(closes(140)), meta())
-    assert leads_and_answer(result) == ([135, 120], "fail")
+    result = gate.run_gate(picking("FLAT"), panel(closes(270)), meta())
+    assert leads_and_answer(result) == ([265, 250], "fail")
 
 
 def test_a_hundred_finished_leads_are_needed_after_each_time_span() -> None:
-    few = gate.run_gate(picking("UP"), panel(closes(119)), meta())
-    assert leads_and_answer(few) == ([114, 99], "not enough data")
-    enough = gate.run_gate(picking("UP"), panel(closes(120)), meta())
-    assert leads_and_answer(enough) == ([115, 100], "pass")
+    close = closes(270)
+    judged = close.index[close.index >= "2025-01-01"]
+    few = gate.run_gate(picking("UP", on=judged[:99]), panel(close), meta())
+    assert leads_and_answer(few) == ([99, 99], "not enough data")
+    enough = gate.run_gate(picking("UP", on=judged[:100]), panel(close), meta())
+    assert leads_and_answer(enough) == ([100, 100], "pass")
+
+
+def test_250_judged_sessions_are_needed_after_each_time_span() -> None:
+    few = gate.run_gate(picking("UP"), panel(closes(269)), meta())
+    assert leads_and_answer(few) == ([264, 249], "not enough data")
+    assert [judged.lower for judged in few.horizons][1] is None
+    enough = gate.run_gate(picking("UP"), panel(closes(270)), meta())
+    assert leads_and_answer(enough) == ([265, 250], "pass")
+
+
+@pytest.mark.parametrize(
+    ("start", "answer"), [("2025-01-07", "pass"), ("2025-01-08", "not enough data")]
+)
+def test_the_prices_must_start_in_the_first_week_of_2025(start: str, answer: str) -> None:
+    result = gate.run_gate(picking("UP"), panel(closes(400, start=start, before=0)), meta())
+    assert result.answer == answer
+
+
+def test_a_stock_too_thin_to_pick_does_not_lower_the_average() -> None:
+    close = closes(270)
+    close["THIN"] = [100 * 0.98**n for n in range(len(close))]
+    prices = panel(close)
+    prices["volume"]["THIN"] = 1.0
+    # FLAT shows no skill: it only beats an average that holds the falling stock nobody would pick.
+    result = gate.run_gate(picking("FLAT"), prices, meta())
+    assert leads_and_answer(result) == ([265, 250], "fail")
+
+
+def test_a_day_is_judged_only_with_20_sessions_before_it() -> None:
+    close = closes(290, before=0)
+    result = gate.run_gate(picking("UP"), panel(close), meta())
+    assert result.report.first == close.index[20].date()
+    assert leads_and_answer(result) == ([265, 250], "pass")
 
 
 def test_days_before_2025_are_not_judged() -> None:
@@ -167,7 +207,7 @@ def collect(folder: Path, close: pd.DataFrame) -> None:
             high=Decimal(str(price)),
             low=Decimal(str(price)),
             close=Decimal(str(price)),
-            volume=1000,
+            volume=2_000_000,
             source="nse",
         )
         for symbol in close.columns
@@ -198,9 +238,18 @@ def name(folder: Path, **isins: str) -> None:
     ).to_csv(NamesFile(folder).path)
 
 
-def store(folder: Path, days: int = 140) -> Path:
+def bonuses(folder: Path, first: str = "2025-01", last: str = "2026-12") -> None:
+    """One in every month, of a stock that has no price here."""
+    ShareActionFile(folder).add_actions(
+        (ShareAction(symbol="OTHER", ex_date=month.start_time.date(), ratio=2), "bonus")
+        for month in pd.period_range(first, last, freq="M")
+    )
+
+
+def store(folder: Path, days: int = 270) -> Path:
     collect(folder, closes(days))
     name(folder, UP="INE001A01010", FLAT="INE002A01010")
+    bonuses(folder)
     return folder
 
 
@@ -215,7 +264,7 @@ def rows(log: Path) -> list[list[str]]:
 
 @pytest.mark.parametrize(
     ("symbol", "days", "code", "answer"),
-    [("UP", 140, 0, "pass"), ("FLAT", 140, 1, "fail"), ("UP", 60, 2, "not enough data")],
+    [("UP", 270, 0, "pass"), ("FLAT", 270, 1, "fail"), ("UP", 140, 2, "not enough data")],
 )
 def test_each_answer_has_its_exit_code_and_one_row(
     tmp_path: Path,
@@ -230,8 +279,9 @@ def test_each_answer_has_its_exit_code_and_one_row(
     monkeypatch.setattr(rules, "pick", picking(symbol))
     assert run(store(tmp_path, days)) == code
     assert f"Result: {answer}" in capsys.readouterr().out
-    ((_, rule, slippage, news, data, code_version, result),) = rows(log)
+    ((_, rule, slippage, news, first, last, data, code_version, result),) = rows(log)
     assert (rule, slippage, news, result) == ("all", "0.10%", "none", answer)
+    assert (first, last) == ("2025-01-01", str(closes(days).index[-1].date()))
     assert len(data) == len(code_version) == 16
 
 
@@ -246,7 +296,7 @@ def test_a_failed_run_stays_when_a_later_one_passes(
     assert run(folder) == 0
     assert log.read_text(encoding="utf-8").startswith(first)
     assert [(row[1], row[-1]) for row in rows(log)] == [("breakout", "fail"), ("all", "pass")]
-    assert rows(log)[0][4] == rows(log)[1][4]  # the same prices have the same version
+    assert rows(log)[0][6] == rows(log)[1][6]  # the same prices have the same version
 
 
 def test_the_row_holds_no_price(tmp_path: Path, log: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -271,6 +321,7 @@ def test_a_fund_that_did_not_trade_on_the_last_day_is_still_left_out(
     close.iloc[-1, close.columns.get_loc("ETF")] = float("nan")
     collect(tmp_path, close)
     name(tmp_path, UP="INE001A01010", FLAT="INE002A01010", ETF="INF003A01010")
+    bonuses(tmp_path)
     monkeypatch.setattr(rules, "pick", picking("UP"))
     run(tmp_path)
     assert "2 stocks" in capsys.readouterr().out
@@ -322,8 +373,35 @@ def test_a_run_that_breaks_or_cannot_be_written_down_is_no_fail(
     assert not (tmp_path / "missing.md").exists()
 
 
+@pytest.mark.parametrize(
+    "loaded",
+    [
+        [],  # no file at all
+        [("2025-01", "2025-03"), ("2025-05", "2025-12")],  # April is missing
+        [("2025-06", "2025-07")],  # only what an evening job fetched lately
+    ],
+)
+def test_no_answer_while_a_month_has_no_split_or_bonus_loaded(
+    tmp_path: Path,
+    log: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    loaded: list[tuple[str, str]],
+) -> None:
+    collect(tmp_path, closes(140))  # to July 2025
+    name(tmp_path, UP="INE001A01010", FLAT="INE002A01010")
+    for first, last in loaded:
+        bonuses(tmp_path, first, last)
+    monkeypatch.setattr(rules, "pick", picking("UP"))
+    before = log.read_text(encoding="utf-8")
+    assert run(tmp_path) == 3
+    assert "splits or bonuses" in capsys.readouterr().err
+    assert log.read_text(encoding="utf-8") == before
+
+
 def test_the_runs_file_of_the_repo_says_what_it_leaves_open() -> None:
     text = gate.LOG.read_text(encoding="utf-8")
+    assert "| First day | Last day |" in text
     assert "count as two" in text
     assert "never removed" in text
     assert text.endswith("|\n")  # the next run is added under the table
