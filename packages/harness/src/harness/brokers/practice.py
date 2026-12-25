@@ -17,6 +17,8 @@ from harness.brokers import (
     BrokerSession,
     Cash,
     Holding,
+    KeyField,
+    Keys,
     Portfolio,
     next_login_end,
 )
@@ -39,11 +41,13 @@ class PracticeBroker:
     account: Callable[[], Portfolio]
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     sample: bool = True
+    demo: bool = True
+    keys: tuple[KeyField, ...] = ()
 
-    def login_url(self, state: str) -> str | None:
+    def login_url(self, state: str, keys: Keys) -> str | None:
         return None
 
-    async def exchange(self, code: str) -> BrokerSession:
+    async def exchange(self, code: str, keys: Keys) -> BrokerSession:
         if code != "practice":
             raise ToolError("The practice login didn't finish. Start again.")
         return BrokerSession(
