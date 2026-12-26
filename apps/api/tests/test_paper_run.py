@@ -83,6 +83,12 @@ def test_the_fingerprint_follows_the_source(
         "harness_market.session",
         "harness_market.share_actions",
         "harness_api.intraday",
+        # The same for US shares: their market, charges, rate and first dollars.
+        "harness.abroad",
+        "harness.markets",
+        "harness.us_charges",
+        "harness_api.us_shares",
+        "harness_market.exchange_rates",
     } <= set(MONEY_CODE)
     package = tmp_path / "money_pkg"
     package.mkdir()
