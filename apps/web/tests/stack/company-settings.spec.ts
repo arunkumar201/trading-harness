@@ -24,6 +24,8 @@ test("the first steps ask an admin where the company is", async ({ page, stack }
   await page.getByRole("combobox", { name: "Country" }).click();
   await expect(page.getByRole("option")).toHaveText(["India"]);
   await page.keyboard.press("Escape");
+  // The list hides the page behind it until it is gone, which the accessibility check would see.
+  await expect(page.getByRole("listbox")).toHaveCount(0);
   await checkAccessibility(page);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved. This counts for everyone in your company.")).toBeVisible();
