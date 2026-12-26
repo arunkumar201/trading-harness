@@ -11,7 +11,13 @@ import { SymbolName } from "@/components/symbol-name";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useDisplay, zoneTitle } from "@/lib/display";
-import { formatDate, formatDateTime, formatInr, formatPrice, formatQuantity } from "@/lib/format";
+import {
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatPriceIn,
+  formatQuantity,
+} from "@/lib/format";
 import { canCancel, orderName, sessionText, SIDE_WORD, statusWord } from "@/lib/order-words";
 import { openDrawer } from "@/workspace/drawer-store";
 
@@ -64,9 +70,11 @@ export const OrderRow = memo(function OrderRow({
       <td className="hidden @2xl:table-cell">{order.order_type}</td>
       <td className="num hidden @2xl:table-cell">{quantityText(order)}</td>
       <td className="num hidden @lg:table-cell">{priceText(order)}</td>
-      <td className="num hidden @md:table-cell">{formatPrice(order.average_price)}</td>
+      <td className="num hidden @md:table-cell">
+        {formatPriceIn(order.currency, order.average_price)}
+      </td>
       <td className="num hidden @3xl:table-cell">
-        {formatInr(order.average_price === null ? null : order.charges)}
+        {formatMoney(order.average_price === null ? null : order.charges, order.currency)}
       </td>
       <td className="py-1 whitespace-normal!">
         <Badge variant={statusVariant} className="h-5 px-1.5 text-2xs font-medium">
@@ -146,8 +154,8 @@ function quantityText({ status, filled_quantity, quantity }: OrderView): string 
 }
 
 /** The limit price, the trigger price, or both. A market order has neither. */
-function priceText({ price, trigger_price }: OrderView): string {
-  if (trigger_price === null) return formatPrice(price);
-  const trigger = `${formatPrice(trigger_price)} trigger`;
-  return price === null ? trigger : `${formatPrice(price)}, ${trigger}`;
+function priceText({ price, trigger_price, currency }: OrderView): string {
+  if (trigger_price === null) return formatPriceIn(currency, price);
+  const trigger = `${formatPriceIn(currency, trigger_price)} trigger`;
+  return price === null ? trigger : `${formatPriceIn(currency, price)}, ${trigger}`;
 }

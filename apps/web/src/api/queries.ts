@@ -21,6 +21,7 @@ import type {
   BacktestSpec,
   EventFilter,
   Layout,
+  MarketNow,
   Money,
   OrderChange,
   OrderTicket,
@@ -40,6 +41,7 @@ export const keys = {
   instruments: ["market", "instruments"],
   listingSearch: (query: string) => ["market", "search", query],
   listings: (symbols: readonly string[]) => ["market", "listings", ...symbols],
+  markets: ["market", "markets"],
   overview: ["market", "overview"],
   regime: ["market", "regime"],
   screener: ["market", "screener"],
@@ -69,6 +71,7 @@ export const keys = {
   platformActivity: ["organisations", "activity"],
   companyLogin: ["company-login"],
   companySettings: ["company-settings"],
+  usShares: ["company-settings", "us-shares"],
   signInWays: ["sign-in-ways"],
   billing: ["billing"],
   customerPlan: (slug: string) => ["organisations", slug, "plan"] as const,
@@ -107,6 +110,25 @@ export const instrumentsQuery = (api: HarnessApi) =>
     queryFn: ({ signal }) => api.listInstruments({ signal }),
     staleTime: 60 * MINUTE,
   });
+
+/**
+ * The markets of the company while it has more than Indian ones, each as it is now. With India alone
+ * it is empty and asked for once, since nothing on the screen says which market it is.
+ */
+export const useMarkets = (): readonly MarketNow[] => {
+  const api = useApi();
+  const { data } = useQuery({
+    queryKey: keys.markets,
+    queryFn: ({ signal }) => api.getMarkets({ signal }),
+    staleTime: 30 * SECOND,
+    refetchInterval: ({ state }) => (state.data && isAbroad(state.data) ? 30 * SECOND : false),
+    // Without an answer the app is as it is with India alone.
+    retry: false,
+  });
+  return data && isAbroad(data) ? data : NO_MARKETS;
+};
+const NO_MARKETS: readonly MarketNow[] = [];
+const isAbroad = (markets: readonly MarketNow[]) => markets.some(({ country }) => country !== "IN");
 
 /** The signal stops a request whose words were typed over. */
 export const listingSearchQuery = (api: HarnessApi, query: string) =>
@@ -196,6 +218,16 @@ export const companySettings = (api: HarnessApi) =>
     refetchOnWindowFocus: false, // as above
   });
 export const useCompanySettings = () => useQuery(companySettings(useApi()));
+
+/** Whether the company has US shares beside the Indian ones. */
+export const useUsShares = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.usShares,
+    queryFn: ({ signal }) => api.getUsShares({ signal }),
+    refetchOnWindowFocus: false,
+  });
+};
 
 /** Before anyone is signed in. Without an answer the page offers a name and a password alone. */
 export const useSignInWays = (organisation: string | null) => {
@@ -757,8 +789,11 @@ export const useKillSwitch = () => {
 export const useResetAccount = () => {
   const api = useApi();
   const client = useQueryClient();
-  const change = useStateChange(({ cash, reason }: { cash: Money; reason: string }) =>
-    api.resetAccount(cash, reason),
+  const change = useStateChange(
+    ({ cash, dollars, reason }: { cash: Money; dollars?: Money | undefined; reason: string }) =>
+      dollars === undefined
+        ? api.resetAccount(cash, reason)
+        : api.resetAccount(cash, reason, dollars),
   );
   const mutateAsync: typeof change.mutateAsync = async (...request) => {
     const account = await change.mutateAsync(...request);

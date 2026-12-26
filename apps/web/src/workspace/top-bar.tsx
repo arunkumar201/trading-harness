@@ -11,11 +11,13 @@ import {
 } from "lucide-react";
 import { useRef } from "react";
 
+import { useMarkets } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -27,6 +29,7 @@ import { TradingControls } from "@/features/trading";
 
 import { openDialog } from "./dialogs";
 import { openLayouts } from "./layouts/dialog-store";
+import { MarketItems, MarketPicker } from "./market-picker";
 import { openPalette } from "./palette-store";
 import { usePreferences } from "./preferences";
 import { StatusMenu } from "./status-menu";
@@ -99,6 +102,7 @@ export function TopBar({
         <span className="sr-only xl:not-sr-only">Goals</span>
       </Button>
       <Divider />
+      <MarketPicker />
       <StatusMenu accountBelow={accountBelow} />
       <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-1.5">
         <Divider />
@@ -125,6 +129,7 @@ export function TopBar({
 function MoreActions({ dark }: { dark: boolean }) {
   const goTo = useGoTo();
   const setTheme = usePreferences((state) => state.setTheme);
+  const hasMarkets = useMarkets().length > 0;
   const trigger = useRef<HTMLButtonElement>(null);
   const chosen = useRef<(() => void) | null>(null);
   const actions: [string, LucideIcon, () => void][] = [
@@ -162,6 +167,8 @@ function MoreActions({ dark }: { dark: boolean }) {
           chosen.current = null;
         }}
       >
+        <MarketItems />
+        {hasMarkets && <DropdownMenuSeparator />}
         {actions.map(([label, Icon, run]) => (
           <DropdownMenuItem key={label} onSelect={() => (chosen.current = run)}>
             <Icon aria-hidden /> {label}

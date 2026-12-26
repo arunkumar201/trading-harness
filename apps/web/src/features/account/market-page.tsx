@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type SubmitEvent, useId, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
-import { keys, useCompanySettings } from "@/api/queries";
+import { keys, useCompanySettings, useUsShares } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { CompanySettings, CompanySettingsChange } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
@@ -19,6 +19,7 @@ import {
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 import { IST } from "@/lib/display";
+import { countryName, currencyName } from "@/lib/format";
 
 const LABELS = {
   country: "Country",
@@ -28,15 +29,13 @@ const LABELS = {
 } as const satisfies Record<keyof CompanySettingsChange, string>;
 const FIELDS = ["country", "home_market", "currency", "time_zone"] as const;
 
-const names = (type: "region" | "currency") => new Intl.DisplayNames("en-IN", { type });
-
 /** "IN" is India, and "INR" is Indian Rupee (INR). */
 function words(field: keyof CompanySettingsChange, value: string, { markets }: CompanySettings) {
   switch (field) {
     case "country":
-      return names("region").of(value) ?? value;
+      return countryName(value);
     case "currency":
-      return `${names("currency").of(value) ?? value} (${value})`;
+      return currencyName(value);
     case "home_market": {
       const market = markets.find(({ code }) => code === value);
       return market ? `${value}, ${market.name}` : value;
@@ -53,7 +52,14 @@ export function MarketPage() {
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
     return <LoadingState label="Loading the country and market" />;
   }
-  if (!refusal) return <Settings saved={data} />;
+  if (!refusal) {
+    return (
+      <>
+        <Settings saved={data} />
+        <UsSharesSwitch />
+      </>
+    );
+  }
   return (
     <Section title="Your company" about={refusal}>
       <dl className="grid gap-3 sm:grid-cols-2">
@@ -167,6 +173,52 @@ function Settings({ saved }: { saved: CompanySettings }) {
         </Button>
       </form>
       {isSaved && <p role="status">Saved. This counts for everyone in your company.</p>}
+      <ActionResult action={action} button={button} />
+    </Section>
+  );
+}
+
+/** Made-up US shares for the whole company. Not there on a server that has none to offer. */
+function UsSharesSwitch() {
+  const api = useApi();
+  const queries = useQueryClient();
+  const action = useAdminAction();
+  const button = useRef<HTMLButtonElement>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const { data } = useUsShares();
+  if (!data || (!data.available && !data.on)) return null;
+  const { on, available, why_not } = data;
+
+  const change = async () => {
+    setSaid(null);
+    const done = await action.run(async () => {
+      queries.setQueryData(keys.usShares, await api.setUsShares(!on));
+      // Shares, prices, search, the account: nearly everything on the screen can have changed.
+      void queries.invalidateQueries();
+    });
+    if (done) setSaid(on ? "US shares are off." : "US shares are on. Search for one to begin.");
+  };
+
+  return (
+    <Section
+      title="US shares"
+      about={
+        on
+          ? "On for everyone in your company. Switched off, waiting US orders are cancelled. The dollars and the US shares stay in each account, and can’t be traded until this is on again."
+          : "Practise with made-up US shares beside the Indian ones. Each paper account gets 10,000 made-up dollars, once. The risk limits stay in rupees and count both."
+      }
+    >
+      {!available && why_not && <p className="text-muted-foreground">{why_not}</p>}
+      <Button
+        ref={button}
+        variant={on ? "outline" : "default"}
+        disabled={action.busy}
+        className="w-fit"
+        onClick={() => void change()}
+      >
+        {action.busy ? "Saving" : on ? "Switch US shares off" : "Switch US shares on"}
+      </Button>
+      {said && <p role="status">{said}</p>}
       <ActionResult action={action} button={button} />
     </Section>
   );

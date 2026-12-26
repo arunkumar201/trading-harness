@@ -21,7 +21,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { OffMark } from "@/features/integrations";
 import { IST, zoneTitle, type NumberStyle } from "@/lib/display";
-import { EXCHANGES } from "@/lib/instrument";
+import { INDIAN_EXCHANGES } from "@/lib/instrument";
 
 import { closeDialog, useDialogs } from "./dialogs";
 import { returnFocus } from "./focus-return";
@@ -481,7 +481,7 @@ function TimesAndNumbers() {
           label="First market"
           usual={company.market}
           value={first_market}
-          choices={EXCHANGES}
+          choices={INDIAN_EXCHANGES}
           onChange={(value) => setDisplay({ first_market: value })}
         />
       </div>

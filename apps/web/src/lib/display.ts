@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 
-import type { Exchange } from "./instrument";
+import type { IndianExchange } from "./instrument";
 
 /** The zone of the exchanges. Deadlines and opening hours always name it. */
 export const IST = "Asia/Kolkata";
@@ -16,7 +16,7 @@ export interface Display {
   /** For amounts of money. Null groups each amount as its own currency does. */
   money: NumberStyle | null;
   /** The market that opens first. */
-  market: Exchange;
+  market: IndianExchange;
 }
 
 export const INDIA: Display = { zone: IST, numbers: "indian", money: null, market: "NSE" };

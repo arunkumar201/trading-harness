@@ -143,6 +143,7 @@ export class LiveFeed {
         }
         this.receive(quotes);
       },
+      onCloses: (closes) => void this.quotes.push(closes),
       onCorrected: (correction) => {
         for (const listener of this.correctionListeners) listener(correction);
       },
@@ -188,7 +189,10 @@ export class LiveFeed {
 
   /** The source marks each price that is too old for its stock. One may just be a quiet stock. */
   private isAllStale(): boolean {
-    const quotes = [...this.wanted.keys()].flatMap((symbol) => this.quotes.get(symbol) ?? []);
+    const quotes = [...this.wanted.keys()]
+      .flatMap((symbol) => this.quotes.get(symbol) ?? [])
+      // A day's close is no sign that prices still move.
+      .filter(({ is_close }) => !is_close);
     return quotes.length > 1 && quotes.every(({ quality }) => quality === "stale");
   }
 

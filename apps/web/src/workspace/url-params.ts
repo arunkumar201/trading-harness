@@ -2,13 +2,13 @@ import { createParser, parseAsStringLiteral } from "nuqs";
 
 import { cleanName } from "@/api/layout";
 import { TIMEFRAMES } from "@/api/types";
-import { toKey } from "@/lib/instrument";
+import { COUNTRIES, toKey } from "@/lib/instrument";
 
 import { DOCK_TABS, FIXED_PANELS, LEFT_TABS, OLD_PANELS, RIGHT_TABS } from "./preferences";
 import { SECTIONS } from "./sections";
 
 /** The backend's rule for a ticker, and the exchange in front as `lib/instrument.ts` writes it. */
-const SYMBOL = /^(BSE:)?[A-Z0-9&._-]{1,32}$/;
+const SYMBOL = /^((BSE|NYSE|NASDAQ):)?[A-Z0-9&._-]{1,32}$/;
 const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Only the shape. Whether the market has the stock is known once its list has loaded. */
@@ -46,6 +46,8 @@ const parseAsListName = createParser({
  */
 export const VIEW_PARAMS = {
   symbol: parseAsSymbol,
+  /** The country of the share on screen. Left out for India, so that nothing changes with it alone. */
+  market: parseAsStringLiteral(COUNTRIES),
   interval: parseAsStringLiteral(TIMEFRAMES),
   left: parseAsStringLiteral(LEFT_TABS),
   // Links from before the AI view and the views of Positions name a tab that has moved.

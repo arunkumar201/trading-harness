@@ -81,6 +81,7 @@ it("shows a viewer an open draft without a way to confirm it", async () => {
       price: null,
       trigger_price: null,
     },
+    currency: "INR",
     estimated_value: "35000",
     estimated_charges: "41.65",
     draft_hash: "h1",

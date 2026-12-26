@@ -1,12 +1,12 @@
 import { PanelRightOpenIcon } from "lucide-react";
 import { memo } from "react";
 
-import type { Money, Position } from "@/api/types";
+import type { Position } from "@/api/types";
 import { PriceMarks } from "@/components/live-price";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { useDisplay } from "@/lib/display";
-import { formatPrice, formatQuantity } from "@/lib/format";
+import { formatPriceIn, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { openDrawer } from "@/workspace/drawer-store";
@@ -16,8 +16,8 @@ import { holdingClass, type HoldingColumn } from "./columns";
 
 interface Props {
   position: Position;
-  /** Of the whole account, as the backend last sent it. */
-  equity: Money;
+  /** Its part of the whole account in percent, as the backend last sent both. */
+  share: number | null;
   columns: readonly HoldingColumn[];
   /** Someone chose these columns, so all of them show. */
   isChosen: boolean;
@@ -28,13 +28,13 @@ interface Props {
 /** Only the live cells inside follow the price. The row itself changes with the account. */
 export const PositionRow = memo(function PositionRow({
   position,
-  equity,
+  share,
   columns,
   isChosen,
   noteId,
 }: Props) {
   useDisplay(); // drawn again when the person chooses another zone or number style
-  const { symbol, quantity, average_price, sellable_quantity } = position;
+  const { symbol, currency, quantity, average_price, sellable_quantity } = position;
   const isSelected = usePreferences((state) => state.symbol === symbol);
   const selectSymbol = usePreferences((state) => state.setSymbol);
   const openTicket = useIntents((state) => state.openTicket);
@@ -54,12 +54,12 @@ export const PositionRow = memo(function PositionRow({
         </button>
         <PriceMarks symbol={symbol} className="ml-1.5" />
         <span className="block text-xs text-muted-foreground @lg:hidden">
-          {formatQuantity(quantity)} at {formatPrice(average_price)}
+          {formatQuantity(quantity)} at {formatPriceIn(currency, average_price)}
         </span>
       </td>
       {columns.map((column) => (
         <td key={column.key} className={cn(holdingClass(column, isChosen), "py-1")}>
-          {column.cell(position, equity)}
+          {column.cell(position, share)}
         </td>
       ))}
       <td className="num">

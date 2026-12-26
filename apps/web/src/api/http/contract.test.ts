@@ -25,6 +25,7 @@ import type {
   StockForecasts,
 } from "../types";
 import { formatInr } from "@/lib/format";
+import { TWO_MARKETS } from "@/test/two-markets";
 import { fakeBackend, json, META } from "./fake-backend";
 import { createHttpApi } from "./index";
 
@@ -135,9 +136,36 @@ const account: AccountSnapshot = {
   realised_pnl: "-4",
   unrealised_pnl: "5",
   charges_paid: "6",
+  balances: [
+    {
+      currency: "USD",
+      cash: "1",
+      equity: "2",
+      starting_cash: "3",
+      realised_pnl: "-4",
+      unrealised_pnl: "5",
+      charges_paid: "6",
+    },
+  ],
+  total: {
+    currency: "INR",
+    equity: "86",
+    cash: "84",
+    holdings: "2",
+    rates: [
+      {
+        currency: "USD",
+        rate: "84.2575",
+        as_of: "2026-12-21T10:00:00Z",
+        source: "Sample rates",
+        synthetic: true,
+      },
+    ],
+  },
   positions: [
     {
       symbol: "TCS",
+      currency: "INR",
       quantity: 2,
       average_price: "10",
       last_price: "11",
@@ -150,6 +178,7 @@ const account: AccountSnapshot = {
     {
       id: "o1",
       symbol: "TCS",
+      currency: "INR",
       side: "BUY",
       quantity: 2,
       filled_quantity: 2,
@@ -838,5 +867,37 @@ describe("saved layouts", () => {
       method: "DELETE",
       path: "/api/v1/preferences/layouts?name=Mine%20%26%20more",
     });
+  });
+});
+
+it("keeps every field of the markets, and switches US shares", async () => {
+  const { api, calls } = apiFor({ markets: TWO_MARKETS });
+  expect(await api.getMarkets()).toEqual(TWO_MARKETS);
+  expect(calls.at(-1)?.path).toBe("/api/v1/market/markets");
+  const shares = { on: true, available: true, why_not: null };
+  const other = apiFor(shares);
+  expect(await other.api.getUsShares()).toEqual(shares);
+  expect(await other.api.setUsShares(true)).toEqual(shares);
+  expect(other.calls.at(-1)).toMatchObject({
+    method: "POST",
+    path: "/api/v1/company-settings/us-shares",
+    body: { on: true },
+  });
+});
+
+it("sends the dollars of a reset only when there are some, and reads rupees from an older backend", async () => {
+  const { balances: _, total: __, ...older } = account;
+  const { api, calls } = apiFor({
+    ...older,
+    positions: older.positions.map(({ currency: ___, ...position }) => position),
+  });
+  const read = await api.resetAccount("20000", "x");
+  expect(calls.at(-1)?.body).toEqual({ starting_cash: "20000", reason: "x" });
+  expect(read).toMatchObject({ balances: [], total: null, positions: [{ currency: "INR" }] });
+  await api.resetAccount("20000", "x", "0");
+  expect(calls.at(-1)?.body).toEqual({
+    starting_cash: "20000",
+    starting_dollars: "0",
+    reason: "x",
   });
 });

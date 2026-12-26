@@ -183,3 +183,45 @@ export class QuoteSubscription {
     this.handlers.onState(state, detail);
   }
 }
+
+/**
+ * The last closes of shares abroad, which no backend streams. While others stream, `onCloses` alone
+ * has them: they must not make a silent stream look alive, or name its source.
+ */
+export class CloseSubscription {
+  private readonly closing = new AbortController();
+  private readonly daily: DailyQuotes;
+  private readonly symbols: readonly string[];
+  private readonly handlers: QuoteStreamHandlers;
+
+  constructor(daily: DailyQuotes, symbols: readonly string[], handlers: QuoteStreamHandlers) {
+    this.daily = daily;
+    this.symbols = symbols;
+    this.handlers = handlers;
+  }
+
+  /** `alone`: nothing else tells the feed how it goes. */
+  async start(alone: boolean): Promise<void> {
+    const { signal } = this.closing;
+    const tell = (state: FeedState, detail?: string) => {
+      if (alone && !signal.aborted) this.handlers.onState(state, detail);
+    };
+    tell("connecting");
+    let failures = 0;
+    while (!signal.aborted) {
+      try {
+        const { quotes } = await this.daily.load(this.symbols, signal);
+        if (signal.aborted) return;
+        failures = 0;
+        tell("delayed", LAST_CLOSE);
+        this.handlers.onCloses?.(quotes);
+      } catch (error) {
+        failures += 1;
+        tell("offline", error instanceof ApiError ? error.message : LOST);
+      }
+      await sleep(failures ? retryDelay(failures) : DAILY_EVERY_MS, signal);
+    }
+  }
+
+  stop = (): void => this.closing.abort();
+}

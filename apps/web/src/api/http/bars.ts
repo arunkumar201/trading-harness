@@ -1,4 +1,4 @@
-import { toKey } from "@/lib/instrument";
+import { isIndian, toKey } from "@/lib/instrument";
 import { ApiError, type CallOptions } from "../client";
 import type { Bar, BarCorrection, BarSeries, DataMeta, Timeframe } from "../types";
 import {
@@ -130,7 +130,8 @@ async function fetchIntraday(
   timeframe: Intraday,
   { signal }: CallOptions,
 ): Promise<RawSeries> {
-  if (transport.isMissing(NO_INTERVALS)) throw unsupported(timeframe);
+  // A US share has daily prices only.
+  if (transport.isMissing(NO_INTERVALS) || !isIndian(symbol)) throw unsupported(timeframe);
   const path = `${barsPath(symbol, INTRADAY_DAYS[timeframe])}&interval=${timeframe}`;
   // A backend that doesn't know `interval` ignores it and sends daily bars. Only the echo tells.
   const decode: Decode<RawSeries | null> = (value, at) => {

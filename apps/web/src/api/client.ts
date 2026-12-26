@@ -76,6 +76,7 @@ import type {
   LimitSet,
   MacroDetail,
   MacroList,
+  MarketNow,
   MarketOverview,
   MarketRegime,
   ModelDetail,
@@ -103,6 +104,7 @@ import type {
   PlatformJobs,
   PlatformOverview,
   PlatformPage,
+  Quote,
   QuoteBatch,
   ResearchEvent,
   ResearchOptions,
@@ -124,6 +126,7 @@ import type {
   TradingState,
   TrainRequest,
   TwoStepSetup,
+  UsShares,
   User,
   UserChange,
   WorkspaceState,
@@ -140,6 +143,8 @@ export interface QuoteStreamHandlers {
   onCorrected?: (correction: BarCorrection) => void;
   /** The stream shows that it still works, also while no price changes. */
   onAlive?: () => void;
+  /** The last closes of shares that have no live price. They say nothing of the stream. */
+  onCloses?: (quotes: Quote[]) => void;
   onState: (state: FeedState, detail?: string) => void;
 }
 
@@ -167,6 +172,8 @@ export interface HarnessApi {
   searchListings(query: string, options?: CallOptions & { limit?: number }): Promise<ListingSearch>;
   /** Exactly these symbols, 100 at most. Unknown ones are left out. */
   getListings(symbols: readonly string[], options?: CallOptions): Promise<ListingLookup>;
+  /** The markets that the company has, the Indian ones first. Empty where nobody can tell. */
+  getMarkets(options?: CallOptions): Promise<MarketNow[]>;
   getOverview(options?: CallOptions): Promise<MarketOverview>;
   getRegime(options?: CallOptions): Promise<MarketRegime>;
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */
@@ -267,8 +274,15 @@ export interface HarnessApi {
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
   /** "REDUCING" takes only sells and cancels the waiting buys. Allowing more needs a recent sign-in. */
   setTradingState(state: TradingState, reason: string): Promise<AccountSnapshot>;
-  /** Starts the practice account again. The old orders stay in `getOrders`. For an admin. */
-  resetAccount(startingCash: Money, reason: string): Promise<AccountSnapshot>;
+  /**
+   * Starts the practice account again. The old orders stay in `getOrders`. For an admin. Without
+   * `startingDollars` it is the usual sum, where the company has US shares.
+   */
+  resetAccount(
+    startingCash: Money,
+    reason: string,
+    startingDollars?: Money,
+  ): Promise<AccountSnapshot>;
 
   /** The saved layouts of the person who is signed in, by name. */
   listLayouts(options?: CallOptions): Promise<Layout[]>;
@@ -435,6 +449,10 @@ export interface HarnessApi {
   /** Any role may read them, and only an admin may change them. */
   getCompanySettings(options?: CallOptions): Promise<CompanySettings>;
   setCompanySettings(settings: CompanySettingsChange): Promise<CompanySettings>;
+  /** Made-up US shares beside the Indian ones. The same roles as above. */
+  getUsShares(options?: CallOptions): Promise<UsShares>;
+  /** Rejects with status 409 where the server has none. */
+  setUsShares(on: boolean): Promise<UsShares>;
 
   // For an operator of the server.
   listOrganisations(

@@ -1,3 +1,4 @@
+import { IndianOnly } from "@/components/indian-only";
 import { useReadingScan } from "@/api/analysis-queries";
 import { PATTERN_WAYS, TRENDS, type Scan } from "@/api/http/analysis-shapes";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
@@ -14,7 +15,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TREND_WORDS } from "@/features/predictions/words";
 import { formatDate, formatQuantity, formatTime } from "@/lib/format";
-import { labelOf } from "@/lib/instrument";
+import { isIndian, labelOf } from "@/lib/instrument";
 import { usePreferences } from "@/workspace/preferences";
 
 import { ScanTable } from "./scan-table";
@@ -46,7 +47,13 @@ export default function ScanPanel() {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      {view === "scan" ? <ScanView /> : <StockReading key={symbol} symbol={symbol} />}
+      {view === "scan" ? (
+        <ScanView />
+      ) : isIndian(symbol) ? (
+        <StockReading key={symbol} symbol={symbol} />
+      ) : (
+        <IndianOnly symbol={symbol} what="technical reading" />
+      )}
     </div>
   );
 }

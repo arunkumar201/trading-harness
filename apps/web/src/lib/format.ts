@@ -99,6 +99,27 @@ export function formatMoney(
   return isAmount(value) ? writeMoney(value, currency, whole ? "whole" : "own", signed) : MISSING;
 }
 
+/** ₹ or $, for a label. */
+export const currencySign = (currency: string): string =>
+  moneyFormat(currency, "own")
+    .formatToParts(0)
+    .find(({ type }) => type === "currency")?.value ?? currency;
+
+const CURRENCY = new Intl.DisplayNames("en-IN", { type: "currency" });
+const COUNTRY = new Intl.DisplayNames("en-IN", { type: "region" });
+
+/** Indian Rupee (INR) */
+export const currencyName = (code: string): string => `${CURRENCY.of(code) ?? code} (${code})`;
+
+/** The backend sends two letters: "IN" is India. Anything else stays as it came. */
+export const countryName = (country: string): string =>
+  /^[A-Z]{2}$/.test(country) ? (COUNTRY.of(country) ?? country) : country;
+
+/** A price of a share beside its name: 1,300.00 for one in rupees, and $41.20 for any other. */
+export function formatPriceIn(currency: string, value: Amount): string {
+  return currency === "INR" ? formatPrice(value) : formatMoney(value, currency);
+}
+
 /** Rupees with paise: ₹1,00,000.00 */
 export function formatInr(value: Amount): string {
   return formatMoney(value, "INR");
@@ -224,11 +245,15 @@ export function formatTime(value: When, zone: ZoneOptions = {}): string {
   });
 }
 
+const behindMine = (mine: string, exchange: string): string =>
+  mine === exchange ? mine : `${mine} (${exchange})`;
+
 /** 14:05:09 IST. For a reader elsewhere the exchange's time stands behind: 03:35:09 EST (14:05:09 IST) */
 export function formatDeadline(value: When): string {
-  const exchange = formatTime(value, { zone: IST, zoneName: true });
-  const mine = formatTime(value, { zoneName: true });
-  return mine === exchange ? mine : `${mine} (${exchange})`;
+  return behindMine(
+    formatTime(value, { zoneName: true }),
+    formatTime(value, { zone: IST, zoneName: true }),
+  );
 }
 
 /** 22 Dec, 14:05, in the person's zone unless asked otherwise */
@@ -240,6 +265,14 @@ export function formatDateTime(value: When, zone: ZoneOptions = {}): string {
     minute: "2-digit",
     hour12: false,
   });
+}
+
+/** When a market opens or closes. For a reader elsewhere: 28 Dec, 20:00 IST (28 Dec, 09:30 EST) */
+export function formatOpening(value: When, exchangeZone: string): string {
+  return behindMine(
+    formatDateTime(value, { zoneName: true }),
+    formatDateTime(value, { zone: exchangeZone, zoneName: true }),
+  );
 }
 
 /** How long ago, rounded down: 12 s, 3 min, 2 h, 4 days */

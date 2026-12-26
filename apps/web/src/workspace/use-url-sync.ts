@@ -3,9 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useInstruments } from "@/api/queries";
 import { PORTFOLIO_PARAM } from "@/features/trading/url-params";
+import { countryOf, isIndian } from "@/lib/instrument";
 import { isWorkspacePath } from "@/lib/route";
 
-import { placeOf, tabFor, useIntents, usePreferences } from "./preferences";
+import { placeOf, shareOf, tabFor, useIntents, usePreferences } from "./preferences";
 import { hiddenSections, hideExactly, SECTIONS } from "./sections";
 import { PANEL_PARAM, VIEW_PARAMS } from "./url-params";
 import { useUnpriced } from "./use-unpriced";
@@ -24,6 +25,7 @@ function currentView(): View {
   // The browser may keep a value from another version. The address must not get one that it refuses.
   return {
     symbol: VIEW_PARAMS.symbol.parse(symbol),
+    market: isIndian(symbol) ? null : countryOf(symbol),
     interval: VIEW_PARAMS.interval.parse(timeframe),
     left: VIEW_PARAMS.left.parse(leftTab),
     dock: VIEW_PARAMS.dock.parse(dockTab),
@@ -44,10 +46,14 @@ function changes(now: View, before: View): Partial<View> {
 
 /** Puts the address's view in the stores. What it lacks stays as this browser remembers it. */
 function show(view: View, priced: readonly string[], listed: readonly string[]): void {
-  const { symbol, interval, left, dock, right, hide, list, backtest, research } = view;
+  const { market, interval, left, dock, right, hide, list, backtest, research } = view;
   const hidden = hide?.split(",");
+  const isThere = view.symbol && (priced.includes(view.symbol) || listed.includes(view.symbol));
+  // The stock says which market it is of, so the market alone counts only without one.
+  const isElsewhere = market && countryOf(usePreferences.getState().symbol) !== market;
+  const symbol = isThere ? view.symbol : isElsewhere && shareOf(market, priced);
   usePreferences.setState({
-    ...(symbol && (priced.includes(symbol) || listed.includes(symbol)) && { symbol }),
+    ...(symbol && { symbol }),
     ...(interval && { timeframe: interval }),
     ...(left && { leftTab: left }),
     ...(dock && { dockTab: "positions", ...tabFor(placeOf(dock).panel) }),
@@ -94,7 +100,7 @@ export function useUrlSync(wide: boolean): boolean {
   const { data } = useInstruments();
   const [{ panel, ...view }, setUrl] = useQueryStates(PARAMS);
   const [, setPortfolio] = useQueryState("portfolio", PORTFOLIO_PARAM);
-  const { symbol, interval, left, dock, right, hide, list, backtest, research } = view;
+  const { symbol, market, interval, left, dock, right, hide, list, backtest, research } = view;
   const [ready, setReady] = useState(false);
   const isShowing = useRef(false);
   // A share without a price is accepted too, once the list of every share has said it exists.
@@ -106,7 +112,18 @@ export function useUrlSync(wide: boolean): boolean {
   useLayoutEffect(() => {
     // Nothing moves until the lookup has answered, when it decides what is shown.
     if (waiting && needsLookup(symbol, data?.instruments)) return;
-    const asked: View = { symbol, interval, left, dock, right, hide, list, backtest, research };
+    const asked: View = {
+      symbol,
+      market,
+      interval,
+      left,
+      dock,
+      right,
+      hide,
+      list,
+      backtest,
+      research,
+    };
     const priced = data?.instruments.map((item) => item.symbol) ?? [];
     const listed = found?.listings.map((item) => item.symbol) ?? [];
     if (failed) {
@@ -127,7 +144,10 @@ export function useUrlSync(wide: boolean): boolean {
     if (!("hide" in fixes) && written !== hide) fixes.hide = hide;
     // Until the list of stocks is there, nobody knows whether this one exists. So it stays.
     const isKnown = priced.length + listed.length > 0;
-    if (symbol && !isKnown && !invented.includes(symbol)) delete fixes.symbol;
+    if ((symbol || market) && !isKnown && !invented.includes(symbol ?? "")) {
+      delete fixes.symbol;
+      delete fixes.market;
+    }
     // The two tabs say it all in a wide window. An old panel would undo them after a reload.
     if (wide && panel) fixes.panel = null;
     // A panel that is a view of Positions now.
@@ -140,6 +160,7 @@ export function useUrlSync(wide: boolean): boolean {
     setReady(true);
   }, [
     symbol,
+    market,
     interval,
     left,
     dock,

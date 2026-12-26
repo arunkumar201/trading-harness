@@ -770,3 +770,11 @@ it("names a BSE stock as the rest of the workspace does", async () => {
   expect(await forecastOf("TCS BSE")).toBeVisible();
   expect(await screen.findByRole("list", { name: "Checklist" })).toBeVisible();
 });
+
+it("asks for nothing about a US share, and says that the view is for Indian ones", async () => {
+  usePreferences.setState({ symbol: "NYSE:HARBYLUX" });
+  const getForecasts = vi.fn<HarnessApi["getForecasts"]>();
+  show({ getForecasts });
+  expect(await screen.findByText("No AI view for HARBYLUX NYSE")).toBeVisible();
+  expect(getForecasts).not.toHaveBeenCalled();
+});

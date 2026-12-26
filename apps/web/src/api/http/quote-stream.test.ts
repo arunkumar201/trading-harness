@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HarnessApi } from "../client";
-import type { BarCorrection, FeedState, QuoteBatch } from "../types";
+import type { BarCorrection, FeedState, Quote, QuoteBatch } from "../types";
 import {
   dailyBars,
   eventStream,
@@ -320,6 +320,60 @@ describe("without a stream", () => {
     const feed = listen(createHttpApi({ fetch }));
     await settle();
     expect(feed.states.at(-1)).toEqual(["offline", expect.stringMatching(/isn't answering/)]);
+    feed.stop();
+  });
+});
+
+describe("shares abroad, which nobody streams", () => {
+  const US = "NYSE:HARBYLUX";
+  const usBars = () => ({
+    ...dailyBars(US, [49, 50]),
+    currency: "USD",
+    meta: { ...META, source: "Made-up US prices", synthetic: true },
+  });
+
+  it("come as their last close beside the live stream, and never as a part of it", async () => {
+    const stream = eventStream();
+    const { fetch, paths } = fakeBackend(({ path }) =>
+      path.includes("/bars/") ? json(usBars()) : stream.response,
+    );
+    const closes: Quote[] = [];
+    const states: string[] = [];
+    const batches: QuoteBatch[] = [];
+    const stop = createHttpApi({ fetch }).streamQuotes(["TCS", US], {
+      onQuotes: (next) => void batches.push(next),
+      onCloses: (next) => void closes.push(...next),
+      onState: (state) => void states.push(state),
+    });
+    await settle();
+    expect(closes).toMatchObject([
+      { symbol: US, last: 50, prev_close: 49, is_close: true, quality: "simulated" },
+    ]);
+    expect(batches).toEqual([]);
+    expect(states).toEqual(["connecting"]);
+    expect(paths().filter((path) => path.includes("/stream"))).toEqual([
+      "/api/v1/market/stream?symbols=TCS",
+    ]);
+    await settle(60_000);
+    expect(paths().filter((path) => path.includes("/bars/"))).toHaveLength(2);
+    stop();
+  });
+
+  it("say themselves how it goes when nothing else is watched", async () => {
+    let works = false;
+    const { fetch, paths } = fakeBackend(() =>
+      works ? json(usBars()) : json({ error: { code: "internal", message: "Broken" } }, 500),
+    );
+    const feed = listen(createHttpApi({ fetch }), [US]);
+    await settle();
+    expect(feed.names()).toEqual(["connecting", "offline"]);
+    works = true;
+    await settle(1000);
+    expect(feed.states.at(-1)).toEqual([
+      "delayed",
+      "Prices are the last daily close. There are no live prices yet.",
+    ]);
+    expect(paths().every((path) => path.includes("/bars/"))).toBe(true);
     feed.stop();
   });
 });

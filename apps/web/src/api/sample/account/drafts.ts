@@ -43,6 +43,7 @@ export class OrderDrafts {
     const draft: OrderDraft = {
       id: newId("draft"),
       ticket,
+      currency: "INR",
       estimated_value: toMoney(value),
       estimated_charges: toMoney(charges),
       draft_hash: hashOf(ticket),

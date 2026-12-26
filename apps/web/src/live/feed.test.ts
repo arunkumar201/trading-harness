@@ -33,7 +33,9 @@ function open(symbols = ["TCS"]) {
   const say = (...args: Parameters<QuoteStreamHandlers["onState"]>) =>
     subscriptions.at(-1)?.onState(...args);
   const correct = (correction: BarCorrection) => subscriptions.at(-1)?.onCorrected?.(correction);
-  return { feed, send, say, ping, correct, status: () => feed.status.getState() };
+  const closes = (symbol: string, last: number) =>
+    subscriptions.at(-1)?.onCloses?.([makeQuote(symbol, last, { is_close: true })]);
+  return { feed, send, say, ping, correct, closes, status: () => feed.status.getState() };
 }
 
 describe("a feed that stops", () => {
@@ -90,6 +92,18 @@ describe("a feed that stops", () => {
     expect(status().state).toBe("stopped");
     send(101);
     expect(status().state).toBe("live");
+  });
+
+  it("is called stopped too while the closes of shares abroad stand beside the stale prices", () => {
+    const { feed, send, say, closes, status } = open(["ITC", "NYSE:HARBYLUX", "TCS"]);
+    say("live");
+    closes("NYSE:HARBYLUX", 50);
+    expect(feed.quotes.get("NYSE:HARBYLUX")?.last).toBe(50);
+    // They say nothing of where the live prices are from.
+    expect(status().meta).toBeNull();
+    send(100, { quality: "stale" });
+    send(200, { symbol: "ITC", quality: "stale" });
+    expect(status().state).toBe("stopped");
   });
 
   it("is not called stopped because the only stock it follows is stale", () => {

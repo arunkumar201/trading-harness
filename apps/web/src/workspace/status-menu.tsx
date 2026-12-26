@@ -1,7 +1,8 @@
 import { ArrowUpRightIcon, ChevronDownIcon } from "lucide-react";
 
 import { useApi } from "@/api/context";
-import { useAccountIsSample, useServices } from "@/api/queries";
+import { useAccountIsSample, useMarkets, useServices } from "@/api/queries";
+import { hoursText, StateDot } from "@/components/market-state";
 import { SampleBadge } from "@/components/sample-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,7 @@ export function StatusMenu({ accountBelow = true }: { accountBelow?: boolean }) 
               {FEED_WORD[state]}
             </Badge>
           </div>
+          <Markets />
           {isError && <p className="px-3 py-2 text-xs text-destructive">The list did not load.</p>}
           <ul className="max-h-72 divide-y overflow-y-auto">
             {data?.services.map((service) => (
@@ -115,6 +117,23 @@ export function StatusMenu({ accountBelow = true }: { accountBelow?: boolean }) 
         <SampleBadge label="Sample market" className="hidden sm:inline-flex" />
       )}
     </>
+  );
+}
+
+/** Each exchange and whether it is open, once the company has more than the Indian ones. */
+function Markets() {
+  const markets = useMarkets();
+  if (!markets.length) return null;
+  return (
+    <ul aria-label="Markets" className="grid gap-1 border-b px-3 py-2">
+      {markets.map((market) => (
+        <li key={market.code} className="flex items-baseline gap-1.5 text-xs">
+          <StateDot market={market} />
+          <span className="font-medium">{market.code}</span>
+          <span className="text-muted-foreground">{hoursText(market)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

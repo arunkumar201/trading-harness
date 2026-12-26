@@ -2,12 +2,12 @@ import { RotateCcwIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { useApi } from "@/api/context";
-import { useResetAccount } from "@/api/queries";
+import { useMarkets, useResetAccount } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatInrWhole } from "@/lib/format";
+import { formatInrWhole, formatMoney } from "@/lib/format";
 
 import { ConfirmChange } from "./confirm-change";
 
@@ -15,11 +15,14 @@ import { ConfirmChange } from "./confirm-change";
 const LEAST = 10_000;
 const MOST = 100_000_000;
 const USUAL = "1000000";
+/** In dollars, where the company has US shares. None at all is fine. */
+const MOST_DOLLARS = 1_000_000;
+const USUAL_DOLLARS = "10000";
 
-function cashOf(text: string): string | null {
+function cashOf(text: string, least: number, most: number): string | null {
   const plain = text.trim().replaceAll(",", "");
   if (!/^\d{1,9}(\.\d{1,2})?$/.test(plain)) return null;
-  return Number(plain) >= LEAST && Number(plain) <= MOST ? plain : null;
+  return Number(plain) >= least && Number(plain) <= most ? plain : null;
 }
 
 /** Starts the practice account again with other cash. Only an admin sees it. */
@@ -29,12 +32,16 @@ export function ResetAccount() {
   const refusal = useRefusal("admin", "Resetting the account");
   const { mutateAsync, isPending } = useResetAccount();
   const [cash, setCash] = useState(USUAL);
+  const hasDollars = useMarkets().some(({ currency }) => currency === "USD");
+  const [dollars, setDollars] = useState(USUAL_DOLLARS);
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
   if (isSample || refusal) return null;
 
-  const wanted = cashOf(cash);
+  const wanted = cashOf(cash, LEAST, MOST);
+  const wantedDollars = cashOf(dollars, 0, MOST_DOLLARS);
   const noCash = checked && wanted === null;
+  const noDollars = checked && wantedDollars === null;
   const noReason = checked && !reason.trim();
   return (
     <ConfirmChange
@@ -47,11 +54,16 @@ export function ResetAccount() {
       isPending={isPending}
       isReady={() => {
         setChecked(true);
-        return wanted !== null && reason.trim() !== "";
+        return wanted !== null && (!hasDollars || wantedDollars !== null) && reason.trim() !== "";
       }}
       send={async () => {
-        const account = await mutateAsync({ cash: wanted ?? "", reason: reason.trim() });
+        const account = await mutateAsync({
+          cash: wanted ?? "",
+          ...(hasDollars && { dollars: wantedDollars ?? "" }),
+          reason: reason.trim(),
+        });
         setCash(USUAL);
+        setDollars(USUAL_DOLLARS);
         setReason("");
         setChecked(false);
         return account;
@@ -76,6 +88,26 @@ export function ResetAccount() {
               </p>
             )}
           </div>
+          {hasDollars && (
+            <div className="grid gap-1">
+              <Label htmlFor={`${id}-dollars`}>Starting cash, in US dollars</Label>
+              <Input
+                id={`${id}-dollars`}
+                inputMode="decimal"
+                autoComplete="off"
+                value={dollars}
+                readOnly={isPending}
+                onChange={(event) => setDollars(event.target.value)}
+                aria-invalid={noDollars || undefined}
+                aria-describedby={noDollars ? `${id}-dollars-error` : undefined}
+              />
+              {noDollars && (
+                <p id={`${id}-dollars-error`} className="text-xs text-destructive">
+                  Enter an amount from $0 to {formatMoney(MOST_DOLLARS, "USD", { whole: true })}.
+                </p>
+              )}
+            </div>
+          )}
           <div className="grid gap-1">
             <Label htmlFor={`${id}-reason`}>Reason, kept in the audit log</Label>
             <Input

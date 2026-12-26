@@ -121,6 +121,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ market }) => sampleSearch(market, query, limit), signal),
     getListings: (symbols, { signal } = {}) =>
       respond(({ market }) => sampleLookup(market, symbols), signal),
+    // India alone, so nobody has to be told which market is on screen.
+    getMarkets: async () => [],
     getOverview: read(({ views }) => views.overview()),
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
@@ -308,6 +310,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     removeCompanyLogin: noAdmin,
     getCompanySettings: noAdmin,
     setCompanySettings: noAdmin,
+    getUsShares: noAdmin,
+    setUsShares: noAdmin,
     listOrganisations: noAdmin,
     addOrganisation: noAdmin,
     changeOrganisation: noAdmin,

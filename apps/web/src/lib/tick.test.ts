@@ -21,6 +21,10 @@ describe("tick size", () => {
     expect(tickSize(null, "NSE")).toBe(0.05);
   });
 
+  it("is a cent in the US, whatever the price and the account's step in rupees", () => {
+    expect([tickSize(12_000, "NYSE"), tickSize(null, "NASDAQ", 0.05)]).toEqual([0.01, 0.01]);
+  });
+
   it("tells and finds prices on a step", () => {
     expect([isOnTick(1210.05, 0.1), isOnTick(1210.1, 0.1)]).toEqual([false, true]);
     expect(nearestPrice(1210.04, 0.1)).toBe(1210);

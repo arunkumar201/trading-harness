@@ -11,6 +11,7 @@ describe("paperActivity", () => {
       positions: [
         {
           symbol: "TCS",
+          currency: "INR",
           quantity: 10,
           average_price: "99.5",
           last_price: "100",

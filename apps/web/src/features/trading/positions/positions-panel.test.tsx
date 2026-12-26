@@ -61,16 +61,20 @@ it("shows live value and profit, and a live total", async () => {
 it("redraws only the live cells of the symbol that ticked", async () => {
   const { tick } = await setup();
   tick(makeQuote("RELIANCE", 100), makeQuote("TCS", 50));
-  vi.mocked(format.formatPrice).mockClear();
+  vi.mocked(format.formatPriceIn).mockClear();
   vi.mocked(format.formatQuantity).mockClear();
-  vi.mocked(format.formatSignedInr).mockClear();
+  vi.mocked(format.formatMoney).mockClear();
 
   tick(makeQuote("RELIANCE", 101, { time: 2 }));
   // Last and value of RELIANCE. The average and the other row are not drawn again.
-  expect(vi.mocked(format.formatPrice).mock.calls).toEqual([[101], [1010]]);
+  expect(vi.mocked(format.formatPriceIn).mock.calls).toEqual([
+    ["INR", 101],
+    ["INR", 1010],
+  ]);
   expect(format.formatQuantity).not.toHaveBeenCalled();
   // One for the row and one for the total.
-  expect(vi.mocked(format.formatSignedInr).mock.calls).toEqual([[10], [10]]);
+  const signed = vi.mocked(format.formatMoney).mock.calls.filter(([, , how]) => how?.signed);
+  expect(signed.map(([amount]) => amount)).toEqual([10, 10]);
 });
 
 it("opens the ticket with what can be sold", async () => {

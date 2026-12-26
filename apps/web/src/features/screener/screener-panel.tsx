@@ -1,7 +1,7 @@
 import { RefreshCwIcon } from "lucide-react";
 import { useMemo } from "react";
 
-import { useAccountIsSample } from "@/api/queries";
+import { useAccountIsSample, useMarkets } from "@/api/queries";
 import { ColumnPicker } from "@/components/column-picker";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
@@ -43,6 +43,7 @@ export function ScreenerPanel() {
     [items],
   );
 
+  const hasOthers = useMarkets().length > 0;
   const issues = meta?.issues ?? [];
 
   if (!items) {
@@ -60,6 +61,7 @@ export function ScreenerPanel() {
         <span role="status" className="font-medium">
           {formatQuantity(matches.length)} of {formatQuantity(listed.length)} match
         </span>
+        {hasOthers && <span className="text-muted-foreground">Indian shares only</span>}
         {meta?.synthetic && !saidAbove && <SampleBadge />}
         <Flows flows={flows} />
         <span className="ml-auto flex min-w-0 items-center">

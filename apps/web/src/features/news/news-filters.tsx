@@ -10,8 +10,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { countryName } from "@/lib/format";
+import { isIndian } from "@/lib/instrument";
 
-import { CATEGORY_LABELS, COUNTRIES, countryName, SEVERITY_LABELS } from "./event-text";
+import { CATEGORY_LABELS, COUNTRIES, SEVERITY_LABELS } from "./event-text";
 import {
   isCategory,
   isSeverity,
@@ -83,7 +85,9 @@ export function StocksFilter({
   const chosen = sectorOf(value);
   // The chosen one stays in the list when the market data no longer has it, so that it shows.
   const sectors = useMemo(() => {
-    const names = new Set(data?.instruments.map(({ sector }) => sector).filter(Boolean));
+    // There is no news on US shares.
+    const indian = data?.instruments.filter(({ symbol }) => isIndian(symbol));
+    const names = new Set(indian?.map(({ sector }) => sector).filter(Boolean));
     if (chosen) names.add(chosen);
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [data, chosen]);

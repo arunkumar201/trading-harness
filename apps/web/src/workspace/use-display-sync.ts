@@ -4,7 +4,7 @@ import { useLayoutEffect } from "react";
 import { useApi } from "@/api/context";
 import { companySettings } from "@/api/queries";
 import { INDIA, isKnownZone, useDisplay, type Display } from "@/lib/display";
-import { EXCHANGES } from "@/lib/instrument";
+import { INDIAN_EXCHANGES } from "@/lib/instrument";
 
 import { usePreferences } from "./preferences";
 
@@ -18,7 +18,7 @@ export function useCompanyDisplay(isIn = true): Display {
     zone: isKnownZone(time_zone) ? time_zone : INDIA.zone,
     numbers: currency === "INR" ? "indian" : "western",
     money: null,
-    market: EXCHANGES.find((code) => code === home_market) ?? INDIA.market,
+    market: INDIAN_EXCHANGES.find((code) => code === home_market) ?? INDIA.market,
   };
 }
 

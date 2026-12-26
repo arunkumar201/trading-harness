@@ -32,12 +32,6 @@ export const STRENGTH_LABELS: Record<EventImpact["strength"], string> = {
   low: "weak link",
 };
 
-const COUNTRY = new Intl.DisplayNames("en", { type: "region" });
-
-/** The backend sends two letters: "IN" is India. Anything else stays as it came. */
-export const countryName = (country: string): string =>
-  /^[A-Z]{2}$/.test(country) ? (COUNTRY.of(country) ?? country) : country;
-
 /** Those that move Indian markets most, for the filter. Any other works in the address. */
 export const COUNTRIES = [
   "IN",

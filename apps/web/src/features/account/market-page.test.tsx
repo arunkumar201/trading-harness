@@ -1,8 +1,8 @@
-import { screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
-import type { CompanySettings, Role } from "@/api/types";
+import type { CompanySettings, Role, UsShares } from "@/api/types";
 import { renderPanel, signedInAs } from "@/test/render";
 
 import { MarketPage } from "./market-page";
@@ -81,4 +81,50 @@ it.each(["trader", "viewer"] as const)("shows them to a %s, without a form", asy
   expect(screen.getByText("Indian Rupee (INR)")).toBeVisible();
   expect(screen.getByText("India time (Asia/Kolkata)")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+});
+
+const press = (name: string) => screen.findByRole("button", { name });
+
+describe("US shares", () => {
+  const off: UsShares = { on: false, available: true, why_not: null };
+
+  it("are switched on and off by an admin, and everything is asked for again", async () => {
+    let saved = off;
+    const setUsShares = vi.fn<HarnessApi["setUsShares"]>(async (on) => (saved = { ...off, on }));
+    const getCompanySettings = vi.fn(async () => INDIA);
+    const { user } = show("admin", {
+      getUsShares: async () => saved,
+      setUsShares,
+      getCompanySettings,
+    });
+    await user.click(await press("Switch US shares on"));
+    expect(await screen.findByText(/^US shares are on\./)).toBeVisible();
+    expect(getCompanySettings.mock.calls.length).toBeGreaterThan(1);
+    await user.click(await press("Switch US shares off"));
+    expect(await screen.findByText("US shares are off.")).toBeVisible();
+    expect(setUsShares.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("ask for a new sign-in when the last one is too old", async () => {
+    const { user } = show("admin", {
+      getUsShares: async () => off,
+      setUsShares: async () => {
+        throw new ApiError("fresh_login_required", "Log in again.", 403);
+      },
+    });
+    await user.click(await press("Switch US shares on"));
+    expect(await screen.findByRole("form", { name: "Sign in again" })).toBeVisible();
+    expect(await press("Switch US shares on")).toBeEnabled();
+  });
+
+  it.each([
+    ["a server without them", "admin", { ...off, available: false, why_not: "Not here." }],
+    ["a trader", "trader", off],
+  ] as const)("are not offered on %s", async (_, role, shares) => {
+    const getUsShares = vi.fn(async () => shares);
+    show(role, { getUsShares });
+    expect(await screen.findByRole("region", { name: "Your company" })).toBeVisible();
+    if (role === "admin") await waitFor(() => expect(getUsShares).toHaveBeenCalled());
+    expect(screen.queryByRole("region", { name: "US shares" })).toBeNull();
+  });
 });

@@ -7,6 +7,7 @@ import type {
   ImpactsData,
   InstrumentList,
   MarketOverview,
+  MarketNow,
   MarketRegime,
   Mover,
   QuoteBatch,
@@ -64,6 +65,23 @@ export const instrumentList = object<InstrumentList>({
     object({ symbol: stockKey, name: text, sector: text, exchange: text, isin: nullable(text) }),
   ),
   meta: dataMeta,
+});
+
+export const marketsNow = object({
+  markets: list(
+    object<MarketNow>({
+      code: text,
+      name: text,
+      country: text,
+      currency: text,
+      time_zone: text,
+      state: oneOf(["open", "closed", "unknown"]),
+      holiday: nullable(text),
+      closes_at: nullable(text),
+      opens_at: nullable(text),
+      sample: flag,
+    }),
+  ),
 });
 
 const mover = object<Mover>({

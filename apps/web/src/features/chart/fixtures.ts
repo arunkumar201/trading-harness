@@ -9,6 +9,7 @@ export function makeOrder(extra: Partial<OrderView> = {}): OrderView {
   return {
     id: "order-1",
     symbol: "TCS",
+    currency: "INR",
     side: "BUY",
     quantity: 10,
     filled_quantity: 10,

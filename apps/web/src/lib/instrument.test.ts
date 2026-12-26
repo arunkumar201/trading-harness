@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { compareKeys, exchangeOf, labelOf, tickerOf, toInstrumentId, toKey } from "./instrument";
+import {
+  compareKeys,
+  countryOf,
+  currencyOf,
+  exchangeOf,
+  labelOf,
+  tickerOf,
+  toInstrumentId,
+  toKey,
+} from "./instrument";
 
 describe("instrument names", () => {
   it("keeps NSE symbols bare and BSE symbols prefixed", () => {
@@ -24,6 +33,30 @@ describe("instrument names", () => {
       "BSE:ACC",
       "TCS",
       "BSE:TCS",
+    ]);
+  });
+
+  it("knows a US share by its exchange", () => {
+    const share = "NASDAQ:VEXORIA";
+    expect([toKey(share), exchangeOf(share), tickerOf(share), labelOf(share)]).toEqual([
+      share,
+      "NASDAQ",
+      "VEXORIA",
+      "VEXORIA NASDAQ",
+    ]);
+    expect([countryOf(share), currencyOf(share), toInstrumentId(share)]).toEqual([
+      "US",
+      "USD",
+      share,
+    ]);
+    expect(["TCS", "BSE:TCS"].map((key) => [countryOf(key), currencyOf(key)])).toEqual([
+      ["IN", "INR"],
+      ["IN", "INR"],
+    ]);
+    expect(["NYSE:ACC", "BSE:ACC", "ACC"].sort(compareKeys)).toEqual([
+      "ACC",
+      "BSE:ACC",
+      "NYSE:ACC",
     ]);
   });
 

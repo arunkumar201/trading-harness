@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { currencySign } from "@/lib/format";
 import { exchangeOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
 import { orderName } from "@/lib/order-words";
@@ -95,7 +96,7 @@ export function ChangeOrder({ order, onClose }: { order: OrderView; onClose: () 
           {needsTrigger(order.order_type) && (
             <NumberField
               label="Trigger price"
-              unit="₹ a share"
+              unit={`${currencySign(order.currency)} a share`}
               inputMode="decimal"
               value={draft.trigger}
               error={errors.trigger}
@@ -106,7 +107,7 @@ export function ChangeOrder({ order, onClose }: { order: OrderView; onClose: () 
           {needsPrice(order.order_type) && (
             <NumberField
               label="Limit price"
-              unit="₹ a share"
+              unit={`${currencySign(order.currency)} a share`}
               inputMode="decimal"
               value={draft.price}
               error={errors.price}
@@ -134,13 +135,16 @@ export function ChangeOrder({ order, onClose }: { order: OrderView; onClose: () 
 }
 
 const draftOf = (order: OrderView): Draft =>
-  draftFrom({
-    side: order.side,
-    type: order.order_type,
-    quantity: order.quantity,
-    ...(order.price !== null && { price: toNumber(order.price) }),
-    ...(order.trigger_price !== null && { trigger: toNumber(order.trigger_price) }),
-  });
+  draftFrom(
+    {
+      side: order.side,
+      type: order.order_type,
+      quantity: order.quantity,
+      ...(order.price !== null && { price: toNumber(order.price) }),
+      ...(order.trigger_price !== null && { trigger: toNumber(order.trigger_price) }),
+    },
+    exchangeOf(order.symbol),
+  );
 
 /** Only what the person changed, so that an untouched price is not sent back rounded. */
 function changeOf(order: OrderView, start: Draft, draft: Draft): OrderChange {

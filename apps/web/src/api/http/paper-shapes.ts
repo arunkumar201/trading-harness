@@ -1,7 +1,9 @@
 import {
   type DraftList,
+  type AccountBalance,
   type AccountSnapshot,
   type AuditPage,
+  type ExchangeRate,
   type Metric,
   ORDER_TYPES,
   type OrderPage,
@@ -18,6 +20,7 @@ const fillsIn = oneOf(["CLOSE", "DAY", "PRACTICE"]);
 export const orderView = object<OrderView>({
   id: text,
   symbol: stockKey,
+  currency: withDefault(text, "INR"),
   side: oneOf(["BUY", "SELL"]),
   quantity: number,
   filled_quantity: number,
@@ -57,6 +60,32 @@ export const orderPage = object<OrderPage>({
   next_cursor: nullable(text),
 });
 
+const balance = object<AccountBalance>({
+  currency: text,
+  cash: money,
+  equity: money,
+  starting_cash: money,
+  realised_pnl: money,
+  unrealised_pnl: money,
+  charges_paid: money,
+});
+
+const total = object<NonNullable<AccountSnapshot["total"]>>({
+  currency: text,
+  equity: money,
+  cash: money,
+  holdings: money,
+  rates: list(
+    object<ExchangeRate>({
+      currency: text,
+      rate: money,
+      as_of: nullable(text),
+      source: nullable(text),
+      synthetic: nullable(flag),
+    }),
+  ),
+});
+
 export const accountSnapshot = object<AccountSnapshot>({
   cash: money,
   equity: money,
@@ -64,9 +93,12 @@ export const accountSnapshot = object<AccountSnapshot>({
   realised_pnl: money,
   unrealised_pnl: money,
   charges_paid: money,
+  balances: withDefault(list(balance), []),
+  total: withDefault(nullable(total), null),
   positions: list(
     object({
       symbol: stockKey,
+      currency: withDefault(text, "INR"),
       quantity: number,
       average_price: money,
       last_price: money,

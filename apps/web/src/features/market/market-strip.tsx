@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { errorMessage, isNoPrices } from "@/api/client";
-import { useAccountIsSample, useOverview, useRegime } from "@/api/queries";
+import { useAccountIsSample, useMarkets, useOverview, useRegime } from "@/api/queries";
 import type { MarketOverview, MarketRegime } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { STRIP, STRIP_NAME, STRIP_VALUE } from "@/components/stat-strip";
@@ -69,10 +69,12 @@ export function MarketStrip() {
 function Regime({ regime, failed }: { regime: MarketRegime; failed: boolean }) {
   const { state, sessions, trend_pct, volatility_pct, usual_volatility_pct } = regime;
   const known = state !== "unknown";
+  const hasOthers = useMarkets().length > 0;
   return (
     <dl aria-label="Market regime" className="flex items-center gap-x-3">
       <Figure
-        name="Market"
+        // With another market beside it, this one needs its name.
+        name={hasOthers ? "Indian market" : "Market"}
         note={
           known
             ? "By fixed rules on past closes. Not a forecast."

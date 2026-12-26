@@ -8,7 +8,7 @@ import {
 import { useCallback, useMemo } from "react";
 
 import { useDisplay } from "@/lib/display";
-import { EXCHANGES, type Exchange } from "@/lib/instrument";
+import { INDIAN_EXCHANGES, type IndianExchange } from "@/lib/instrument";
 import { parseAsSortBy } from "@/lib/sort-param";
 
 import { NO_FILTERS, PRESETS, SORT_KEYS, togglePreset, type Filters, type Sort } from "./screen";
@@ -26,14 +26,14 @@ const textUpTo = (longest: number) =>
 
 const PARAMS = {
   // With none, the market that this person chose to open first.
-  screen_exchange: parseAsStringLiteral([...EXCHANGES, ALL]),
+  screen_exchange: parseAsStringLiteral([...INDIAN_EXCHANGES, ALL]),
   screen_text: textUpTo(LONGEST_TEXT).withDefault(NO_FILTERS.text),
   screen_sector: textUpTo(LONGEST_SECTOR),
   screen_presets: parseAsArrayOf(parseAsStringLiteral(PRESETS.map(({ id }) => id))).withDefault([]),
   screen_sort: parseAsSortBy(SORT_KEYS).withDefault(DEFAULT_SORT),
 };
 
-const toFilters = (url: inferParserType<typeof PARAMS>, first: Exchange): Filters => ({
+const toFilters = (url: inferParserType<typeof PARAMS>, first: IndianExchange): Filters => ({
   exchange: url.screen_exchange === ALL ? null : (url.screen_exchange ?? first),
   text: url.screen_text,
   sector: url.screen_sector,
