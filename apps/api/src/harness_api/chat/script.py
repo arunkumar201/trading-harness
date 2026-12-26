@@ -10,11 +10,12 @@ import uuid
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from harness.domain import RUPEES
 from harness.tools import ToolResult
 
 from harness_api.chat.gate import OrderRequest
 from harness_api.chat.glossary import meaning
-from harness_api.chat.plain import READING, check, day, moment, percent, rupees, spell, tidy
+from harness_api.chat.plain import READING, amount, check, day, moment, percent, rupees, spell, tidy
 from harness_api.chat.turn import Call, Turn
 from harness_api.chat.understand import Request, read_requests
 
@@ -138,11 +139,12 @@ async def _draft_orders(turn: Turn, orders: list[OrderRequest]) -> tuple[str, li
 def draft_words(result: ToolResult) -> str:
     draft = result.data["draft"]
     ticket = draft["ticket"]
-    price = f" at {rupees(ticket['price'])} or better" if ticket.get("price") else ""
+    currency = draft.get("currency", RUPEES)
+    price = f" at {amount(ticket['price'], currency)} or better" if ticket.get("price") else ""
     return (
         f"I drafted a paper order to {ticket['side'].lower()} {ticket['quantity']} "
-        f"{ticket['symbol']}{price}, about {rupees(draft['estimated_value'])} plus "
-        f"{rupees(draft['estimated_charges'])} in charges. It is not placed unless you "
+        f"{ticket['symbol']}{price}, about {amount(draft['estimated_value'], currency)} plus "
+        f"{amount(draft['estimated_charges'], currency)} in charges. It is not placed unless you "
         "confirm it on the card. A confirmed order waits for the next price that can fill it."
     )
 
@@ -463,9 +465,15 @@ def _portfolio(request: Request, results: Results) -> str:
     held, waiting = len(account["positions"]), _open_orders(account)
     text = (
         f"Your paper account is worth **{rupees(account['equity'])}**, {change}, with "
-        f"{rupees(account['cash'])} in cash. You hold {_count(held, 'stock')} and have "
-        f"{_count(len(waiting), 'order')} waiting."
+        f"{rupees(account['cash'])} in cash. "
     )
+    if (total := account.get("total")) is not None:  # it has dollars too
+        cash = " and ".join(amount(b["cash"], b["currency"]) for b in account["balances"])
+        text = (
+            f"Your paper account is worth **{rupees(total['equity'])}** in all, with {cash} in "
+            f"cash. A dollar counts as {rupees(total['rates'][0]['rate'])}. "
+        )
+    text += f"You hold {_count(held, 'stock')} and have {_count(len(waiting), 'order')} waiting."
     if account["trading_state"] != "ACTIVE":
         stopped = account["trading_state"] == "HALTED"
         text += " Trading is stopped now." if stopped else " Only sells are allowed now."

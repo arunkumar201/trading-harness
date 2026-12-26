@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 from uuid import UUID
 
-from harness.domain import RUPEES, InstrumentId
+from harness.domain import RUPEES, HeldId
 from harness.events import DomainEvent, EventEnvelope, Payload, envelope_type
 from harness.events import catalogue as c
 from harness.ledger import POSITION
@@ -47,7 +47,7 @@ def _initialized(p: Facts) -> Payload:
         {
             **{name: order[name] for name in _TICKET},
             "order_id": order["id"],
-            "instrument_id": InstrumentId.of(order["symbol"]),
+            "instrument_id": HeldId.of(order["symbol"]),
             "currency": currency_of(order["symbol"]),
         }
     )
@@ -97,7 +97,7 @@ def _filled(p: Facts) -> Payload:
         "order_id": order["id"],
         # Saved before fills had ids: each order then filled whole, in one fill.
         "fill_id": fill.get("fill_id") or f"{order['id']}:0",
-        "instrument_id": InstrumentId.of(fill["symbol"]),
+        "instrument_id": HeldId.of(fill["symbol"]),
         **{name: fill[name] for name in ("side", "quantity", "price", "charges")},
         "filled_quantity": order["filled_quantity"],
         "currency": fill.get("currency", RUPEES),
@@ -156,14 +156,14 @@ def _corrected(p: Facts) -> Payload:
 
 def _account(name: str) -> str:
     if name.startswith(POSITION):
-        return f"securities:{InstrumentId.of(name.removeprefix(POSITION))}"
+        return f"securities:{HeldId.of(name.removeprefix(POSITION))}"
     return name
 
 
 def _split(p: Facts) -> Payload:
     entry = p["entry"]
     return c.SharesSplit(
-        instrument_id=InstrumentId.of(entry["symbol"]), ratio=p["ratio"], shares=entry["shares"]
+        instrument_id=HeldId.of(entry["symbol"]), ratio=p["ratio"], shares=entry["shares"]
     )
 
 

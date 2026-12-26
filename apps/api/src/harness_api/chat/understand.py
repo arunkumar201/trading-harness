@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from harness.markets import market_abroad
 from harness.sectors import asked_sector
 from harness_research.asked import read_permission
 
@@ -68,7 +69,7 @@ _MOST_ASKS = 4
 _MOST_RESEARCH = 3
 # Tickers that are also everyday words. Typed in small letters they count as the word.
 _WORDS = frozenset("idea sail angel force global orient action safari trident sun coal".split())  # noqa: SIM905
-_TOKEN = re.compile(r"(?:(?:NSE|BSE):)?[A-Za-z0-9&-]+", re.IGNORECASE)
+_TOKEN = re.compile(r"(?:(?:NSE|BSE|NYSE|NASDAQ):)?[A-Za-z0-9&-]+", re.IGNORECASE)
 _NOT_STOCKS = frozenset("NIFTY SENSEX BANKNIFTY EBITDA MACD VWAP SEBI".split())  # noqa: SIM905
 _NOISE = re.compile(r"\(demo\)|\b(?:ltd|limited)\b\.?", re.IGNORECASE)
 _TICKER = re.compile(r"\b(?:(?:NSE|BSE):)?[A-Z][A-Z0-9&-]{3,19}\b")
@@ -250,6 +251,8 @@ def find_stocks(text: str, names: Mapping[str, str]) -> list[str]:
     )
     for word in _TOKEN.finditer(text):
         symbol = word[0].upper().removeprefix("NSE:")
+        if symbol not in names and market_abroad(symbol) is not None:
+            symbol = symbol.partition(":")[2]  # for who has no US shares, the exchange is a word
         typed_small = word[0] != word[0].upper()
         plain_word = typed_small and (len(symbol) < 4 or word[0].lower() in _WORDS)
         if symbol in names and not plain_word:

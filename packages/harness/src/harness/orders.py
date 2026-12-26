@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from harness.calendar import close_of
+from harness.calendar import close_for
 from harness.domain import RUPEES
 from harness.events import DomainEvent
 from harness.markets import currency_of
@@ -113,14 +113,16 @@ class OrderTicket(ToolInput):
         gt=0,
         le=10_000_000,
         max_digits=24,
-        description="Limit price in INR. Needed for LIMIT and SL, left out otherwise.",
+        description="Limit price in the currency of the share, INR for an Indian one. Needed for "
+        "LIMIT and SL, left out otherwise.",
     )
     trigger_price: Rupees | None = Field(
         default=None,
         gt=0,
         le=10_000_000,
         max_digits=24,
-        description="Trigger price in INR. Needed for SL and SL-M, left out otherwise.",
+        description="Trigger price in the currency of the share, INR for an Indian one. Needed for "
+        "SL and SL-M, left out otherwise.",
     )
     client_order_id: str | None = Field(
         default=None,
@@ -404,7 +406,7 @@ class Order:
         self.average_price = average
         self.charges += charges
         self.last_fill = sequence
-        self.filled_at = None if session is None else close_of(session)
+        self.filled_at = None if session is None else close_for(self.symbol, session)
 
     def is_for(self, ticket: OrderTicket) -> bool:
         """Whether ``ticket`` asks for this same order, whatever its id."""

@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 from zoneinfo import ZoneInfo
 
-from harness.domain import Quality
+from harness.domain import RUPEES, Quality
 from harness.market import Bar, DataMeta, Instrument
 from harness.money import Rupees
 from harness.paper import OrderTicket, OrderView, TradingState
@@ -23,6 +23,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    StrictBool,
     StringConstraints,
     field_validator,
     model_validator,
@@ -283,7 +284,7 @@ class ListingView(BaseModel):
 
     symbol: str
     name: str
-    exchange: Literal["NSE", "BSE"]
+    exchange: Literal["NSE", "BSE", "NYSE", "NASDAQ"]
     isin: str | None
     scrip_code: str | None
     status: Literal["listed", "delisted"]
@@ -331,6 +332,7 @@ class BarSeries(BaseModel):
     interval: Literal["1d", Interval]
     bars: list[Bar] | list[IntradayBar]
     """``Bar`` for ``1d``, else ``IntradayBar``."""
+    currency: str = Field(default=RUPEES, description="Of the prices.")
     meta: DataMeta
     label: str | None = None
     """Said on the chart. Set when the bars are not the stored ones, such as Yahoo's."""
@@ -899,6 +901,44 @@ class CompanySettingsView(BaseModel):
     markets: list[MarketChoice] = Field(description="Those that are open. Nothing else is taken.")
 
 
+class UsSharesView(BaseModel):
+    """Whether the caller's organisation practises with made-up US shares too."""
+
+    on: bool
+    available: bool = Field(description="False: they are not there, whatever `on` says.")
+    why_not: str | None = Field(description="Why they aren't available, if they aren't.")
+
+
+class UsSharesRequest(_Body):
+    on: StrictBool
+
+
+MarketState = Literal["open", "closed", "unknown"]
+
+
+class MarketNow(BaseModel):
+    """A market that the caller's organisation has, as it is now."""
+
+    code: str = Field(
+        description="The part of a symbol before the colon. NSE symbols leave it out."
+    )
+    name: str
+    country: str
+    currency: str = Field(description="Of every price in this market.")
+    time_zone: str
+    state: MarketState = Field(description="unknown: there is no holiday list for this year.")
+    holiday: str | None = Field(description="Its name, when today is one there.")
+    closes_at: datetime | None = Field(description="While it is open.")
+    opens_at: datetime | None = Field(
+        description="The next opening, also while it is open now. Null when that isn't known."
+    )
+    sample: bool = Field(description="Its prices here are made up.")
+
+
+class MarketsNow(BaseModel):
+    markets: list[MarketNow]
+
+
 class PaperAccountsView(BaseModel):
     """How the caller's organisation practises."""
 
@@ -1159,9 +1199,16 @@ class ResetAccountRequest(_Body):
     starting_cash: Rupees = Field(
         ge=10_000, le=100_000_000, decimal_places=2, description="INR, from ₹10,000 to ₹10 crore."
     )
+    starting_dollars: Rupees | None = Field(
+        default=None,
+        ge=0,
+        le=1_000_000,
+        decimal_places=2,
+        description="USD beside that, where the organisation has US shares. Left out: 10,000.",
+    )
     reason: str = Field(min_length=1, max_length=200)
 
-    @field_validator("starting_cash", mode="before")
+    @field_validator("starting_cash", "starting_dollars", mode="before")
     @classmethod
     def _not_a_bool(cls, value: object) -> object:
         if isinstance(value, bool):
@@ -1208,6 +1255,11 @@ class DraftView(BaseModel):
 
     id: str
     ticket: OrderTicket
+    currency: str = Field(
+        default=RUPEES,
+        exclude_if=lambda currency: currency == RUPEES,
+        description="Of its prices. Left out for INR.",
+    )
     estimated_value: Rupees
     estimated_charges: Rupees
     draft_hash: str

@@ -12,6 +12,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from harness.abroad import MarketAbroad
+from harness.domain import RUPEES
 from harness.market import (
     DataMeta,
     Instrument,
@@ -19,6 +21,8 @@ from harness.market import (
     OverviewData,
     market_overview,
 )
+from harness.markets import currency_of, market_abroad
+from harness.money import amount_text
 from harness.paper import AccountSnapshot, OrderRefused, OrderTicket, OrderView, PaperAccount
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestReport, BacktestSpec, factor_ic, run_backtest
@@ -98,11 +102,19 @@ class MarketConnector:
     title = "Market data"
 
     def __init__(
-        self, provider: MarketDataProvider, sectors: Mapping[str, str] | None = None
+        self,
+        provider: MarketDataProvider,
+        sectors: Mapping[str, str] | None = None,
+        abroad: Callable[[], Awaitable[Mapping[str, MarketAbroad]]] | None = None,
     ) -> None:
-        """``sectors`` names the sector of a stock whose price source leaves it blank."""
+        """``sectors`` names the sector of a stock whose price source leaves it blank. ``abroad``
+        gives the markets outside India that whoever asks has open, by code."""
         self._provider = provider
         self._sectors = sectors or {}
+        self._abroad = abroad
+
+    async def _open_abroad(self) -> Mapping[str, MarketAbroad]:
+        return {} if self._abroad is None else await self._abroad()
 
     def tools(self) -> Iterable[Tool]:
         return (
@@ -116,7 +128,8 @@ class MarketConnector:
             ),
             Tool(
                 name="get_price_history",
-                description="Daily open, high, low, close and volume for one stock, in INR.",
+                description="Daily open, high, low, close and volume for one stock, in "
+                "the currency of the share: INR for an Indian one.",
                 input_model=PriceHistoryInput,
                 handler=self._price_history,
             ),
@@ -150,11 +163,14 @@ class MarketConnector:
             else i
             for i in await asyncio.to_thread(self._provider.instruments)
         ]
+        for market in (await self._open_abroad()).values():
+            found += market.instruments()
         if args.query:
             text = args.query.strip().lower()
             found = [i for i in found if text in i.symbol.lower() or text in i.name.lower()]
         if args.sector:
-            return await asyncio.to_thread(self._sector, args.sector, found, args.limit)
+            indian = [i for i in found if market_abroad(i.symbol) is None]
+            return await asyncio.to_thread(self._sector, args.sector, indian, args.limit)
         shown = found[: args.limit]
         meta = self._provider.meta()
         summary = f"{len(found)} stocks match."
@@ -194,15 +210,19 @@ class MarketConnector:
         return _result(summary, {"instruments": rows, "meta": _json(meta)}, meta)
 
     async def _price_history(self, args: PriceHistoryInput) -> ToolResult:
+        symbol = args.symbol.strip().upper()
+        abroad = market_abroad(symbol)
+        market = None if abroad is None else (await self._open_abroad()).get(abroad.code)
+
         def read() -> ToolResult:
-            since = self._provider.last_session() - timedelta(days=args.days)
-            bars, meta = self._provider.bars(args.symbol, start=since)
+            source = market or self._provider
+            since = source.last_session() - timedelta(days=args.days)
+            bars, meta = source.bars(symbol, start=since)
             first, last = bars[0], bars[-1]
-            symbol = args.symbol.strip().upper()
             change = (last.close / first.close - 1.0) * 100.0 if first.close else 0.0
+            price = amount_text(last.close, currency_of(symbol))
             summary = (
-                f"{symbol} closed at ₹{last.close:,.2f} on {last.date}, "
-                f"{change:+.1f}% since {first.date}."
+                f"{symbol} closed at {price} on {last.date}, {change:+.1f}% since {first.date}."
             )
             data = {"symbol": symbol, "bars": [_json(b) for b in bars], "meta": _json(meta)}
             return _result(summary, data, meta)
@@ -444,11 +464,7 @@ class PaperConnector:
 
     async def _get_account(self, args: PaperAccountInput) -> ToolResult:
         snapshot = await self.read(lambda account: account.snapshot())
-        profit = snapshot.equity - snapshot.starting_cash
-        summary = (
-            f"The paper account is worth ₹{snapshot.equity:,.2f} ({profit:+,.2f} since the start), "
-            f"with ₹{snapshot.cash:,.2f} in cash and {len(snapshot.positions)} positions."
-        )
+        summary = _worth(snapshot)
         if snapshot.trading_state != "ACTIVE":
             summary += f" {_state_sentence(snapshot)}"
         return self._paper_result(summary, _json(snapshot))
@@ -459,10 +475,13 @@ class PaperConnector:
             raise OrderRefused(preview.reason_code or "", preview.reason or "")
         shown = _json(preview)
         draft = {name: shown[name] for name in ("ticket", "estimated_value", "estimated_charges")}
+        if preview.currency != RUPEES:
+            draft["currency"] = preview.currency
         summary = (
             f"Draft paper order, not placed: {ticket.side.lower()} {ticket.quantity} "
-            f"{ticket.symbol.strip().upper()}, about ₹{preview.estimated_value:,.2f} plus "
-            f"₹{preview.estimated_charges:,.2f} in charges. "
+            f"{ticket.symbol.strip().upper()}, about "
+            f"{amount_text(preview.estimated_value, preview.currency)} plus "
+            f"{amount_text(preview.estimated_charges, preview.currency)} in charges. "
             "The person must confirm it, and it then waits for the next price that can fill it."
         )
         return self._paper_result(summary, {"draft": draft})
@@ -482,6 +501,22 @@ class PaperConnector:
         result = _result(summary, data, self.account.provider.meta())
         result.source = f"Paper account on {result.source}"
         return result
+
+
+def _worth(snapshot: AccountSnapshot) -> str:
+    held = f"{len(snapshot.positions)} positions"
+    if snapshot.total is None:
+        profit = snapshot.equity - snapshot.starting_cash
+        return (
+            f"The paper account is worth ₹{snapshot.equity:,.2f} ({profit:+,.2f} since the start), "
+            f"with ₹{snapshot.cash:,.2f} in cash and {held}."
+        )
+    cash = " and ".join(amount_text(b.cash, b.currency) for b in snapshot.balances)
+    rates = ", ".join(f"{r.rate:f} for one {r.currency}" for r in snapshot.total.rates)
+    return (
+        f"The paper account is worth ₹{snapshot.total.equity:,.2f} in all, with dollars counted at "
+        f"₹{rates}. It has {cash} in cash and {held}."
+    )
 
 
 def _state_sentence(snapshot: AccountSnapshot) -> str:

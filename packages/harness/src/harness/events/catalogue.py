@@ -20,6 +20,7 @@ from pydantic_core import from_json
 from harness.domain import (
     RUPEES,
     Bar,
+    HeldId,
     InstrumentId,
     Money,
     Price,
@@ -51,7 +52,7 @@ class _OrderStopped(_OrderEvent):
 class _Fill(_OrderEvent):
     fill_id: str = Field(min_length=1)
     """The same fill always has the same id, so booking it twice can be noticed."""
-    instrument_id: InstrumentId
+    instrument_id: HeldId
     side: Side
     quantity: Quantity
     """Shares in this fill."""
@@ -66,7 +67,7 @@ class _Fill(_OrderEvent):
 class OrderInitialized(_OrderEvent):
     event_type: ClassVar[str] = "order.initialized.v1"
 
-    instrument_id: InstrumentId
+    instrument_id: HeldId
     side: Side
     quantity: Quantity
     order_type: OrderType
@@ -186,7 +187,7 @@ class PositionChanged(Payload):
 
     event_type: ClassVar[str] = "position.changed.v1"
 
-    instrument_id: InstrumentId
+    instrument_id: HeldId
     quantity: Quantity
     sellable_quantity: Quantity
     """Without the shares bought today, which can't be sold until the next session."""
@@ -266,7 +267,7 @@ class SharesSplit(Payload):
 
     event_type: ClassVar[str] = "shares.split.v1"
 
-    instrument_id: InstrumentId
+    instrument_id: HeldId
     ratio: str = Field(min_length=1)
     """New shares for old, such as ``2`` or ``4/3``."""
     shares: int

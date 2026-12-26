@@ -14,7 +14,7 @@ account is HALTED and says why.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
@@ -22,6 +22,7 @@ from decimal import Decimal
 from typing import Any, Literal, Protocol, cast
 
 import structlog
+from harness.abroad import MarketAbroad
 from harness.connectors import PaperAccountInput, PaperConnector
 from harness.exchange import ExchangeRules
 from harness.intraday import OpenSession, Trade
@@ -91,6 +92,15 @@ State = dict[str, Any]
 Touched = tuple[State | None, State]
 """A saved order before a change and after it. None: it is new."""
 Step = Callable[[AsyncSession], Awaitable[None]]
+Abroad = Callable[[AsyncSession], Awaitable[Mapping[str, MarketAbroad]]]
+"""The markets outside India that the caller's organisation has open now, by code."""
+
+_NO_DOLLARS = (
+    "This account can't have dollars, because the US market isn't switched on for it. Nothing was "
+    "reset."
+)
+FIRST_DOLLARS = Decimal("10000.00")
+"""What an account gets for practice when the US market opens to it, beside its rupees."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +154,7 @@ class PaperService:
         trades: Trades | None = None,
         gate: asyncio.Lock | None = None,
         rates: Rates | None = None,
+        abroad: Abroad | None = None,
     ) -> None:
         """``rules`` is what the exchange has set for each day: ``core.india`` in the app.
 
@@ -154,8 +165,9 @@ class PaperService:
         ``gate`` is one for all accounts of the organisation in this process. They have to change
         one after another, and this keeps those that wait from taking up the database connections.
 
-        ``rates`` lets the account hold another currency than rupees. The app gives none, so every
-        account there has rupees only.
+        ``rates`` lets the account hold another currency than rupees, and ``abroad`` says which
+        markets it can trade in with that. An account gets its first dollars when one opens to it.
+        Without ``abroad``, as in a replay, ``provider`` stands for every market.
 
         ``check_on_use``: nobody calls ``recover``, so the first use of the account does.
         """
@@ -173,6 +185,7 @@ class PaperService:
         self._clock = clock
         self.rules = rules
         self._rates = rates
+        self._abroad = abroad
         self.trades = trades
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
@@ -273,9 +286,10 @@ class PaperService:
         """The equity curve and what follows from it, from the sessions that were saved since the
         last reset."""
 
-        def look(account: PaperAccount) -> tuple[date, Decimal, list[State]]:
+        def look(account: PaperAccount) -> tuple[date, Decimal, list[tuple[str, State]]]:
             equity = account.equity()
-            return account.snapshot().as_of, equity, _sessions_started(account.pending_events)
+            events: list[tuple[str, State]] = [(e.type, e.payload) for e in account.pending_events]
+            return account.snapshot().as_of, equity, events
 
         as_of, equity, new = await self.apply(look, "account.refresh")
         row = DomainEventRow
@@ -285,21 +299,21 @@ class PaperService:
                     row.account_id == self.account_id, row.type == "AccountReset"
                 )
             )
-            saved = await session.scalars(
-                select(row.payload)
+            saved = await session.execute(
+                select(row.type, row.payload)
                 .where(
                     row.account_id == self.account_id,
-                    row.type == "SessionStarted",
+                    row.type.in_(("SessionStarted", "LedgerCorrected")),
                     row.seq > (reset or 0),
                 )
                 .order_by(row.seq)
             )
             # When ``core`` writes, sessions it hasn't saved yet are only in ``new``.
-            started = {event["session"]: event for event in [*new, *saved]}
+            started = _curve([*((kind, payload) for kind, payload in saved), *new])
         return await asyncio.to_thread(
             paper_performance,
             self.provider,
-            [started[day] for day in sorted(started)],
+            started,
             as_of=as_of,
             equity=equity,
         )
@@ -410,16 +424,28 @@ class PaperService:
         rest = "The order waits as it was." if waits else "The order was cancelled."
         raise ApiError(409, "conflict", f"{done.refused.reason} {rest}")
 
-    async def reset(self, starting_cash: Decimal, reason: str) -> AccountSnapshot:
-        """Start again with this much cash. Only an admin who just logged in, never a script."""
+    async def reset(
+        self, starting_cash: Decimal, reason: str, starting_dollars: Decimal | None = None
+    ) -> AccountSnapshot:
+        """Start again with this much cash. Only an admin who just logged in, never a script.
+
+        Where the US market is open, the account starts with dollars too: ``FIRST_DOLLARS`` unless
+        ``starting_dollars`` says how many.
+        """
         who = caller()
         check_role(who, Role.ADMIN)
         check_fresh_login(who)
-        return await self.apply(
-            lambda account: account.reset(starting_cash, operator=who.actor, reason=reason),
-            "trading.reset",
-            reason,
-        )
+        dollars = FIRST_DOLLARS if starting_dollars is None else starting_dollars
+
+        def start_again(account: PaperAccount) -> AccountSnapshot:
+            other_cash = dict.fromkeys(account.currencies_abroad, dollars)
+            if starting_dollars is not None and not other_cash:
+                raise ToolError(_NO_DOLLARS)
+            return account.reset(
+                starting_cash, operator=who.actor, reason=reason, other_cash=other_cash
+            )
+
+        return await self.apply(start_again, "trading.reset", reason)
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
         """Of this account. ``core.company.check_may_set`` says who may."""
@@ -536,9 +562,10 @@ class PaperService:
                         company_rules = await self._company_rules(session)
                         if not self._own and action not in _LOOKS | _FOR_THE_COMPANY:
                             await company.may_use_shared(session, company_rules)
+                        abroad = await self._open_abroad(session)
                         version, before = await self._load(session)
                         outcome, after, events, use = await asyncio.to_thread(
-                            self._work, before, change, company_rules
+                            self._work, before, change, company_rules, abroad
                         )
                         changed = after != before
                         if not changed and first is None:
@@ -595,6 +622,7 @@ class PaperService:
         before: State | None,
         change: Callable[[PaperAccount], R],
         company_rules: CompanyRules | None = None,
+        abroad: Mapping[str, MarketAbroad] | None = None,
     ) -> tuple[R, State, list[DomainEvent], AccountUse]:
         if before is None:
             account = PaperAccount(
@@ -605,6 +633,7 @@ class PaperService:
                 rules=self.rules,
                 finished=self._finished,
                 rates=self._rates,
+                abroad=abroad,
             )
         else:
             try:
@@ -616,6 +645,7 @@ class PaperService:
                     rules=self.rules,
                     finished=self._finished,
                     rates=self._rates,
+                    abroad=abroad,
                 )
             except (ValueError, KeyError, TypeError, ArithmeticError) as error:
                 raise _Unreadable(str(error)) from error
@@ -625,6 +655,8 @@ class PaperService:
             account.offer(self.trades.session())
         if company_rules is not None:
             account.follow(company_rules)
+        for currency in account.currencies_abroad:
+            account.open_purse(currency, FIRST_DOLLARS, reason="The US market was opened.")
         outcome = change(account)
         return outcome, account.to_state(), account.drain_events(), account.use()
 
@@ -633,13 +665,17 @@ class PaperService:
     async def _company_rules(self, session: AsyncSession) -> CompanyRules | None:
         return await company.rules(session, self.account_id, self._own, self.provider.name)
 
+    async def _open_abroad(self, session: AsyncSession) -> Mapping[str, MarketAbroad] | None:
+        return None if self._abroad is None else await self._abroad(session)
+
     async def standing(self, session: AsyncSession) -> company.Standing:
         """What a company takes over from its shared account. It also puts right what this account
         adds to the total, for one that was last saved before there was a total."""
+        abroad = await self._open_abroad(session)
         _, state = await self._load(session)
         try:
             limits, _, _, use = await asyncio.to_thread(
-                self._work, state, lambda account: account.limits
+                self._work, state, lambda account: account.limits, None, abroad
             )
         except _Unreadable as error:
             raise ApiError(503, "unavailable", _UNREADABLE.detail) from error
@@ -828,8 +864,22 @@ def _differences(account: PaperAccount) -> tuple[str, ...]:
     return tuple(str(d) for d in account.reconcile())
 
 
-def _sessions_started(events: Iterable[DomainEvent]) -> list[State]:
-    return [event.payload for event in events if event.type == "SessionStarted"]
+def _curve(events: Iterable[tuple[str, State]]) -> list[State]:
+    """What each session started with, by session. Of an event that is there twice the first counts.
+
+    The first dollars of an account count from its first day, or they would look like a profit.
+    """
+    started: dict[str, State] = {}
+    given = set()
+    for kind, payload in events:
+        if kind == "SessionStarted":
+            started.setdefault(payload["session"], dict(payload))
+        elif "added" in payload and (currency := payload["entry"]["currency"]) not in given:
+            given.add(currency)
+            for each in started.values():
+                worth = Decimal(each["day_start_equity"]) + Decimal(payload["added"])
+                each["day_start_equity"] = str(worth)
+    return [started[day] for day in sorted(started)]
 
 
 def _touched(before: State | None, after: State, events: Iterable[DomainEvent]) -> list[Touched]:

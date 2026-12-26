@@ -209,6 +209,7 @@ class Organisations:
             created_at=datetime.now(UTC),
             suspended_at=None,
             closed_at=None,
+            us_shares=False,
             **asdict(CompanySettings.at(get_market("NSE"))),
         )
         values = {c.name: getattr(row, c.name) for c in OrganisationRow.__table__.columns}

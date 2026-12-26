@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from harness.domain import RUPEES, InstrumentId
+from harness.domain import RUPEES, HeldId
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger
 from harness.markets import currency_of
 from sqlalchemy import func, select
@@ -201,10 +201,9 @@ async def examine(session: AsyncSession, account_id: str) -> Report:
     differences = compare(
         rebuild(opening, booked),
         positions={
-            InstrumentId(row.instrument_id).key: (row.quantity, row.cost)
-            for row in stored_positions
+            HeldId(row.instrument_id).key: (row.quantity, row.cost) for row in stored_positions
         },
-        currencies={InstrumentId(row.instrument_id).key: row.currency for row in stored_positions},
+        currencies={HeldId(row.instrument_id).key: row.currency for row in stored_positions},
         orders={order_id: (state, filled) for order_id, state, filled in stored_orders},
         account=state,
     )
@@ -239,7 +238,7 @@ async def _ledger(session: AsyncSession, account_id: str) -> tuple[Balances, lis
     )
     opening, booked = Balances(), []
     for row, fill, side in rows:
-        symbol = None if row.instrument_id is None else InstrumentId(row.instrument_id).key
+        symbol = None if row.instrument_id is None else HeldId(row.instrument_id).key
         entry = Entry(
             sequence=row.sequence,
             at=row.at,

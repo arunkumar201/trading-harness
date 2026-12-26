@@ -263,6 +263,9 @@ class RiskContext:
     currency: str = RUPEES
     rate: Decimal | None = None
     """Rupees for one unit of ``currency``, or None if that isn't known. Not used for rupees."""
+    loss_session: date | None = None
+    """The session of the account that a day's loss is of. ``session`` is that of the stock's
+    market, and the same when this is None."""
 
     @property
     def rupees(self) -> Decimal:
@@ -489,7 +492,8 @@ def _loss(c: RiskContext) -> Denial | None:
     # In REDUCING a person has already stepped in, and must be able to sell.
     if c.trading_state != "ACTIVE":
         return None
-    return loss_denial(c.limits, c.equity, c.day_start_equity, c.peak_equity, c.session)
+    day = c.loss_session or c.session
+    return loss_denial(c.limits, c.equity, c.day_start_equity, c.peak_equity, day)
 
 
 def _rate(c: RiskContext) -> Denial | None:

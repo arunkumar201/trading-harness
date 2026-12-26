@@ -107,6 +107,7 @@ from harness_api.telemetry import trace_id, traced
 from harness_api.tenancy import across, current_organisation, enter
 from harness_api.timeline import StockTimeline
 from harness_api.trader_accounts import AccountKey
+from harness_api.us_shares import UsShares
 from harness_api.worker.queue import JobQueue
 from harness_api.world_events import EventStore
 from harness_api.worldmonitor.connector import WorldMonitorConnector
@@ -176,6 +177,7 @@ class Services:
     worldmonitor: WorldMonitorConnector
     world_events: EventStore
     papers: PaperAccounts
+    us: UsShares
     other_accounts: OtherAccounts
     backtests: BacktestRuns
     conversations: ConversationStore
@@ -301,6 +303,8 @@ async def build_services(
     provider = overrides.provider or prices_from()
     market_cache = ComputedCache(settings.market_cache_seconds)
 
+    us = UsShares(sessions, provider, overrides.clock)
+
     integrations = Switches("api" if trading else "worker", sessions, settings)
     # Off until its switch says otherwise. The news page reads what it stored all the same.
     worldmonitor = WorldMonitorConnector(None, cache)
@@ -323,6 +327,8 @@ async def build_services(
         "draft_minutes": settings.draft_minutes,
         "on_commit": relay.wake if relay is not None else lambda: None,
         "rules": indian_rules(provider, settings.instruments_file),
+        "rates": us.rates,
+        "abroad": us.open_to,
     }
     core = None
     if settings.core_url is not None and settings.core_secret is not None:
@@ -369,7 +375,7 @@ async def build_services(
     registry = ToolRegistry(timeout_s=settings.chat_tool_timeout_seconds)
     # To add an outside service, write a file in integrations/catalogue. These are always on.
     known_sectors = {symbol: sector for symbol, (sector, _) in NSE_LARGE_CAPS.items() if sector}
-    registry.register(MarketConnector(provider, known_sectors))
+    registry.register(MarketConnector(provider, known_sectors, us.open))
     registry.register(
         PooledResearchConnector(
             provider,
@@ -485,9 +491,10 @@ async def build_services(
 
     async def names() -> Mapping[str, str]:
         try:
-            return names_of(await asyncio.to_thread(listings, provider))
+            found = await asyncio.to_thread(listings, provider)
         except ToolError:  # no prices loaded yet; the order itself will say so
             return {}
+        return names_of([*found, *await us.instruments()])
 
     assistant_settings = AssistantSettingsStore(
         sessions,
@@ -633,6 +640,7 @@ async def build_services(
         worldmonitor=worldmonitor,
         world_events=world_events,
         papers=papers,
+        us=us,
         other_accounts=OtherAccounts(papers),
         backtests=backtests,
         conversations=conversations,

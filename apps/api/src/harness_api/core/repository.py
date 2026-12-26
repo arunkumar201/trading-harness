@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from harness.domain import InstrumentId
+from harness.domain import HeldId
 from harness.events import DomainEvent, stable_id
 from harness.ledger import POSITION, Balances, Entry, Ledger
 from harness.markets import currency_of
@@ -235,7 +235,7 @@ class Repository:
                 id=order["id"],
                 account_id=self.account_id,
                 idempotency_key=order["client_order_id"] or order["id"],
-                instrument_id=InstrumentId.of(order["symbol"]),
+                instrument_id=HeldId.of(order["symbol"]),
                 side=order["side"],
                 order_type=order["order_type"],
                 quantity=order["quantity"],
@@ -314,7 +314,7 @@ class Repository:
                 kind=kind,
                 session=on,
                 fill_id=fill_id,
-                instrument_id=None if symbol is None else InstrumentId.of(symbol),
+                instrument_id=None if symbol is None else HeldId.of(symbol),
                 shares=shares,
                 currency=currency,
                 operator=operator,
@@ -343,7 +343,7 @@ class Repository:
         """Add to a holding. By the difference, so that a wrong row stays wrong and is found."""
         mine = (
             PositionRow.account_id == self.account_id,
-            PositionRow.instrument_id == InstrumentId.of(symbol),
+            PositionRow.instrument_id == HeldId.of(symbol),
         )
         left = await session.scalar(
             update(PositionRow)
@@ -359,7 +359,7 @@ class Repository:
             await session.execute(
                 insert(PositionRow).values(
                     account_id=self.account_id,
-                    instrument_id=InstrumentId.of(symbol),
+                    instrument_id=HeldId.of(symbol),
                     quantity=shares,
                     cost=cost,
                     currency=currency,

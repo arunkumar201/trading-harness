@@ -73,7 +73,8 @@ class Entry:
     at: datetime
     session: date
     postings: Postings
-    kind: Literal["FILL", "CORRECTION", "SPLIT", "RESET"]
+    kind: Literal["FILL", "CORRECTION", "SPLIT", "RESET", "GRANT"]
+    """A GRANT is the first cash in a currency, for an account that was there before its market."""
     fill: Fill | None = None
     operator: str | None = None
     reason: str | None = None

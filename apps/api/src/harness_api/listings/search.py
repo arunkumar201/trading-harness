@@ -15,6 +15,7 @@ from datetime import date
 from typing import Any, Literal, cast
 from weakref import WeakKeyDictionary
 
+from harness.domain import Instrument
 from harness.market import MarketDataProvider, SyntheticProvider, listings
 from harness_market import StoredHistory
 from harness_research.india import NSE_LARGE_CAPS
@@ -24,7 +25,7 @@ from harness_api import schemas
 from harness_api.db import ListingRow, ListingSyncRow, Sessions
 from harness_api.services import Services
 
-Exchange = Literal["NSE", "BSE"]
+Exchange = Literal["NSE", "BSE", "NYSE", "NASDAQ"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +103,8 @@ class Index:
         query = " ".join(text.lower().split())
         # "bse tcs" and "BSE:TCS" ask for one exchange. "bse" alone may be the start of a name.
         first, *rest = re.split(r"[:\s]+", query)
-        named = first.upper() if rest and first in ("nse", "bse") else None
+        exchanges = {"NSE", "BSE", *(entry.exchange for entry in self.entries)}
+        named = first.upper() if rest and first.upper() in exchanges else None
         if named and any(entry.words.startswith(query) for entry in self.entries):
             named = None  # a company's own name, such as "BSE Limited"
         if named:
@@ -148,6 +150,15 @@ def _of(app: Services) -> _Kept:
 
 
 async def current(app: Services) -> Index:
+    """The index for the caller. The US shares are only in that of a customer who has them."""
+    index = await _shared(app)
+    abroad = await app.us.instruments()
+    if not abroad:
+        return index
+    return Index([*index.entries, *map(_listed, abroad)], index.source, index.as_of)
+
+
+async def _shared(app: Services) -> Index:
     """The index of this process, built again if a sync has run since."""
     kept = _of(app)
     async with kept.lock:
@@ -165,11 +176,11 @@ async def current(app: Services) -> Index:
 
 
 def _demo(provider: MarketDataProvider) -> Index:
-    entries = [
-        _entry(i.symbol, i.exchange, i.name, i.symbol.rpartition(":")[2], isin=i.isin)
-        for i in listings(provider)
-    ]
-    return Index(entries, None, None)
+    return Index([_listed(i) for i in listings(provider)], None, None)
+
+
+def _listed(i: Instrument) -> Entry:
+    return _entry(i.symbol, i.exchange, i.name, i.symbol.rpartition(":")[2], isin=i.isin)
 
 
 async def _read(sessions: Sessions) -> Index:

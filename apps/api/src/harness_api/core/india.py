@@ -27,7 +27,7 @@ from harness.money import exact, money
 from harness.risk import InstrumentRule, RiskLimits
 from harness_market import InstrumentMaster, MarketCalendar
 from harness_market.reference import InstrumentVersion
-from harness_market.session import CALENDARS, EXTRA_HOLIDAYS
+from harness_market.session import EXTRA_HOLIDAYS
 
 from harness_api.paper import PaperService
 
@@ -87,6 +87,21 @@ def _rule(version: InstrumentVersion) -> InstrumentRule:
     )
 
 
+def why_shut(calendar: MarketCalendar, day: date) -> str | None:
+    """Why no order can be placed on ``day``, as a sentence. None when there is a session."""
+    try:
+        if calendar.session(day) is not None:
+            return None
+    except CalendarGap as gap:
+        return str(gap)
+    name = calendar.holiday(day) or ("weekend" if day.weekday() >= 5 else "holiday")
+    told = f"{calendar.exchange} is shut on {_long(day)} ({name})."
+    try:
+        return f"{told} The next session is on {_long(calendar.add_sessions(day, 1))}."
+    except CalendarGap:
+        return told
+
+
 class IndianRules:
     """``harness.exchange.ExchangeRules`` for NSE.
 
@@ -106,19 +121,7 @@ class IndianRules:
         return InstrumentId.of(symbol, _EXCHANGE)
 
     def shut(self, day: date) -> str | None:
-        try:
-            if self.calendar.session(day) is not None:
-                return None
-        except CalendarGap as gap:
-            return str(gap)
-        year = CALENDARS.get((_EXCHANGE, day.year))
-        why = None if year is None else year.holidays.get(day)
-        why = why or ("weekend" if day.weekday() >= 5 else "holiday")
-        told = f"{_EXCHANGE} is shut on {_long(day)} ({why})."
-        try:
-            return f"{told} The next session is on {_long(self.calendar.add_sessions(day, 1))}."
-        except CalendarGap:
-            return told
+        return why_shut(self.calendar, day)
 
     def rule(self, symbol: str, day: date) -> InstrumentRule | None:
         if self._instruments is None:
@@ -201,4 +204,4 @@ def indian_rules(provider: MarketDataProvider, instruments_file: Path | None) ->
     return IndianRules(InstrumentFile(instruments_file))
 
 
-__all__ = ["DatedCharges", "IndianRules", "InstrumentFile", "indian_rules"]
+__all__ = ["DatedCharges", "IndianRules", "InstrumentFile", "indian_rules", "why_shut"]

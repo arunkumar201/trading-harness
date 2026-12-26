@@ -9,6 +9,7 @@ from datetime import date
 from typing import Protocol
 
 from harness.domain import InstrumentId
+from harness.markets import market_abroad
 from harness.ports import ChargeSchedule, TradingCalendar
 from harness.risk import InstrumentRule, RiskLimits
 
@@ -40,10 +41,13 @@ def with_rule(limits: RiskLimits, symbol: str, rule: InstrumentRule) -> RiskLimi
     """``limits`` with the exchange's ``rule`` for one stock.
 
     The exchange decides the tick and the lot. The narrower of the two price bands counts, so its
-    list can never loosen a limit that a person set.
+    list can never loosen a limit that a person set. In a market without a daily band only the one
+    that a person set for this very stock counts.
     """
-    own = limits.rule(symbol)
+    own, market = limits.rule(symbol), market_abroad(symbol)
     band = float(limits.band(symbol) * 100)
+    if market is not None and not market.daily_band:
+        band = own.circuit_band_pct or 100
     merged = InstrumentRule(
         tradable=own.tradable and rule.tradable,
         tick_size=rule.tick_size or own.tick_size,

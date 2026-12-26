@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import structlog
+from harness.domain import RUPEES
 from harness.market import DataMeta, MarketDataProvider, UnknownSymbol, listings
 from harness_market import (
     Flag,
@@ -224,6 +225,7 @@ class LivePrices:
             "symbol": symbol,
             "interval": interval,
             "bars": [_candle(bar) for bar in found],
+            "currency": RUPEES,
             "meta": self._about(found[-1].start if found else None, *issues),
         }
 

@@ -13,7 +13,8 @@ from zoneinfo import ZoneInfo
 
 from oq_core.calendar import HOLIDAYS_BY_YEAR, NSE_CLOSE, NSE_OPEN
 
-from harness.calendar_files import holidays_of, special_sessions_of
+from harness.calendar_files import US_CALENDARS, holidays_of, special_sessions_of
+from harness.markets import market_abroad
 from harness.tools import ToolError
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -39,6 +40,16 @@ def close_of(session: date) -> datetime:
     return datetime.combine(
         session, SPECIAL_SESSIONS.get(session, _USUAL)[1], tzinfo=IST
     ).astimezone(UTC)
+
+
+def close_for(symbol: str, session: date) -> datetime:
+    """When that session closed on the exchange of ``symbol``, in UTC."""
+    market = market_abroad(symbol)
+    if market is None:
+        return close_of(session)
+    year = US_CALENDARS.get((market.code, session.year))
+    early = None if year is None else year.short_days.get(session)
+    return datetime.combine(session, early or market.closes, market.time_zone).astimezone(UTC)
 
 
 class CalendarGap(ToolError):
@@ -144,6 +155,7 @@ __all__ = [
     "SPECIAL_SESSIONS",
     "CalendarGap",
     "SessionCalendar",
+    "close_for",
     "close_of",
     "open_of",
     "sample_calendar",

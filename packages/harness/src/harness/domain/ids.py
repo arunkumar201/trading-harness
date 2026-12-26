@@ -1,14 +1,15 @@
 """One name for an instrument across every provider: ``NSE:RELIANCE``, ``BSE:500325``.
 
 US names such as ``NYSE:HARBYLUX`` are refused unless ``US_SAMPLE_MARKET=true`` is set in the
-environment, so with the market closed no list, search or chart can hold one.
+environment, so with the market closed no list, search or chart can hold one. What an account holds
+stays there when its market closes, and :class:`HeldId` is for those names.
 """
 
 from __future__ import annotations
 
 import os
 import re
-from typing import Any
+from typing import Any, Self
 
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import CoreSchema, core_schema
@@ -31,24 +32,28 @@ class InstrumentId(str):
 
     __slots__ = ()
 
-    def __new__(cls, text: str) -> InstrumentId:
-        if isinstance(text, InstrumentId):
+    def __new__(cls, text: str) -> Self:
+        if type(text) is cls:
             return text
         value = text.strip().upper()
         found = _PATTERN.fullmatch(value)
-        if not found or (found[1] in US_EXCHANGES and not us_market_open()):
+        if not found or not cls._may_name(found[1]):
             raise ValueError(f"An instrument id looks like NSE:RELIANCE, not {text!r}.")
         return super().__new__(cls, value)
 
     @classmethod
-    def parse(cls, text: str) -> InstrumentId:
+    def parse(cls, text: str) -> Self:
         """Read the text form. ``str()`` of the result writes it back."""
         return cls(text)
 
     @classmethod
-    def of(cls, symbol: str, exchange: str = "NSE") -> InstrumentId:
+    def of(cls, symbol: str, exchange: str = "NSE") -> Self:
         """``symbol`` may carry its exchange already, as :attr:`key` writes a BSE listing."""
         return cls(symbol if ":" in symbol else f"{exchange}:{symbol}")
+
+    @staticmethod
+    def _may_name(exchange: str) -> bool:
+        return exchange not in US_EXCHANGES or us_market_open()
 
     @property
     def exchange(self) -> str:
@@ -91,9 +96,27 @@ class InstrumentId(str):
         )
 
 
+class HeldId(InstrumentId):
+    """The name of a share that an account has or had, whether or not its market is open now.
+
+    So that closing a market never stands in the way of saving an account, or of a stop. Never for a
+    name that somebody asks for.
+    """
+
+    __slots__ = ()
+
+    @staticmethod
+    def _may_name(exchange: str) -> bool:
+        return True
+
+
 def company_of(symbol: str) -> str:
-    """The same for both listings of a company: ``RELIANCE`` for ``BSE:RELIANCE`` too."""
-    return symbol.rpartition(":")[2]
+    """The same for both listings of a company: ``RELIANCE`` for ``BSE:RELIANCE`` too.
+
+    A US share keeps its exchange, or it would count as an Indian company with the same letters.
+    """
+    exchange, _, name = symbol.rpartition(":")
+    return symbol if exchange in US_EXCHANGES else name
 
 
-__all__ = ["EXCHANGES", "US_EXCHANGES", "InstrumentId", "company_of", "us_market_open"]
+__all__ = ["EXCHANGES", "US_EXCHANGES", "HeldId", "InstrumentId", "company_of", "us_market_open"]

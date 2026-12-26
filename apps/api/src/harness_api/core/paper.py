@@ -50,8 +50,9 @@ class ReadPaperService(PaperService):
         async with asyncio.timeout(20), self._lock:
             async with self._sessions() as session:
                 company_rules = await self._company_rules(session)
+                abroad = await self._open_abroad(session)
                 _, state = await self._load(session)
-            outcome, *_ = await asyncio.to_thread(self._work, state, change, company_rules)
+            outcome, *_ = await asyncio.to_thread(self._work, state, change, company_rules, abroad)
             return outcome
 
     async def orders(
@@ -88,8 +89,12 @@ class CorePaperService(ReadPaperService):
         )
         return OrderView.model_validate(await self._send(command))
 
-    async def reset(self, starting_cash: Decimal, reason: str) -> AccountSnapshot:
-        command = ResetAccount(starting_cash=starting_cash, reason=reason)
+    async def reset(
+        self, starting_cash: Decimal, reason: str, starting_dollars: Decimal | None = None
+    ) -> AccountSnapshot:
+        command = ResetAccount(
+            starting_cash=starting_cash, starting_dollars=starting_dollars, reason=reason
+        )
         return AccountSnapshot.model_validate(await self._send(command))
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
