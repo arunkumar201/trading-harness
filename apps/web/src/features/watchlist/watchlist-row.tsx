@@ -2,6 +2,7 @@ import { memo, type KeyboardEvent } from "react";
 
 import { CloseNote, LiveChangePct, LivePrice, PriceMarks } from "@/components/live-price";
 import { SymbolName } from "@/components/symbol-name";
+import { useDisplay } from "@/lib/display";
 import { cn } from "@/lib/utils";
 
 import { RowMenu, type RowAction } from "./row-menu";
@@ -29,6 +30,7 @@ export const WatchlistRow = memo(function WatchlistRow({
   onKeyDown,
   onAction,
 }: Props) {
+  useDisplay(); // drawn again when the person chooses another zone or number style
   return (
     <li
       className={cn(

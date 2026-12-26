@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { useRowWindow } from "@/components/use-row-window";
 import { useDebounced } from "@/features/screener/use-debounced";
+import { IST, useDisplay, zoneTitle } from "@/lib/display";
 import { formatDateTime, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 
@@ -213,6 +214,8 @@ function Search({
   onUntil: (value: string) => void;
   onClear: () => void;
 }) {
+  // The log counts days in India.
+  const days = useDisplay((state) => state.zone) === IST ? "" : ", IST";
   return (
     <search className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <Input
@@ -227,8 +230,8 @@ function Search({
         onChange={(event) => onPerson(event.target.value)}
         className="h-7 w-32 px-2 text-xs shadow-none"
       />
-      <DayField label="From" value={since} max={until} onChange={onSince} />
-      <DayField label="To" value={until} min={since} onChange={onUntil} />
+      <DayField label={`From${days}`} value={since} max={until} onChange={onSince} />
+      <DayField label={`To${days}`} value={until} min={since} onChange={onUntil} />
       {(person || since || until) && (
         <Button size="xs" variant="ghost" aria-label="Clear search" onClick={onClear}>
           Clear
@@ -287,7 +290,7 @@ function AuditTable({ entries, details }: { entries: AuditEntry[]; details: bool
         <thead>
           <tr aria-rowindex={1}>
             <th scope="col" className="hidden w-px @md:table-cell">
-              Time, IST
+              Time, {zoneTitle()}
             </th>
             <th scope="col" className="hidden w-px @md:table-cell">
               Who
@@ -331,7 +334,7 @@ function AuditTable({ entries, details }: { entries: AuditEntry[]; details: bool
                       </span>
                     )}
                     <span className="block text-xs wrap-anywhere text-muted-foreground @md:hidden">
-                      {actorWords(entry.actor)}, {formatDateTime(entry.at)} IST
+                      {actorWords(entry.actor)}, {formatDateTime(entry.at, { zoneName: true })}
                     </span>
                     {details && (
                       <span className="block text-xs break-all text-muted-foreground @lg:hidden">

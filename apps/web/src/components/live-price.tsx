@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 import type { Quote } from "@/api/types";
 import {
-  formatDate,
+  formatSession,
   formatPercent,
   formatPrice,
   formatSignedPrice,
@@ -80,7 +80,7 @@ export function CloseNote({ symbol, className, brief = false }: LiveProps & { br
   const source = useQuoteValue(symbol, selectSource);
   if (time === null) return null;
   const short =
-    source === null ? `Close of ${formatDate(time)}` : `End of day, ${formatDate(time)}`;
+    source === null ? `Close of ${formatSession(time)}` : `End of day, ${formatSession(time)}`;
   const full = source === null ? short : `${short}, ${source}`;
   return (
     <span title={full} className={cn("text-xs text-muted-foreground", className)}>

@@ -61,6 +61,7 @@ import { ruleText } from "@/features/alerts/conditions";
 import { TOPICS } from "@/features/help/topics";
 import { StageBadge } from "@/features/predictions/experimental-switch";
 import { StockTimeline } from "@/features/timeline/stock-timeline";
+import { zoneTitle } from "@/lib/display";
 import {
   formatDate,
   formatDateTime,
@@ -464,8 +465,8 @@ function OrderDetail({
         <StatRow label="Trigger price" value={formatPrice(order.trigger_price)} />
         <StatRow label="Average fill" value={formatInr(order.average_price)} />
         <StatRow label="Charges" value={formatInr(order.charges)} />
-        <StatRow label="Placed (IST)" value={formatDateTime(order.placed_at)} />
-        <StatRow label="Filled (IST)" value={formatDateTime(order.filled_at)} />
+        <StatRow label={`Placed (${zoneTitle()})`} value={formatDateTime(order.placed_at)} />
+        <StatRow label={`Filled (${zoneTitle()})`} value={formatDateTime(order.filled_at)} />
         <StatRow label="Session" value={sessionText(order) ?? "–"} />
       </dl>
 

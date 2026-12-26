@@ -51,7 +51,7 @@ export function TimelineList({ items }: { items: readonly TimelineItem[] }) {
             <span className="rounded-sm border px-1 text-2xs">{KIND[item.kind]}</span>
             {item.synthetic && <SampleBadge label="Sample" />}
             <time dateTime={item.time ?? item.date}>
-              {item.time ? `${formatDateTime(item.time)} IST` : formatDate(item.date)}
+              {item.time ? formatDateTime(item.time, { zoneName: true }) : formatDate(item.date)}
             </time>
           </p>
           <p className="font-medium break-words">

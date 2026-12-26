@@ -4,6 +4,7 @@ import type { ExperimentRun } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { zoneTitle } from "@/lib/display";
 import { formatDateTime } from "@/lib/format";
 
 import { CompareRuns } from "./compare-runs";
@@ -59,7 +60,7 @@ export function ExperimentsSection() {
       {(data.problem ?? error) && (
         <p role="alert" className="border-b px-3 py-1.5">
           {data.problem ?? "The newest runs couldn't be read."} These are from{" "}
-          {formatDateTime(data.read_at)} IST.
+          {formatDateTime(data.read_at, { zoneName: true })}.
         </p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1">
@@ -92,7 +93,7 @@ export function ExperimentsSection() {
             <th scope="col">
               <span className="sr-only">Compare</span>
             </th>
-            <th scope="col">Run, IST</th>
+            <th scope="col">Run, {zoneTitle()}</th>
             <th scope="col" className="num">
               Return per trade, after costs
             </th>

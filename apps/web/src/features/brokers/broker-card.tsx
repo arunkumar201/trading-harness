@@ -125,14 +125,14 @@ export function BrokerCard({ broker, mayChange }: { broker: Broker; mayChange: b
 
       {state === "connected" && (
         <p className="text-xs text-muted-foreground tabular-nums">
-          Account {broker.account_label}. This login ends {formatDateTime(broker.expires_at)}, India
-          time.
+          Account {broker.account_label}. This login ends{" "}
+          {formatDateTime(broker.expires_at, { zoneName: true })}.
         </p>
       )}
       {state === "login_needed" && (
         <p className="text-xs text-warning tabular-nums">
-          The last login ended {formatDateTime(broker.expires_at)}, India time. What you hold shows
-          again after today’s login.
+          The last login ended {formatDateTime(broker.expires_at, { zoneName: true })}. What you
+          hold shows again after today’s login.
         </p>
       )}
 

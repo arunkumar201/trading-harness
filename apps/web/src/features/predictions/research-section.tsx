@@ -8,7 +8,7 @@ import { OutsideLink } from "@/components/outside-link";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
+import { formatDateTime, formatSession, withPlainDates } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { safeUrl } from "@/lib/safe-url";
 import { useIntents } from "@/workspace/preferences";
@@ -117,7 +117,7 @@ function Claims({ report }: { report: ResearchReport }) {
   return (
     <>
       <p className="text-xs text-muted-foreground">
-        Research of {formatDateTime(report.created_at)} IST. Model:{" "}
+        Research of {formatDateTime(report.created_at, { zoneName: true })}. Model:{" "}
         <bdi className="break-words">{report.model}</bdi>.
       </p>
       <div className="grid gap-x-4 gap-y-2 @md:grid-cols-2">
@@ -187,7 +187,7 @@ function Claim({ claim, report }: { claim: ResearchClaim; report: ResearchReport
                       <bdi>{source.provider}</bdi>
                       {/* A title can claim to be anyone, so say where the link really goes. */}
                       {href && <span>{new URL(href).hostname}</span>}
-                      <span>{source.as_of ? formatDate(source.as_of) : "No date given"}</span>
+                      <span>{source.as_of ? formatSession(source.as_of) : "No date given"}</span>
                       {source.synthetic && <SampleBadge label="Sample" />}
                     </span>
                   </li>

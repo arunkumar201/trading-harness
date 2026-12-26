@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, memo, Suspense, type ComponentType } from "react";
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { LoadingState } from "@/components/panel-states";
@@ -11,6 +11,7 @@ import { NewsPanel } from "@/features/news";
 import { ScreenerPanel } from "@/features/screener";
 import { OrdersPanel, OrderTicketPanel, PositionsPanel } from "@/features/trading";
 import { WatchlistPanel } from "@/features/watchlist";
+import { useDisplay } from "@/lib/display";
 
 // The chart library is the largest part of the bundle, so it loads after the first paint.
 const ChartPanel = lazy(async () => ({ default: (await import("@/features/chart")).ChartPanel }));
@@ -31,24 +32,24 @@ const DataStatusPanel = lazy(async () => ({
 }));
 
 const PANELS = {
-  watchlist: { title: "Watchlist", content: <WatchlistPanel /> },
-  screener: { title: "Screener", content: <ScreenerPanel /> },
-  movers: { title: "Movers", content: <MoversPanel /> },
-  chart: { title: "Chart", content: <ChartPanel /> },
-  positions: { title: "Positions", content: <PositionsPanel /> },
-  orders: { title: "Orders", content: <OrdersPanel /> },
-  leads: { title: "Leads", content: <LeadsPanel /> },
-  alerts: { title: "Alerts", content: <AlertsPanel /> },
-  predictions: { title: "AI view", content: <PredictionsPanel /> },
-  backtests: { title: "Backtests", content: <BacktestsPanel /> },
-  research: { title: "Research", content: <ResearchPanel /> },
-  news: { title: "News", content: <NewsPanel /> },
-  audit: { title: "Activity", content: <AuditPanel /> },
-  data: { title: "Data", content: <DataStatusPanel /> },
-  admin: { title: "Admin", content: <AdminPanel /> },
-  trade: { title: "Trade", content: <OrderTicketPanel /> },
-  chat: { title: "Chat", content: <ChatPanel /> },
-} satisfies Record<string, { title: string; content: ReactNode }>;
+  watchlist: { title: "Watchlist", Panel: WatchlistPanel },
+  screener: { title: "Screener", Panel: ScreenerPanel },
+  movers: { title: "Movers", Panel: MoversPanel },
+  chart: { title: "Chart", Panel: ChartPanel },
+  positions: { title: "Positions", Panel: PositionsPanel },
+  orders: { title: "Orders", Panel: OrdersPanel },
+  leads: { title: "Leads", Panel: LeadsPanel },
+  alerts: { title: "Alerts", Panel: AlertsPanel },
+  predictions: { title: "AI view", Panel: PredictionsPanel },
+  backtests: { title: "Backtests", Panel: BacktestsPanel },
+  research: { title: "Research", Panel: ResearchPanel },
+  news: { title: "News", Panel: NewsPanel },
+  audit: { title: "Activity", Panel: AuditPanel },
+  data: { title: "Data", Panel: DataStatusPanel },
+  admin: { title: "Admin", Panel: AdminPanel },
+  trade: { title: "Trade", Panel: OrderTicketPanel },
+  chat: { title: "Chat", Panel: ChatPanel },
+} satisfies Record<string, { title: string; Panel: ComponentType }>;
 
 type OwnPanel = keyof typeof PANELS;
 export type PanelId = OwnPanel | IntegrationTab;
@@ -67,8 +68,16 @@ export function PanelView({ id }: { id: PanelId }) {
   return (
     <ErrorBoundary key={id} name={title}>
       <Suspense fallback={<LoadingState label={`Loading ${title.toLowerCase()}`} />}>
-        {isOwn(id) ? PANELS[id].content : <IntegrationView tab={id} />}
+        <Content id={id} />
       </Suspense>
     </ErrorBoundary>
   );
 }
+
+/** Not drawn again with every change of the layout around it. */
+const Content = memo(function Content({ id }: { id: PanelId }) {
+  useDisplay(); // drawn again when the person chooses another zone or number style
+  if (!isOwn(id)) return <IntegrationView tab={id} />;
+  const { Panel } = PANELS[id];
+  return <Panel />;
+});

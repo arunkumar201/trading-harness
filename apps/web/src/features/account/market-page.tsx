@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
+import { IST } from "@/lib/display";
 
 const LABELS = {
   country: "Country",
@@ -41,7 +42,7 @@ function words(field: keyof CompanySettingsChange, value: string, { markets }: C
       return market ? `${value}, ${market.name}` : value;
     }
     case "time_zone":
-      return value === "Asia/Kolkata" ? "India time (Asia/Kolkata)" : value.replaceAll("_", " ");
+      return value === IST ? "India time (Asia/Kolkata)" : value.replaceAll("_", " ");
   }
 }
 
