@@ -80,6 +80,10 @@ RECORDS = f"""
     INSERT INTO ai_usage (id, feature, model, state, input_tokens, output_tokens, cost_micros,
         trace_id, created_at, organisation_id)
         VALUES ('a-ORG', 'chat', 'm', 'done', 1, 1, 1, '', {NOW}, 'ORG');
+    INSERT INTO company_paper VALUES ('ORG', true, 100, 100, '{{}}', 'asha', 'x', 'ACTIVE', '',
+        '{{"kind": "PERSON", "id": "asha"}}');
+    INSERT INTO trader_accounts (id, organisation_id, owner_id, created_at)
+        VALUES ('t-ORG', 'ORG', 'user-ORG', {NOW});
 """
 
 Run = Callable[..., Awaitable[Any]]

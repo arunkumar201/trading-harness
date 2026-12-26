@@ -49,8 +49,9 @@ class ReadPaperService(PaperService):
             raise RuntimeError(f"{action} changes the account, which only core may do")
         async with asyncio.timeout(20), self._lock:
             async with self._sessions() as session:
+                company_rules = await self._company_rules(session)
                 _, state = await self._load(session)
-            outcome, _, _ = await asyncio.to_thread(self._work, state, change)
+            outcome, *_ = await asyncio.to_thread(self._work, state, change, company_rules)
             return outcome
 
     async def orders(
@@ -92,9 +93,16 @@ class CorePaperService(ReadPaperService):
         return AccountSnapshot.model_validate(await self._send(command))
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
-        return AccountSnapshot.model_validate(
-            await self._send(SetTradingState(state=state, reason=reason))
-        )
+        try:
+            answer = await self._send(SetTradingState(state=state, reason=reason))
+        except ApiError as error:
+            # The company stops before its accounts do, so a stop can hold while this one is away.
+            if state == "HALTED" and error.status == 503:
+                shown = await self.snapshot()
+                if shown.trading_state == "HALTED":
+                    return shown
+            raise
+        return AccountSnapshot.model_validate(answer)
 
     async def set_limits(self, limits: RiskLimits, reason: str) -> AccountSnapshot:
         await self._send(SetLimits(limits=limits, reason=reason))

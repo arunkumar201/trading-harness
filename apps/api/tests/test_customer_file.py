@@ -86,6 +86,7 @@ async def test_out_away_and_back(
     file = tmp_path / "bbb.zip"
     counts = await customers.export("bbb", file)
     assert counts["ledger_lines"] == counts["messages"] == counts["research_runs"] == 1
+    assert counts["company_paper"] == counts["trader_accounts"] == 1
     assert file.stat().st_mode & 0o077 == 0
     await close(engine, "bbb")
 

@@ -36,6 +36,7 @@ from harness_api.db import (
     Base,
     BrokerConnectionRow,
     ChatAttachmentRow,
+    CompanyPaperRow,
     ConversationRow,
     CustomerLimitRow,
     DailyPriceDayRow,
@@ -62,6 +63,7 @@ from harness_api.db import (
     RiskLimitsRow,
     Sessions,
     SubscriptionRow,
+    TraderAccountRow,
     UsageRow,
     UserRow,
     WatchlistRow,
@@ -76,6 +78,13 @@ from harness_api.vibe_factors.settings import KIND as FACTOR_TEST
 
 Kind = Literal["user", "owner", "local"]
 
+# Of one paper account, by the column that names it.
+_OF_ACCOUNT: Sequence[tuple[str, type[Base], Any]] = (
+    ("paper/account_now.json", PaperAccountRow, PaperAccountRow.id),
+    ("paper/order_history.json", PaperOrderRow, PaperOrderRow.account_id),
+    ("paper/account_events.json", DomainEventRow, DomainEventRow.account_id),
+)
+
 # What everyone in an organisation shares. Prices are left out: they belong to their source.
 _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("paper/account_now.json", PaperAccountRow),
@@ -89,6 +98,7 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("paper/risk_limits.json", RiskLimitsRow),
     ("paper/order_history.json", PaperOrderRow),
     ("paper/account_events.json", DomainEventRow),
+    ("paper/company_rules.json", CompanyPaperRow),
     ("plan/plan.json", SubscriptionRow),
     ("plan/usage.json", UsageRow),
     ("plan/ai_usage.json", AiUsageRow),
@@ -118,6 +128,10 @@ backtests.json      your finished backtests, with their full reports
 factor_tests.json   your tests in the factor lab and their results
 research.json       your research runs and their reports
 order_drafts.json   orders that the chat prepared for you
+paper/              your own practice account, if your workspace gives each trader one.
+                    account_now.json has its cash, holdings, fills, limits and waiting orders,
+                    order_history.json has every order, and account_events.json has all that
+                    happened in it
 goals.json          the goals you set, with the report of every run
 brokers.json        the brokers you connected, without their login tokens
 assistant_keys.json the keys you made for your own assistant, without the keys themselves
@@ -126,8 +140,8 @@ activity.json       what the activity log says about you: sign-ins, orders and c
 Times are in UTC. Each file is JSON, which opens in a text editor and can be read by other programs.
 
 Not in here: your password and your two-step sign-in secrets, because a file is no safe place for
-them. The paper account and the alerts are shared by everyone in the workspace, so they are not
-listed as yours. Settings that only this browser keeps, such as colours, never reached the server.
+them. The alerts, and a paper account that everyone in the workspace shares, are not listed as
+yours. Settings that only this browser keeps, such as colours, never reached the server.
 """
 
 _ALL_README = """Data of your organisation in Trading harness
@@ -136,10 +150,13 @@ Made {at} IST for {who}.
 users.json          everyone with an account, their e-mail address, role and dates
 activity_log.json   the whole activity log, each entry with its hash
 activity_head.json  the number and hash of the newest entry in it
-paper/              the paper account. account_now.json has its cash, holdings, fills, limits
-                    and waiting orders, and order_history.json has every order. The other files
-                    list the same as tables, and some are empty where the app runs without a
-                    separate order process
+paper/              the paper accounts, also those of people who left. account_now.json has the
+                    cash, holdings, fills, limits and waiting orders of each, and order_history.json
+                    has every order. whose.json says who has which account, by the letters and
+                    digits in the middle of its id: one that isn't in there is shared by everyone.
+                    company_rules.json has what holds for all of them. The other files list the
+                    same as tables, and some are empty where the app runs without a separate order
+                    process
 plan/               the plan of the workspace and what was used of it each month, with
                     what each call of an AI model cost
 research/           forecast models, forecasts, news with the stocks it bears on, price days and
@@ -297,6 +314,7 @@ class DataExport:
                 lambda row: _all_columns(row, without=("owner_id",)),
             ),
         )
+        await self._own_account(archive, mine)
         await archive.rows("goals.json", self._goals(who.owner))
         await archive.rows(
             "brokers.json",
@@ -330,6 +348,17 @@ class DataExport:
                 },
             ),
         )
+
+    async def _own_account(self, archive: Archive, user_id: str) -> None:
+        """Also while the workspace is back at one account for everyone."""
+        row = TraderAccountRow
+        async with self._sessions() as session:
+            own = await session.scalar(select(row.id).where(row.owner_id == user_id))
+        if own is None:
+            return
+        for name, table, account in _OF_ACCOUNT:
+            query = select(table).where(account.startswith(f"org-{current_organisation()}-{own}-"))
+            await archive.rows(name, self._read(query, _all_columns))
 
     async def _chats(self, owner: str) -> AsyncIterator[dict[str, Any]]:
         async with self._sessions() as session:
@@ -395,8 +424,20 @@ class DataExport:
         for name, table in _SHARED:
             query = select(table).order_by(*table.__table__.primary_key)
             await archive.rows(name, self._read(query, _all_columns))
+        await archive.rows("paper/whose.json", self._whose())
         await archive.rows("alerts.json", self._alerts())
         await archive.rows("private.json", self._private())
+
+    async def _whose(self) -> AsyncIterator[dict[str, Any]]:
+        row = TraderAccountRow
+        query = select(row, UserRow.name).outerjoin(UserRow, UserRow.id == row.owner_id)
+        async with self._sessions() as session:
+            for account, name in await session.execute(query.order_by(row.created_at, row.id)):
+                yield {
+                    "account": account.id,
+                    "person": name,  # null: they left
+                    **_columns(account, "created_at", "closed_at"),
+                }
 
     async def _alerts(self) -> AsyncIterator[dict[str, Any]]:
         """They are kept in a file of their own, behind their tool."""

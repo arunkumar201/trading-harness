@@ -168,6 +168,50 @@ class PaperAccountRow(Tenant, Base):
     version: Mapped[int]
     state: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    # What it adds to the total of its company (``harness.paper.AccountUse``), in whole paise.
+    day: Mapped[date | None] = mapped_column(Date)
+    at_stake: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    day_loss: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    missed_stop: Mapped[bool] = mapped_column(server_default=false())
+    """Its company stopped, and this account hasn't changed since."""
+
+
+class CompanyPaperRow(Tenant, Base):
+    """What holds for every paper account of a company, see ``harness_api.core.company``.
+
+    A company that never gave its traders accounts of their own has no row.
+    """
+
+    __tablename__ = "company_paper"
+
+    organisation_id: Mapped[str] = mapped_column(
+        String(32), primary_key=True, default=current_organisation
+    )
+    own_accounts: Mapped[bool]
+    """Each trader has one of their own. If not, everyone uses the shared one."""
+    max_at_stake: Mapped[int] = mapped_column(BigInteger)  # in paise, as the next one
+    max_day_loss: Mapped[int] = mapped_column(BigInteger)
+    limits: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # RiskLimits.to_state
+    limits_by: Mapped[str] = mapped_column(String(64))
+    limits_reason: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(String(16))  # harness.risk.TradingState
+    state_reason: Mapped[str] = mapped_column(Text)
+    state_by: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # Actor.to_state
+
+
+class TraderAccountRow(Tenant, Base):
+    """Whose a paper account is. The shared one of a company has no row.
+
+    It outlives its owner's login, closed, because the trades in it are the company's record.
+    """
+
+    __tablename__ = "trader_accounts"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True)
+    """Made once. It is in the ids of the account, see ``harness_api.paper.account_id_of``."""
+    owner_id: Mapped[str] = mapped_column(String(32), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class AccountLeaseRow(Base):

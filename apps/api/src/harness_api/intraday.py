@@ -11,7 +11,7 @@ The process that writes the account runs it: ``core``, or the API where there is
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta
 
 import structlog
@@ -109,11 +109,16 @@ def heard_prices(provider: MarketDataProvider, settings: Settings) -> QuoteReade
         return None
 
 
-async def fill_orders(accounts: Callable[[], Iterable[PaperService]]) -> None:
+async def fill_orders(accounts: Callable[[], Awaitable[Iterable[PaperService]]]) -> None:
     """Until cancelled. For the API, where it writes the accounts itself."""
     while True:
         await asyncio.sleep(LOOK_SECONDS)
-        for paper in list(accounts()):
+        try:
+            trading = await accounts()
+        except (SQLAlchemyError, OSError) as error:
+            log.warning("accounts_unreadable", error=type(error).__name__)
+            continue
+        for paper in trading:
             with acting_as(Caller("system", organisation_id=paper.organisation_id)):
                 try:
                     await paper.match()

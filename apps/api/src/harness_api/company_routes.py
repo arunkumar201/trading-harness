@@ -26,6 +26,7 @@ from harness_api.auth import (
 )
 from harness_api.auth.company import STEP_MINUTES, Wanted
 from harness_api.context import Role
+from harness_api.core.company import PaperSettings
 from harness_api.db import CompanyLoginRow
 from harness_api.http import json_response
 from harness_api.organisations import CURRENCY_LOCKED, CompanySettings, home_markets
@@ -187,6 +188,35 @@ async def company_settings(app: App) -> Response:
 async def set_company_settings(app: App, body: schemas.CompanySettingsRequest) -> Response:
     await app.organisations.set_settings(CompanySettings(**body.model_dump()))
     return json_response(await _settings(app))
+
+
+@api.get(
+    "/company-settings/paper-accounts",
+    response_model=schemas.PaperAccountsView,
+    tags=["users"],
+    dependencies=[VIEWER],
+)
+async def paper_accounts(app: App) -> Response:
+    """Whether everyone shares one account, and what all accounts together may do."""
+    return json_response(await _paper_accounts(app))
+
+
+@api.post(
+    "/company-settings/paper-accounts",
+    response_model=schemas.PaperAccountsView,
+    responses=CONFLICT,
+    tags=["users"],
+    dependencies=[ADMIN, FRESH],
+)
+async def set_paper_accounts(app: App, body: schemas.PaperAccountsRequest) -> Response:
+    """Nobody's account is changed by this. With accounts of their own, traders start with new ones,
+    and the shared one stays for whoever has none."""
+    await app.papers.choose(PaperSettings(**body.model_dump()))
+    return json_response(await _paper_accounts(app))
+
+
+async def _paper_accounts(app: App) -> schemas.PaperAccountsView:
+    return schemas.PaperAccountsView(**asdict(await app.papers.company.settings()))
 
 
 async def _settings(app: App) -> schemas.CompanySettingsView:

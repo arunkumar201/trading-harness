@@ -53,6 +53,8 @@ class ReasonCode(StrEnum):
     MAX_POSITION = "MAX_POSITION"
     MAX_SECTOR = "MAX_SECTOR"
     MAX_GROSS = "MAX_GROSS"
+    COMPANY_EXPOSURE = "COMPANY_EXPOSURE"
+    COMPANY_DAILY_LOSS = "COMPANY_DAILY_LOSS"
     CANCELED_BY_USER = "CANCELED_BY_USER"
     CORPORATE_ACTION = "CORPORATE_ACTION"
     NOT_SENT = "NOT_SENT"
@@ -195,6 +197,20 @@ class Denial:
 
 
 @dataclass(frozen=True, slots=True)
+class CompanyTotals:
+    """What the other accounts of a company use together, and the most that all of them may."""
+
+    at_stake: Decimal
+    """Holdings and waiting buys in rupees."""
+    day: date | None
+    """The newest session that any of them is in."""
+    loss: Decimal
+    """In that session. Below 0 on a day in profit."""
+    max_at_stake: Decimal
+    max_loss: Decimal
+
+
+@dataclass(frozen=True, slots=True)
 class RiskContext:
     """Everything the checks look at. ``value`` and exposures are the most the order could use."""
 
@@ -234,6 +250,8 @@ class RiskContext:
     names: frozenset[str] = field(default_factory=frozenset)
     exchange_denial: Denial | None = None
     """Set when the exchange takes no order: it is shut that day, or doesn't list the stock."""
+    company: CompanyTotals | None = None
+    """Set where the company has several accounts."""
 
 
 Check = Callable[[RiskContext], Denial | None]
@@ -269,6 +287,9 @@ def _inputs(c: RiskContext) -> Denial | None:
     ok["sellable"] = type(c.sellable) is int
     for name in ("held", "bought_this_session", "recent_orders", "strategy_fills"):
         ok[name] = type(getattr(c, name)) is int and getattr(c, name) >= 0
+    if (all_of := c.company) is not None:
+        amounts = (all_of.at_stake, all_of.loss, all_of.max_at_stake, all_of.max_loss)
+        ok["company"] = all(map(number, amounts)) and all_of.at_stake >= 0
     if all(ok.values()):
         return None
     bad = ", ".join(name for name, good in ok.items() if not good)
@@ -523,6 +544,30 @@ def buy_denial(c: RiskContext) -> Denial | None:
     return None
 
 
+def _company(c: RiskContext) -> Denial | None:
+    """What all accounts of the company hold and lost together. A sell only makes it less.
+
+    A trader reads the reason, so it doesn't say how much the others have.
+    """
+    if c.side == "SELL" or (others := c.company) is None:
+        return None
+    if others.at_stake + c.gross_exposure + c.value > others.max_at_stake:
+        return Denial(
+            ReasonCode.COMPANY_EXPOSURE,
+            "This would take the accounts of your company together over the "
+            f"{inr(others.max_at_stake)} limit for all of them.",
+            others.max_at_stake,
+        )
+    if others.loss + c.day_start_equity - c.equity >= others.max_loss:
+        return Denial(
+            ReasonCode.COMPANY_DAILY_LOSS,
+            f"The accounts of your company together lost {inr(others.max_loss)} or more in the "
+            "session, which is the limit for all of them.",
+            others.max_loss,
+        )
+    return None
+
+
 CHECKS: tuple[Check, ...] = (
     _state,
     _exchange,
@@ -535,10 +580,18 @@ CHECKS: tuple[Check, ...] = (
     strategy_denial,
     _shares,
     buy_denial,
+    _company,
 )
 
 
-FILL_CHECKS: tuple[Check, ...] = (_exchange, _tradable, _buy_size, strategy_denial, buy_denial)
+FILL_CHECKS: tuple[Check, ...] = (
+    _exchange,
+    _tradable,
+    _buy_size,
+    strategy_denial,
+    buy_denial,
+    _company,
+)
 """Run again when a waiting order is about to fill: limits and prices may have moved."""
 
 
@@ -558,6 +611,7 @@ def decide(context: RiskContext, checks: tuple[Check, ...] = CHECKS) -> Denial |
 __all__ = [
     "CHECKS",
     "FILL_CHECKS",
+    "CompanyTotals",
     "Denial",
     "InstrumentRule",
     "ReasonCode",

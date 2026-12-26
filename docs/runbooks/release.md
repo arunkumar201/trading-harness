@@ -58,6 +58,9 @@ fails at the migration and changes nothing: use `rollback.sh`.
 Run either from the commit of the newer release. The scripts of an older one may not know how to give it the accounts,
 and then it doesn't get ready.
 
+A release from before traders could have paper accounts of their own knows only the shared one, so everyone would trade in that. If a
+company uses them, have its admin go back to one account first (`own_accounts` in the [contract](../contract.md#whose-paper-account)).
+
 Keep your `release.env` files. GitHub drops the download after 90 days.
 
 ## Rules for what you release

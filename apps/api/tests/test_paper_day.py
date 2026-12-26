@@ -23,8 +23,8 @@ from harness_api.db import (
     Sessions,
     create_sessions,
 )
-from harness_api.organisations import Organisations
 from harness_api.paper_run import CHECKED, main
+from harness_api.trader_accounts import TraderAccounts
 from harness_api.worker.jobs import all_jobs, paper_day
 from harness_api.worker.queue import Job, JobQueue, JobStatus, NewJob
 from harness_api.worker.runner import JobRunner, NotYet, Run
@@ -33,6 +33,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 from test_organisations import BETA, two
 from test_recovery import holding
+from trader_support import desk
 
 API = "/api/v1"
 EVENING = datetime(2026, 12, 21, 11, tzinfo=UTC)  # Monday 16:30 IST
@@ -48,7 +49,7 @@ def checks_of(
     clock.now = now
     queue = JobQueue(sessions, clock=clock)
     checks = paper_day.PaperDays(
-        queue, sessions, Organisations(sessions), Audit("test"), provider, clock=clock
+        queue, sessions, TraderAccounts(sessions), Audit("test"), provider, clock=clock
     )
     return queue, checks
 
@@ -347,6 +348,47 @@ async def test_each_organisation_has_its_own_record(connect: Connect) -> None:
         assert await recorded(first.services.sessions) == 1
         with acting_as(Caller(organisation_id=BETA)):
             assert await recorded(first.services.sessions) == 1
+
+
+async def test_each_traders_account_is_checked_and_only_they_hear_of_it(
+    connect: Connect,
+    database_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async with desk(connect) as company:
+        await company.give_own_accounts()
+        await buy(company["ravi"])
+        await buy(company["mira"], "NIMBRASK")
+        await buy(company["asha"])
+        await company["ravi"].next_session()
+        for name in ("mira", "asha", "vik"):
+            await company[name].get(f"{API}/paper/account")
+        async with company.client.services.sessions.begin() as session:
+            row = await session.get_one(PaperAccountRow, await company.account_id("ravi"))
+            wrong = row.state | {"cash": "1.00"}
+            await session.execute(
+                update(PaperAccountRow)
+                .where(PaperAccountRow.id == row.id)
+                .values(state=wrong)
+                .execution_options(synchronize_session=False)
+            )
+        keys = [(await company.key(name)).own for name in ("ravi", "mira")]
+        bad, good, shared = await check_all(company.client, *keys, FIRST_ORGANISATION)
+        assert (bad.status, good.status) == (JobStatus.FAILED, JobStatus.DONE)
+        assert bad.progress["account"] == await company.account_id("ravi")
+        assert (good.progress["fills"], shared.progress["fills"]) == (1, 0)
+        assert (await shown(company["ravi"]))["state"] == "down"
+        for name in ("mira", "vik"):
+            part = await shown(company[name])
+            assert "found no difference" in part["detail"] and part["state"] != "down"
+
+        # The paper run goes on with the shared account, whatever a trader's says.
+        monkeypatch.setenv("DATABASE_URL", database_url)
+        capsys.readouterr()
+        assert await main(["report"], now=EVENING) == 0
+        out = capsys.readouterr().out
+        assert "Paper account: default-synthetic" in out and "in a row: 1 of 20" in out
 
 
 @pytest.mark.integration

@@ -625,6 +625,8 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/session/company/finish",
         "GET /api/v1/company-settings",
         "POST /api/v1/company-settings",
+        "GET /api/v1/company-settings/paper-accounts",
+        "POST /api/v1/company-settings/paper-accounts",
         "GET /api/v1/company-sign-in",
         "POST /api/v1/company-sign-in",
         "DELETE /api/v1/company-sign-in",

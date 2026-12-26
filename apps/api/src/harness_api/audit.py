@@ -286,6 +286,7 @@ def _is_kind(kind: Kind) -> ColumnElement[bool]:
 async def read_page(
     sessions: Sessions,
     *,
+    without: ColumnElement[bool] | None = None,
     before: int | None,
     limit: int,
     person: str = "",
@@ -294,11 +295,14 @@ async def read_page(
     kind: Kind | None = None,
 ) -> tuple[list[AuditRow], int | None]:
     """Up to ``limit`` rows older than ``before``, newest first, and where the next page starts.
-    Only those of the caller's organisation. The numbers have gaps where others have rows.
+    Only those of the caller's organisation, and none that fits ``without``. The numbers have gaps
+    where others have rows.
 
     ``since`` and ``until`` are days in India, both included.
     """
     query = select(AuditRow).order_by(AuditRow.seq.desc()).limit(limit + 1)
+    if without is not None:
+        query = query.where(not_(without))
     if before is not None:
         query = query.where(AuditRow.seq < before)
     if person.strip():

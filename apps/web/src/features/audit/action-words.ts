@@ -25,6 +25,7 @@ const ACTIONS: Record<string, string> = {
   "trading.active": "Allowed trading again",
   "trading.reset": "Reset the practice account",
   "limits.change": "Changed the risk limits",
+  "limits.company": "Chose who has a practice account, or limited all of them together",
   "limits.load": "Loaded the risk limits",
   "user.add": "Added a user",
   "user.change": "Changed a user",

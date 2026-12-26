@@ -1,7 +1,8 @@
 """What the status page says about the daily check of the caller's paper account.
 
 The worker makes the check (``worker.jobs.paper_day``). Its report is the ``progress`` of a job that
-belongs to the organisation, so nobody else can read it. The status page shows the newest one.
+belongs to the organisation, and with ``OWN`` in its payload it is about one trader's account. The
+status page shows the newest one of the account that the caller trades in, and no colleague's.
 """
 
 from __future__ import annotations
@@ -16,18 +17,20 @@ from harness_api.schemas import StatusPart
 from harness_api.worker.queue import JobStatus
 
 KIND = "paper_day"
+OWN = "own"
 _LATE_AFTER = timedelta(hours=4)
 """After the close. The exchanges publish the day's prices at about 18:00."""
 _CALENDAR = SessionCalendar(assume_weekdays=True)  # only to say that a check is missing
 
 
-async def status_part(sessions: Sessions, now: datetime) -> StatusPart:
-    """The newest check of the caller's organisation, in words for a customer."""
-    ended = (JobStatus.DONE, JobStatus.FAILED)
+async def status_part(sessions: Sessions, now: datetime, own: str = "") -> StatusPart:
+    """The newest check, in words for a customer. ``own`` as in ``AccountKey``."""
+    ended, of = (JobStatus.DONE, JobStatus.FAILED), JobRow.payload[OWN].as_string()
     async with sessions() as session:
         row = await session.scalar(
             select(JobRow)
             .where(JobRow.kind == KIND, JobRow.status.in_(ended))
+            .where(of == own if own else of.is_(None))
             .order_by(JobRow.id.desc())  # the id starts with the day
             .limit(1)
         )

@@ -102,6 +102,14 @@ def change_state(
     return StateChange(before, to, actor, reason, cancel)
 
 
+_FREEDOM: dict[TradingState, int] = {"HALTED": 0, "REDUCING": 1, "ACTIVE": 2}
+
+
+def freer(state: TradingState, than: TradingState) -> bool:
+    """Whether ``state`` takes orders that ``than`` doesn't."""
+    return _FREEDOM[state] > _FREEDOM[than]
+
+
 def allows(state: TradingState, side: Side, quantity: int, free: int) -> bool:
     """Whether ``state`` takes a new order. Cancels are always taken.
 
@@ -122,5 +130,6 @@ __all__ = [
     "TradingState",
     "allows",
     "change_state",
+    "freer",
     "require_allowed",
 ]

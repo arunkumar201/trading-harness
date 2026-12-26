@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
+from collections import defaultdict
 from collections.abc import Coroutine, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -105,6 +106,7 @@ from harness_api.store import BacktestStore, ConversationStore
 from harness_api.telemetry import trace_id, traced
 from harness_api.tenancy import across, current_organisation, enter
 from harness_api.timeline import StockTimeline
+from harness_api.trader_accounts import AccountKey
 from harness_api.worker.queue import JobQueue
 from harness_api.world_events import EventStore
 from harness_api.worldmonitor.connector import WorldMonitorConnector
@@ -193,7 +195,8 @@ class Services:
 
     @property
     def paper(self) -> PaperService:
-        """The paper account of the caller's organisation."""
+        """The paper account that the caller's organisation shares. ``papers.mine`` is the one that
+        the caller trades in, which can be another."""
         return self.papers.ours()
 
     @property
@@ -329,8 +332,11 @@ async def build_services(
             transport=overrides.core_transport,
         )
 
-    def open_account(organisation: str, *, check_on_use: bool = True) -> PaperService:
-        options = {**paper_options, "organisation": organisation, "check_on_use": check_on_use}
+    gates: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    def open_account(key: AccountKey, *, check_on_use: bool = True) -> PaperService:
+        options = {**paper_options, **key._asdict(), "check_on_use": check_on_use}
+        options["gate"] = gates[key.organisation]
         if not trading:
             return ReadPaperService(sessions, provider, audit, **options)
         if core is not None:
@@ -338,7 +344,13 @@ async def build_services(
         return PaperService(sessions, provider, audit, **options)
 
     # Where there is trading, the first one is checked at the start, before anything is served.
-    papers = PaperAccounts(open_account(FIRST_ORGANISATION, check_on_use=not trading), open_account)
+    papers = PaperAccounts(
+        open_account(AccountKey(FIRST_ORGANISATION), check_on_use=not trading),
+        open_account,
+        sessions,
+        audit,
+        writes=trading and core is None,
+    )
     factory = overrides.provider_factory or prices_from
     pool = BacktestPool(
         factory,
@@ -368,7 +380,7 @@ async def build_services(
             use=partial(billing.use, Meter.BACKTESTS),
         )
     )
-    registry.register(StoredPaperConnector(papers.ours, provider))
+    registry.register(StoredPaperConnector(papers.mine, provider))
     registry.register(worldmonitor)
     registry.switch_off(worldmonitor.name)
     announcements = AnnouncementStore(clock=overrides.clock, samples=provider.synthetic)
@@ -621,7 +633,7 @@ async def build_services(
         worldmonitor=worldmonitor,
         world_events=world_events,
         papers=papers,
-        other_accounts=OtherAccounts(papers, organisations),
+        other_accounts=OtherAccounts(papers),
         backtests=backtests,
         conversations=conversations,
         layouts=LayoutStore(sessions),
@@ -645,7 +657,7 @@ async def build_services(
     if feeding is not None:
         _in_background(services, feeding)
     if trading and core is None and trades is not None:
-        _in_background(services, fill_orders(papers.opened))
+        _in_background(services, fill_orders(papers.trading))
     if alerts is not None:
         await alerts.start()
         watch = ForecastWatch(sessions, alerts, synthetic=provider.synthetic)
