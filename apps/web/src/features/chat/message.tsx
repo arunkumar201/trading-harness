@@ -2,6 +2,7 @@ import { CheckIcon, CopyIcon, PencilIcon, RotateCcwIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useDisplay } from "@/lib/display";
 
 import { AnswerActions } from "./answer-actions";
 import { SentFiles } from "./attachment-list";
@@ -22,6 +23,7 @@ interface MessageProps {
 
 /** Drawn again only when its message object changes, which stops once an answer is finished. */
 export const Message = memo(function Message(props: MessageProps) {
+  useDisplay(); // drawn again when the person chooses another zone or number style
   const { message, isLast, onRetry, onEdit } = props;
   if (message.role === "user") return <Question message={message} onEdit={onEdit} />;
   const { content, tools, state } = message;

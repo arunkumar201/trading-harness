@@ -1,11 +1,31 @@
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 
 import { useApi } from "@/api/context";
 import { listingSearchQuery } from "@/api/queries";
 import type { Listing } from "@/api/types";
 import { useDebounced } from "@/features/screener/use-debounced";
+import { useDisplay } from "@/lib/display";
+import { tickerOf, type Exchange } from "@/lib/instrument";
 
 const NONE: Listing[] = [];
+
+/** The server puts a share's two listings together, NSE first. Here the market this person chose is. */
+function firstMarketFirst(results: readonly Listing[], market: Exchange): Listing[] {
+  const sorted = [...results];
+  for (const [index, listing] of results.entries()) {
+    const next = results[index + 1];
+    if (
+      next?.exchange === market &&
+      listing.exchange !== market &&
+      next.status === listing.status &&
+      tickerOf(next.symbol) === tickerOf(listing.symbol)
+    ) {
+      sorted.splice(index, 2, next, listing);
+    }
+  }
+  return sorted;
+}
 
 /** The server's matches for the words in a search box, asked for once they stand still. */
 export function useListingSearch(text: string) {
@@ -13,14 +33,17 @@ export function useListingSearch(text: string) {
   // The route takes 100 characters at most. A longer question for the assistant is not a stock.
   const typed = text.trim().slice(0, 100);
   const asked = useDebounced(typed, 150);
+  const market = useDisplay((state) => state.market);
   const search = useQuery(listingSearchQuery(api, asked));
   // Only the answer to the words in the box: rows of older words must not take an Enter.
   const current = typed !== "" && asked === typed;
   const data = current ? search.data : undefined;
+  const found = data?.results;
+  const results = useMemo(() => (found ? firstMarketFirst(found, market) : NONE), [found, market]);
   const failed = current && search.isError;
   const directory = data?.directory;
   return {
-    results: data?.results ?? NONE,
+    results,
     synthetic: directory?.synthetic ?? false,
     notSynced: directory?.count === 0 && !directory.synthetic,
     waiting: typed !== "" && !data && !failed,

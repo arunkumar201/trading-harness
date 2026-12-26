@@ -14,7 +14,7 @@ import { SymbolName } from "@/components/symbol-name";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
+import { formatDate, formatDateTime, formatSession, withPlainDates } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
 import { openDrawer } from "@/workspace/drawer-store";
 
@@ -149,7 +149,7 @@ function Report({ runId, report }: { runId: string; report: ResearchReport }) {
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            {formatDateTime(report.created_at)} IST. {!hasModel && "No AI model"}
+            {formatDateTime(report.created_at, { zoneName: true })}. {!hasModel && "No AI model"}
             {hasModel && (
               <>
                 Written by the AI model <bdi>{report.model}</bdi>
@@ -360,7 +360,8 @@ function Claim({ claim, sources, sourceId, claimId }: ClaimProps) {
   );
 }
 
-const dated = ({ as_of }: ResearchSource): string => (as_of ? formatDate(as_of) : "no date given");
+const dated = ({ as_of }: ResearchSource): string =>
+  as_of ? formatSession(as_of) : "no date given";
 
 function Source({ source, number, id }: { source: ResearchSource; number: number; id: string }) {
   const href = safeUrl(source.url);

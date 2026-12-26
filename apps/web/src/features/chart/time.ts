@@ -1,4 +1,5 @@
 import type { Timeframe } from "@/api/types";
+import { IST, useDisplay } from "@/lib/display";
 
 /** Bar times are Unix seconds. Quote times are Unix milliseconds. */
 export const DAY = 86_400;
@@ -79,9 +80,14 @@ const DATE_CLOCK = utc({
 /** Order follows TickMarkType in lightweight-charts: year, month, day, time, time with seconds. */
 const TICKS = [YEAR, MONTH, DAY_OF_MONTH, CLOCK, CLOCK];
 
+/** The chart shows the exchange's time to everyone, and names it for a reader in another zone. */
+const zoneNote = (): string => (useDisplay.getState().zone === IST ? "" : " IST");
+
 /** Both take chart time, which already carries the IST offset. */
 export const formatTick = (chartTime: number, type: number): string =>
   (TICKS[type] ?? CLOCK).format(chartTime * 1000);
 
 export const formatCrosshairTime = (chartTime: number, timeframe: Timeframe): string =>
-  (isIntraday(timeframe) ? DATE_CLOCK : FULL_DATE).format(chartTime * 1000);
+  isIntraday(timeframe)
+    ? DATE_CLOCK.format(chartTime * 1000) + zoneNote()
+    : FULL_DATE.format(chartTime * 1000);

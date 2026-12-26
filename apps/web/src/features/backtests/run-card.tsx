@@ -8,7 +8,7 @@ export function RunCard({ run }: { run: BacktestRun }) {
   const card = run.report.run_card;
   const rows = [
     ...setupOf(run.report).map(({ name, value }) => [name, value]),
-    ["Run at", `${formatDateTime(run.created_at)} IST`],
+    ["Run at", `${formatDateTime(run.created_at, { zoneName: true })}`],
     ["Run id", run.id],
     ...(card ? [["Result hash", card.result_hash]] : []),
   ];

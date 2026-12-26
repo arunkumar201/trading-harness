@@ -1,5 +1,6 @@
 import { readLayout, readLayouts } from "../layout";
 import type {
+  DisplayChoice,
   Layout,
   NamedWatchlist,
   SavedScreen,
@@ -64,6 +65,13 @@ export const workspaceState = object<WorkspaceState>({
           presets: list(text),
           sort: text,
           descending: flag,
+        }),
+      ),
+      display: nullable(
+        object<DisplayChoice>({
+          time_zone: nullable(text),
+          numbers: nullable(oneOf(["indian", "western"])),
+          first_market: nullable(oneOf(["NSE", "BSE"])),
         }),
       ),
     }),

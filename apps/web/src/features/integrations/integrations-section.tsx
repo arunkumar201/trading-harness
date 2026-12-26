@@ -4,6 +4,7 @@ import { useIntegrationList } from "@/api/queries";
 import type { Integration } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Input } from "@/components/ui/input";
+import { zoneTitle } from "@/lib/display";
 import { formatDateTime } from "@/lib/format";
 
 import { IntegrationDrawer } from "./integration-drawer";
@@ -73,7 +74,7 @@ function IntegrationTable({ integrations, onOpen }: TableProps) {
             Licence
           </th>
           <th scope="col" className="hidden @3xl:table-cell">
-            Last check, IST
+            Last check, {zoneTitle()}
           </th>
         </tr>
       </thead>

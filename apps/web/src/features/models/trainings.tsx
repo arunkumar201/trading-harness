@@ -5,6 +5,7 @@ import type { ModelTraining } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
+import { zoneTitle } from "@/lib/display";
 import { formatDateTime } from "@/lib/format";
 
 import { FEATURES, JOB_STATES, sessions } from "./words";
@@ -30,7 +31,7 @@ export function Trainings({ trainings, onOpen }: Props) {
         <caption className="px-2.5 pt-2 pb-1 text-left font-medium">Trainings</caption>
         <thead>
           <tr>
-            <th scope="col">Asked for, IST</th>
+            <th scope="col">Asked for, {zoneTitle()}</th>
             <th scope="col">Forecast</th>
             <th scope="col">State</th>
             <th scope="col">

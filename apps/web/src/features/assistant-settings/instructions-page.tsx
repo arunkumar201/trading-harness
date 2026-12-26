@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { formatQuantity } from "@/lib/format";
 
 const MOST_CHARS = 4000;
 
@@ -133,7 +134,7 @@ function Limit(props: {
         onChange={(event) => props.onChange(event.target.value)}
       />
       <p id={`${props.id}-most`} className="text-xs text-muted-foreground">
-        Empty uses the most allowed, {props.most.toLocaleString("en-IN")}.
+        Empty uses the most allowed, {formatQuantity(props.most)}.
       </p>
     </div>
   );

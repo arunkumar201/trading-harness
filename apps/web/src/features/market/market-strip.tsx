@@ -7,7 +7,7 @@ import { SampleBadge } from "@/components/sample-badge";
 import { STRIP, STRIP_NAME, STRIP_VALUE } from "@/components/stat-strip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatPercent, formatQuantity } from "@/lib/format";
+import { formatPercent, formatQuantity, formatSession } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { ChangePct } from "./change";
@@ -58,7 +58,7 @@ export function MarketStrip() {
         />
       )}
       <span className="ml-auto flex shrink-0 items-center gap-2 text-muted-foreground max-lg:order-1">
-        {meta && (meta.as_of ? `Close of ${formatDate(meta.as_of)}` : "No session yet")}
+        {meta && (meta.as_of ? `Close of ${formatSession(meta.as_of)}` : "No session yet")}
         {meta?.synthetic && !saidAbove && <SampleBadge label="Sample" />}
       </span>
     </section>

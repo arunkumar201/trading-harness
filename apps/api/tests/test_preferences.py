@@ -218,6 +218,7 @@ def workspace(**changes: Any) -> dict[str, Any]:
                 "descending": False,
             }
         ],
+        "display": {"time_zone": "Europe/London", "numbers": "western", "first_market": "BSE"},
     } | changes
 
 
@@ -257,9 +258,22 @@ LIST = {"name": "Banks", "symbols": []}
         {"columns": {"screener": ["last"] * 51}},
         {"arrangement": {"sections": {}, "sizes": {"columns": {"left": 101}}}},
         {"password": "hunter2"},
+        {"display": {"time_zone": "Mars/Olympus"}},
+        {"display": {"time_zone": "America"}},
+        {"display": {"time_zone": "../../etc/passwd"}},
+        {"display": {"numbers": "roman"}},
+        {"display": {"first_market": "NYSE"}},
     ],
 )
 async def test_refuses_what_is_not_a_workspace(client: Client, changes: dict[str, Any]) -> None:
     reply = await client.post(WORKSPACE, json={"workspace": workspace(**changes), "version": 0})
     assert (reply.status_code, reply.json()["error"]["code"]) == (422, "invalid_request")
     assert (await client.get(WORKSPACE)).json()["workspace"] is None
+
+
+async def test_a_workspace_from_before_the_display_takes_the_companys(client: Client) -> None:
+    old = workspace()
+    del old["display"]
+    saved = await client.post(WORKSPACE, json={"workspace": old, "version": 0})
+    assert saved.status_code == 200
+    assert (await client.get(WORKSPACE)).json()["workspace"]["display"] is None

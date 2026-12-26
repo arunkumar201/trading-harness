@@ -1,7 +1,7 @@
 import { useAccount } from "@/api/queries";
 import type { Position } from "@/api/types";
 import { ExportButton } from "@/components/export-button";
-import { csvTime, type Column } from "@/lib/csv";
+import { csvTime, csvTimeTitle, type Column } from "@/lib/csv";
 import { exchangeOf, tickerOf } from "@/lib/instrument";
 import { useFeed } from "@/live/hooks";
 
@@ -31,7 +31,7 @@ const COLUMNS: readonly Column<Row>[] = [
     title: "Unrealised P&L (INR)",
     value: ({ position, last }) => rupees(last * position.quantity - costOf(position)),
   },
-  { title: "Exported (IST)", value: ({ at }) => csvTime(at) },
+  { title: csvTimeTitle("Exported"), value: ({ at }) => csvTime(at) },
   { title: "Prices", value: ({ prices }) => prices },
   { title: "Money", value: () => "Paper" },
 ];
