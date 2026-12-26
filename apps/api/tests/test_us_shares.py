@@ -237,6 +237,15 @@ async def test_one_account_buys_in_both_and_each_share_has_its_currency(desk: Cl
     assert abs(curve["total_return"]["value"] or 0) < 0.01  # the dollars are no profit
 
 
+@pytest.mark.parametrize("symbol", ["NYSE:BRK.B", "NYSE:", "NASDAQ:A B"])
+async def test_a_name_that_no_us_share_can_have_is_an_unknown_one(
+    desk: Client, symbol: str
+) -> None:
+    for more in ({}, {"order_type": "LIMIT", "price": "50"}):
+        ticket = {"symbol": symbol, "side": "BUY", "quantity": 1} | more
+        assert code(await desk.post(ORDERS, json=ticket)) == (404, "unknown_symbol")
+
+
 async def test_the_stop_button_stops_both(desk: Client) -> None:
     for symbol in (INDIAN, US):
         assert (await buy(desk, symbol))["status"] == "OPEN"
