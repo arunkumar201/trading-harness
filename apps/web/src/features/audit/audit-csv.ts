@@ -1,12 +1,12 @@
 import type { AuditEntry } from "@/api/types";
-import { csvTime, type Column } from "@/lib/csv";
+import { csvTime, csvTimeTitle, type Column } from "@/lib/csv";
 import { orderName } from "@/lib/order-words";
 
 import { actionWords, actorWords, userWords } from "./action-words";
 
 export const AUDIT_COLUMNS: readonly Column<AuditEntry>[] = [
   { title: "Entry", value: ({ seq }) => seq },
-  { title: "Time (IST)", value: ({ at }) => csvTime(at) },
+  { title: csvTimeTitle("Time"), value: ({ at }) => csvTime(at) },
   { title: "Who", value: ({ actor }) => actorWords(actor) },
   { title: "What", value: ({ action }) => actionWords(action) },
   { title: "About user", value: userWords },

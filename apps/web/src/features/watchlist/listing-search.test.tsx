@@ -1,7 +1,8 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import type { Listing, ListingSearch } from "@/api/types";
+import { INDIA, useDisplay } from "@/lib/display";
 import { renderPanel } from "@/test/render";
 import { CommandPalette } from "@/workspace/command-palette";
 import { closePalette } from "@/workspace/palette-store";
@@ -41,6 +42,7 @@ const late = (result: ListingSearch) =>
   );
 
 beforeEach(() => {
+  useDisplay.setState(INDIA);
   usePreferences.setState(usePreferences.getInitialState(), true);
   closePalette();
 });
@@ -77,6 +79,24 @@ it("shows only what the server returns, in its order, and Enter takes the first"
   await screen.findByRole("option", { name: /^ZED/, selected: true });
   await user.keyboard("{Enter}");
   expect(usePreferences.getState().symbol).toBe("ZED");
+});
+
+it("puts a share's listing on the person's first market before its other one", async () => {
+  await openPalette(
+    late(answer([listing("ZED", "Zed"), listing("TCS", "Tata"), listing("BSE:TCS", "Tata")])),
+  );
+  enter("t");
+  expect((await stocks()).map((option) => option.textContent)).toEqual([
+    "ZED NSEZed",
+    "TCS NSETata",
+    "TCS BSETata",
+  ]);
+  act(() => useDisplay.setState({ market: "BSE" }));
+  expect((await stocks()).map((option) => option.textContent)).toEqual([
+    "ZED NSEZed",
+    "TCS BSETata",
+    "TCS NSETata",
+  ]);
 });
 
 it("cancels the request for words that were typed over", async () => {

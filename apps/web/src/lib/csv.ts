@@ -1,11 +1,12 @@
 /** Tables as CSV files that Excel, Google Sheets and LibreOffice open as they are. */
 
-import { IST } from "./format";
+import { IST, useDisplay, zoneTitle } from "./display";
 
 export type Cell = string | number | null | undefined;
 
 export interface Column<Row> {
-  title: string;
+  /** A function where it depends on what the person chose. */
+  title: string | (() => string);
   value: (row: Row) => Cell;
 }
 
@@ -26,7 +27,7 @@ function field(cell: Cell): string {
 
 export function toCsv<Row>(columns: readonly Column<Row>[], rows: readonly Row[]): string {
   const lines = [
-    columns.map(({ title }) => field(title)),
+    columns.map(({ title }) => field(typeof title === "string" ? title : title())),
     ...rows.map((row) => columns.map(({ value }) => field(value(row)))),
   ];
   return lines.map((line) => `${line.join(",")}\r\n`).join("");
@@ -41,10 +42,15 @@ const inIndia = momentIn(IST);
 const moment = (at: Date, zone: string): string =>
   (zone === IST ? inIndia : momentIn(zone)).format(at);
 
-/** 2026-12-22 14:05:09, in IST unless asked otherwise. The title of the column has to say the zone. */
-export const csvTime = (at: string | null | undefined, zone = IST): string =>
-  at ? moment(new Date(at), zone) : "";
+/** The title of a column of `csvTime`: Placed (IST) */
+export const csvTimeTitle = (what: string) => (): string => `${what} (${zoneTitle()})`;
 
-/** orders-2026-12-22.csv, with today's date in IST unless asked otherwise. */
-export const csvName = (what: string, zone = IST): string =>
+/** 2026-12-22 14:05:09, in the person's zone. Use `csvTimeTitle` for the title, which says the zone. */
+export const csvTime = (
+  at: string | null | undefined,
+  zone = useDisplay.getState().zone,
+): string => (at ? moment(new Date(at), zone) : "");
+
+/** orders-2026-12-22.csv, with today's date in the person's zone. */
+export const csvName = (what: string, zone = useDisplay.getState().zone): string =>
   `${what}-${moment(new Date(), zone).slice(0, 10)}.csv`;

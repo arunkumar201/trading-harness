@@ -1,4 +1,5 @@
 import { csvTime } from "@/lib/csv";
+import { IST } from "@/lib/display";
 
 import type { AuditEntry, AuditFilter, AuditKind, AuditOrder, AuditPage } from "../../types";
 import { isRecord, JsonStore } from "../storage";
@@ -65,7 +66,7 @@ export class SampleAudit {
   ): AuditPage {
     const name = person.trim().toLowerCase();
     const older = this.entries.filter(({ seq, at, actor, action }) => {
-      const day = csvTime(at).slice(0, 10);
+      const day = csvTime(at, IST).slice(0, 10);
       return (
         (before === null || seq < before) &&
         // The sample has one person and no names, so a name finds only what the log calls them.

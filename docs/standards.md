@@ -31,7 +31,7 @@ The rules every person and every agent follows in this repo. CI enforces the one
 1. Live trading is off. No code path sends an order to a real broker.
 2. Every paper order passes the risk limits in code. An AI model can ask for an order, never skip a limit.
 3. Prices, money and quantities in orders and ledgers use `Decimal` or whole paise, never `float`.
-4. Times carry a timezone. Store UTC, show IST, and take trading days from the exchange calendar.
+4. Times carry a timezone. Store UTC, show the zone that the person chose (IST at first), and take trading days from the exchange calendar. Deadlines and trading hours name the exchange's time.
 5. A backtest only sees data that existed at that moment.
 6. Sample and stale data are marked in the API and on the screen.
 7. The path that handles live prices makes no AI call and no blocking call.

@@ -231,7 +231,7 @@ export function IntegrationDrawer({ integration: listed, onClose }: Props) {
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {detail}
-                    {checked_at && ` Checked ${formatDateTime(checked_at)} IST.`}
+                    {checked_at && ` Checked ${formatDateTime(checked_at, { zoneName: true })}.`}
                   </span>
                 </li>
               ))}
@@ -246,7 +246,8 @@ export function IntegrationDrawer({ integration: listed, onClose }: Props) {
           {integration.updated_by && integration.updated_at && (
             <p className="text-xs text-muted-foreground">
               Last changed by {actorWords(integration.updated_by)},{" "}
-              {formatDateTime(integration.updated_at)} IST. The Activity panel has every change.
+              {formatDateTime(integration.updated_at, { zoneName: true })}. The Activity panel has
+              every change.
             </p>
           )}
         </div>

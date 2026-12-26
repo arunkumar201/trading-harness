@@ -7,7 +7,7 @@ import type { NewsPart } from "./use-news";
 
 /** A plain date has no time of day, and showing one would invent it. */
 const formatAsOf = (value: string): string =>
-  value.includes("T") ? `${formatDateTime(value)} IST` : formatDate(value);
+  value.includes("T") ? `${formatDateTime(value, { zoneName: true })}` : formatDate(value);
 
 /** Where the list comes from, how old each part is and which parts are made up. */
 export function SourceLine({

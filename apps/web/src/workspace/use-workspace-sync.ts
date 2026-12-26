@@ -11,7 +11,7 @@ import { readTabs } from "./layouts/layout";
 import { applySizes } from "./layouts/sizes";
 import { PINNED_TABS, usePreferences } from "./preferences";
 import { DEFAULT_ARRANGEMENT, readArrangement } from "./sections";
-import { mergeSettings, NO_SETTINGS, sameSettings } from "./shared-settings";
+import { mergeSettings, NO_SETTINGS, sameSettings, sharedOf } from "./shared-settings";
 
 const EVERY_MS = 60_000;
 /** Several changes in a row are saved as one. */
@@ -58,7 +58,12 @@ export function useWorkspaceSync(): void {
   const client = useQueryClient();
   const { data: account, dataUpdatedAt } = useQuery(savedWorkspace(api));
   const mine = usePreferences(
-    useShallow(({ columns, watchlists, screens }) => ({ columns, watchlists, screens })),
+    useShallow(({ columns, watchlists, screens, display }) => ({
+      columns,
+      watchlists,
+      screens,
+      display,
+    })),
   );
   const arranged = usePreferences(
     useShallow(({ sections, dockPinned, sizes, isArranged }) => ({
@@ -103,10 +108,8 @@ export function useWorkspaceSync(): void {
     const theirs = account.workspace;
     const { settingsSaved } = usePreferences.getState();
     const { sections, dockPinned, isArranged } = arranged;
-    const show = theirs ? mergeSettings(settingsSaved ?? NO_SETTINGS, mine, theirs) : mine;
-    const base = theirs
-      ? { columns: theirs.columns, watchlists: theirs.watchlists, screens: theirs.screens }
-      : NO_SETTINGS;
+    const base = theirs ? sharedOf(theirs) : NO_SETTINGS;
+    const show = theirs ? mergeSettings(settingsSaved ?? NO_SETTINGS, mine, base) : mine;
     if (!sameSettings(show, mine)) usePreferences.setState(show);
     if (!settingsSaved || !sameSettings(base, settingsSaved)) {
       usePreferences.setState({ settingsSaved: base });
