@@ -477,6 +477,27 @@ def test_an_indian_order_can_be_checked_while_a_us_one_waits_in_a_market_that_cl
     assert account.to_state() == state
 
 
+def test_a_us_share_that_can_get_no_more_prices_holds_up_no_start() -> None:
+    """Nasdaq has no holiday list for 2027, so nobody can trade there. ``core`` asks this at each
+    start, and stops an account that lacks a price."""
+    nasdaq, start = "NASDAQ:COBALTYN", date(2026, 12, 29)
+    days = [start + timedelta(days=n) for n in (0, 1, 2, 3, 6)]
+    week = Week(dict.fromkeys(days, 1500.0))
+    week.now = datetime(2026, 12, 30, 12, tzinfo=IST)
+    account = week.account()
+    for symbol in (IN, US, nasdaq):
+        order(account, symbol, 1)
+    week.now = datetime(2027, 1, 5, 12, tzinfo=IST)
+    assert [p.symbol for p in account.snapshot().positions] == [IN, nasdaq, US]
+    assert account.unpriced() == []
+    # One that still trades and has no new price is found as ever.
+    monday = datetime(2027, 1, 4, 12, tzinfo=IST)
+    late = american_markets(lambda: min(week.now, monday - timedelta(days=5)))
+    state = json.loads(json.dumps(account.to_state()))
+    behind = PaperAccount.from_state(state, week.india, **(week.options() | {"abroad": late}))
+    assert behind.unpriced() == [US]
+
+
 def test_a_stop_needs_neither_us_prices_nor_a_rate() -> None:
     week = Week()
     account = week.account()

@@ -1640,11 +1640,25 @@ class PaperAccount:
 
     def unpriced(self) -> list[str]:
         """Stocks held that have no price an order could be checked against now. Those of a market
-        that is closed to the account are left out, because none can be ordered."""
+        abroad that is closed to the account, or has no more days, are left out: none can be
+        ordered, and no price will come."""
         self.refresh()
         now = self._now()
-        held = [s for s in sorted(self._book.positions) if not self._is_closed(s)]
+        held = [s for s in sorted(self._book.positions) if self._goes_on(now, s)]
         return [s for s in held if not self._is_fresh(now, s) or self._quote(s) is None]
+
+    def _goes_on(self, now: datetime, symbol: str) -> bool:
+        """False for a share abroad whose market is closed to the account, or has no holiday list
+        for its next session."""
+        if not (code := self._code(symbol)):
+            return True
+        if (market := self._market(symbol)) is None:
+            return False
+        try:
+            market.rules.calendar.add_sessions(now.astimezone(US_MARKETS[code].time_zone).date(), 1)
+        except ToolError:
+            return False
+        return True
 
     def _is_fresh(self, now: datetime, symbol: str) -> bool:
         """Whether the newest session of its market is recent enough by the clock."""
