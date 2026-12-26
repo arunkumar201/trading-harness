@@ -35,6 +35,7 @@ import { useResearchReport, useResearchRuns } from "@/api/research-queries";
 import { useRefusal } from "@/api/roles";
 import { useAlertNotifications, useHasServerAlerts, useServerAlerts } from "@/api/tool-queries";
 import type { Broker, OrderView, ServerAlert } from "@/api/types";
+import { MoneyPair } from "@/components/money-pair";
 import {
   CloseNote,
   LiveChange,
@@ -68,14 +69,17 @@ import {
   formatIn,
   formatInr,
   formatInrWhole,
+  formatMoney,
   formatPercent,
   formatPrice,
+  formatPriceIn,
   formatQuantity,
   formatUnits,
   toneClass,
 } from "@/lib/format";
-import { exchangeOf, labelOf } from "@/lib/instrument";
+import { exchangeOf, isIndian, labelOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
+import { rateOf } from "@/lib/purse";
 import {
   canCancel,
   orderName,
@@ -293,10 +297,13 @@ function SymbolDetail({
 
       <Section title="Regime & 5-session forecast">
         <dl className="divide-y rounded-lg border px-3 py-1">
-          <StatRow
-            label="Market regime"
-            value={regime ? `${regime.state} (${formatPercent(regime.trend_pct)})` : "Loading…"}
-          />
+          {/* It is worked out from Indian shares, and says nothing about others. */}
+          {isIndian(symbol) && (
+            <StatRow
+              label="Market regime"
+              value={regime ? `${regime.state} (${formatPercent(regime.trend_pct)})` : "Loading…"}
+            />
+          )}
           {topForecast ? (
             <>
               <StatRow
@@ -334,19 +341,33 @@ function SymbolDetail({
         </Button>
       </Section>
 
-      <Section title="What happened">
-        <StockTimeline symbol={symbol} />
-      </Section>
+      {isIndian(symbol) && (
+        <Section title="What happened">
+          <StockTimeline symbol={symbol} />
+        </Section>
+      )}
 
       {position && (
         <Section title="Paper position">
           <dl className="divide-y rounded-lg border px-3 py-1">
             <StatRow label="Quantity" value={formatQuantity(position.quantity)} />
-            <StatRow label="Average price" value={formatInr(position.average_price)} />
-            <StatRow label="Market value" value={formatInr(position.market_value)} />
+            <StatRow
+              label="Average price"
+              value={formatMoney(position.average_price, position.currency)}
+            />
+            <StatRow
+              label="Market value"
+              value={
+                <MoneyPair
+                  value={position.market_value}
+                  currency={position.currency}
+                  rate={account && rateOf(account, position.currency)}
+                />
+              }
+            />
             <StatRow
               label="Unrealised P&L"
-              value={formatInr(position.unrealised_pnl)}
+              value={formatMoney(position.unrealised_pnl, position.currency)}
               tone={toneClass(toNumber(position.unrealised_pnl))}
             />
           </dl>
@@ -461,10 +482,10 @@ function OrderDetail({
           label="Quantity"
           value={`${formatQuantity(order.filled_quantity)} / ${formatQuantity(order.quantity)}`}
         />
-        <StatRow label="Limit price" value={formatPrice(order.price)} />
-        <StatRow label="Trigger price" value={formatPrice(order.trigger_price)} />
-        <StatRow label="Average fill" value={formatInr(order.average_price)} />
-        <StatRow label="Charges" value={formatInr(order.charges)} />
+        <StatRow label="Limit price" value={formatPriceIn(order.currency, order.price)} />
+        <StatRow label="Trigger price" value={formatPriceIn(order.currency, order.trigger_price)} />
+        <StatRow label="Average fill" value={formatMoney(order.average_price, order.currency)} />
+        <StatRow label="Charges" value={formatMoney(order.charges, order.currency)} />
         <StatRow label={`Placed (${zoneTitle()})`} value={formatDateTime(order.placed_at)} />
         <StatRow label={`Filled (${zoneTitle()})`} value={formatDateTime(order.filled_at)} />
         <StatRow label="Session" value={sessionText(order) ?? "–"} />

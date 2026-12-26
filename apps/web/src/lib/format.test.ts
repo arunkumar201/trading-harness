@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 
 import {
+  currencyName,
+  currencySign,
   formatAge,
   formatCompact,
   formatDate,
@@ -9,7 +11,9 @@ import {
   formatInr,
   formatInrWhole,
   formatMoney,
+  formatOpening,
   formatPrice,
+  formatPriceIn,
   formatSignedInr,
   formatTime,
   formatUnits,
@@ -169,4 +173,22 @@ it("shows a rate in the decimals of its currency, up to four, and any code witho
   expect(formatIn("USDT", "1234.5", { signed: true })).toBe("+USDT\u00a01,234.50");
   // A loss too small to show has no minus.
   expect(["-0.00", "-0.00001"].map((value) => formatIn("USD", value))).toEqual(["$0.00", "$0.00"]);
+});
+
+it("writes a price bare for rupees and with its sign for any other currency", () => {
+  expect([formatPriceIn("INR", "1300"), formatPriceIn("USD", "41.2")]).toEqual([
+    "1,300.00",
+    "$41.20",
+  ]);
+  expect([currencySign("INR"), currencySign("USD"), currencyName("USD")]).toEqual([
+    "₹",
+    "$",
+    "US Dollar (USD)",
+  ]);
+});
+
+it("tells opening hours in the reader's time, with the exchange's behind", () => {
+  const opens = "2026-11-27T09:30:00-05:00";
+  expect(formatOpening(opens, "America/New_York")).toBe("27 Nov, 20:00 IST (27 Nov, 09:30 EST)");
+  expect(formatOpening("2026-11-27T09:15:00+05:30", "Asia/Kolkata")).toBe("27 Nov, 09:15 IST");
 });

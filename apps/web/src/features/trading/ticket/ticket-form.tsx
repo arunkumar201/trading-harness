@@ -9,7 +9,8 @@ import {
   type Side,
 } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { exchangeOf } from "@/lib/instrument";
+import { currencySign } from "@/lib/format";
+import { currencyOf, exchangeOf, isIndian } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
 import { tickSize } from "@/lib/tick";
 import { cn } from "@/lib/utils";
@@ -197,7 +198,8 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
                 onChange={(type) => change(withType(draft, type, readLast(), exchange, least))}
               />
               <p className="text-2xs text-muted-foreground">
-                {typeHelp(draft.type, kind, account.fills_in)}
+                {/* The US has no trades during the day here, whatever the hour in India. */}
+                {typeHelp(draft.type, kind, isIndian(symbol) ? account.fills_in : "CLOSE")}
               </p>
             </div>
             <NumberField
@@ -232,7 +234,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
             {needsTrigger(draft.type) && (
               <NumberField
                 label="Trigger price"
-                unit={`₹, steps of ${step.toFixed(2)}`}
+                unit={`${currencySign(currencyOf(symbol))}, steps of ${step.toFixed(2)}`}
                 inputMode="decimal"
                 value={draft.trigger}
                 error={errors?.trigger}
@@ -243,7 +245,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
             {needsPrice(draft.type) && (
               <NumberField
                 label="Limit price"
-                unit={`₹, steps of ${step.toFixed(2)}`}
+                unit={`${currencySign(currencyOf(symbol))}, steps of ${step.toFixed(2)}`}
                 inputMode="decimal"
                 value={draft.price}
                 error={errors?.price}

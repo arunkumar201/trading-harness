@@ -1,5 +1,5 @@
 import { useQueryState } from "nuqs";
-import { useId, useMemo } from "react";
+import { useCallback, useId, useMemo } from "react";
 
 import { useAccount } from "@/api/queries";
 import type { AccountSnapshot } from "@/api/types";
@@ -8,11 +8,13 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states"
 import { SortHeader } from "@/components/sort-header";
 import { formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
+import { rupeesFor, wholeEquity } from "@/lib/purse";
 import { cn } from "@/lib/utils";
 import { useWatchSymbols } from "@/live/hooks";
 import { useMediaQuery } from "@/workspace/use-media-query";
 
 import { AccountSummary } from "../account/account-figures";
+import { percentOf, toPaise } from "../account/paise";
 import { HOLDINGS_SORT_PARAM } from "../url-params";
 import { holdingClass, shownHoldings, sortHoldings } from "./columns";
 import { TotalsBar } from "./live-cells";
@@ -49,7 +51,10 @@ function PositionsTable({ account }: { account: AccountSnapshot }) {
   const chosen = useColumns("holdings");
   const columns = useMemo(() => shownHoldings(chosen), [chosen]);
   const [sort, setSort] = useQueryState("holdings_sort", HOLDINGS_SORT_PARAM);
-  const rows = useMemo(() => sortHoldings(positions, sort), [positions, sort]);
+  const { total } = account;
+  const rupees = useCallback((currency: string) => rupeesFor({ total }, currency) ?? 0, [total]);
+  const rows = useMemo(() => sortHoldings(positions, sort, rupees), [positions, sort, rupees]);
+  const whole = toPaise(wholeEquity(account));
   useWatchSymbols(positions.map((position) => position.symbol));
 
   if (!positions.length) {
@@ -104,7 +109,7 @@ function PositionsTable({ account }: { account: AccountSnapshot }) {
               <PositionRow
                 key={position.symbol}
                 position={position}
-                equity={account.equity}
+                share={percentOf(toPaise(position.market_value) * rupees(position.currency), whole)}
                 columns={columns}
                 isChosen={chosen !== null}
                 noteId={noteId}

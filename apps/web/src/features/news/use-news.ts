@@ -1,6 +1,6 @@
 import { useApi } from "@/api/context";
 import { useAnnouncementFeed, useEvents, useImpacts, useInstruments } from "@/api/queries";
-import { tickerOf } from "@/lib/instrument";
+import { isIndian, tickerOf } from "@/lib/instrument";
 import { usePreferences, watchedIn } from "@/workspace/preferences";
 
 import { impactsOn, newestFirst, type NewsEntry, type Tickers } from "./entries";
@@ -76,7 +76,9 @@ export function useNews({ view, stocks, category, severity, country }: Options):
   // Sorted where it is sent, so moving a stock up in the watchlist doesn't ask for the news again.
   const watched = [...new Set(watchlist.map(tickerOf))];
   const sector = sectorOf(stocks);
-  const inSector = (instruments.data?.instruments ?? []).filter((stock) => stock.sector === sector);
+  const inSector = (instruments.data?.instruments ?? []).filter(
+    ({ sector: own, symbol }) => own === sector && isIndian(symbol),
+  );
   const waitsForSector = sector !== null && instruments.isPending;
   const sectorError = sector !== null && !instruments.data ? instruments.error : null;
   const retrySector = () => {

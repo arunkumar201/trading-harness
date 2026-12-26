@@ -1,5 +1,5 @@
 import type { ScreenerRow } from "@/api/types";
-import { compareKeys, exchangeOf, tickerOf, type Exchange } from "@/lib/instrument";
+import { compareKeys, exchangeOf, tickerOf, type IndianExchange } from "@/lib/instrument";
 import type { SortBy } from "@/lib/sort-param";
 
 /** A row with the two distances traders read, worked out once per snapshot. */
@@ -112,7 +112,7 @@ export const PRESETS: readonly Preset[] = [
 
 export interface Filters {
   /** Null shows both exchanges, so most companies twice. */
-  exchange: Exchange | null;
+  exchange: IndianExchange | null;
   text: string;
   sector: string | null;
   presets: readonly PresetId[];
@@ -136,7 +136,7 @@ export function togglePreset(active: readonly PresetId[], id: PresetId): PresetI
 }
 
 /** The stocks a search starts from. */
-export const listedOn = (items: readonly ScreenerItem[], exchange: Exchange | null) =>
+export const listedOn = (items: readonly ScreenerItem[], exchange: IndianExchange | null) =>
   exchange ? items.filter(({ symbol }) => exchangeOf(symbol) === exchange) : items;
 
 export function filterItems(items: readonly ScreenerItem[], filters: Filters): ScreenerItem[] {

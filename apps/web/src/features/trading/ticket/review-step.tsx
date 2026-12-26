@@ -3,8 +3,8 @@ import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 
 import type { AccountSnapshot, OrderTicket } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { formatInr, formatQuantity } from "@/lib/format";
-import { exchangeOf, tickerOf } from "@/lib/instrument";
+import { currencyName, formatMoney, formatQuantity } from "@/lib/format";
+import { currencyOf, exchangeOf, tickerOf } from "@/lib/instrument";
 import { orderName, SIDE_WORD } from "@/lib/order-words";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +25,7 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
   const paperId = useId();
   const place = useRef<HTMLButtonElement>(null);
   useEffect(() => place.current?.focus(), []);
+  const currency = currencyOf(ticket.symbol);
   const inactive = isPending || blocked;
   const backOnEscape = (event: KeyboardEvent) => {
     if (event.key === "Escape" && !isPending) onBack();
@@ -47,9 +48,14 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
           <Line name="Symbol" value={tickerOf(ticket.symbol)} />
           <Line name="Exchange" value={exchangeOf(ticket.symbol)} />
           <Line name="Type" value={ticket.order_type} />
-          {ticket.price !== null && <Line name="Limit price" value={formatInr(ticket.price)} />}
+          {(account.total || currency !== "INR") && (
+            <Line name="Paid in" value={currencyName(currency)} />
+          )}
+          {ticket.price !== null && (
+            <Line name="Limit price" value={formatMoney(ticket.price, currency)} />
+          )}
           {ticket.trigger_price !== null && (
-            <Line name="Trigger price" value={formatInr(ticket.trigger_price)} />
+            <Line name="Trigger price" value={formatMoney(ticket.trigger_price, currency)} />
           )}
         </dl>
         <div className="border-t pt-2">

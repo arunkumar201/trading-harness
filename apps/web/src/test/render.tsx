@@ -42,6 +42,8 @@ export function makeAccount(extra: Partial<AccountSnapshot> = {}): AccountSnapsh
     realised_pnl: "0.00",
     unrealised_pnl: "0.00",
     charges_paid: "0.00",
+    balances: [],
+    total: null,
     positions: [],
     orders: [],
     limits: {

@@ -164,3 +164,10 @@ describe("watching", () => {
     expect(useAlerts.getState().notify).toBe(false);
   });
 });
+
+it("offers no alert on a US share, which has no live price", () => {
+  usePreferences.setState({ symbol: "NYSE:HARBYLUX" });
+  renderPanel(<App />);
+  expect(screen.getByText(/^There are no alerts on HARBYLUX NYSE,/)).toBeVisible();
+  expect(screen.queryByRole("form", { name: "New alert" })).toBeNull();
+});

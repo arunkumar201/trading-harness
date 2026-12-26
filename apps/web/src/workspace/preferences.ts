@@ -12,6 +12,7 @@ import type {
   Side,
   Timeframe,
 } from "@/api/types";
+import { countryOf, type Country } from "@/lib/instrument";
 import { INTEGRATION_TABS, type IntegrationTab } from "@/features/integrations/panels";
 import type { PortfolioView } from "@/features/trading/url-params";
 
@@ -148,6 +149,12 @@ export const watchedIn = ({
   openList,
 }: Pick<Preferences, "watchlist" | "watchlists" | "openList">): string[] =>
   watchlists.find(({ name }) => name === openList)?.symbols ?? watchlist;
+
+/** What to show of a market: the first of its shares on the watchlist, or of all with a price. */
+export const shareOf = (country: Country, priced: readonly string[]): string | undefined => {
+  const there = priced.filter((symbol) => countryOf(symbol) === country);
+  return watchedIn(usePreferences.getState()).find((symbol) => there.includes(symbol)) ?? there[0];
+};
 
 /** The same change for the first watchlist and for a named one. */
 export const changeWatched =

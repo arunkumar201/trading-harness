@@ -4,6 +4,7 @@ import { useAccount, useAccountIsSample } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { AccountSnapshot } from "@/api/types";
 import { CloseNote, LiveChangePct, LivePrice, PriceMarks } from "@/components/live-price";
+import { MarketNote } from "@/components/market-state";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { SymbolName } from "@/components/symbol-name";
@@ -73,6 +74,7 @@ export function OrderTicketPanel() {
           <PriceMarks symbol={session.symbol} className="w-full justify-end" />
           <CloseNote symbol={session.symbol} className="w-full text-right text-2xs" />
         </div>
+        <MarketNote symbol={session.symbol} />
         {!saidAbove && <SamplePricesBadge />}
       </header>
       {account.data && account.data.trading_state !== "ACTIVE" && (

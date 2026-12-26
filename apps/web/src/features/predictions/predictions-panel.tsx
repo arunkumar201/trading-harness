@@ -1,5 +1,7 @@
+import { IndianOnly } from "@/components/indian-only";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { sessionsText } from "@/lib/forecast-words";
+import { isIndian } from "@/lib/instrument";
 import { usePreferences } from "@/workspace/preferences";
 
 import { RankingsView } from "./rankings-view";
@@ -19,7 +21,13 @@ export function PredictionsPanel() {
     <div className="@container flex h-full min-h-0 flex-col">
       <Controls />
       {/* Another stock starts at the top, with nothing of the last one open. */}
-      {view === "stock" ? <StockView key={symbol} symbol={symbol} /> : <RankingsView />}
+      {view === "rankings" ? (
+        <RankingsView />
+      ) : isIndian(symbol) ? (
+        <StockView key={symbol} symbol={symbol} />
+      ) : (
+        <IndianOnly symbol={symbol} what="AI view" />
+      )}
     </div>
   );
 }

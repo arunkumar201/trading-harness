@@ -10,6 +10,7 @@ export function orderView(order: StoredOrder): OrderView {
   return {
     id: order.id,
     symbol: order.symbol,
+    currency: "INR",
     side: order.side,
     quantity: order.quantity,
     filled_quantity: order.filled,
@@ -28,17 +29,23 @@ export function orderView(order: StoredOrder): OrderView {
 export function accountView(state: AccountState, prices: PriceSource): AccountSnapshot {
   const equity = equityAt(state, (symbol) => prices.last(symbol));
   const cost = state.holdings.reduce((sum, holding) => sum + holding.cost, 0);
-  return {
+  const rupees = {
     cash: toMoney(state.cash),
     equity: toMoney(equity),
     starting_cash: toMoney(STARTING_CASH),
     realised_pnl: toMoney(state.realised),
     unrealised_pnl: toMoney(equity - state.cash - cost),
     charges_paid: toMoney(state.charges),
+  };
+  return {
+    ...rupees,
+    balances: [{ currency: "INR", ...rupees }],
+    total: null,
     positions: state.holdings.map(({ symbol, quantity, cost }) => {
       const last = prices.last(symbol);
       return {
         symbol,
+        currency: "INR",
         quantity,
         average_price: toMoney(cost / quantity),
         last_price: toMoney(last),

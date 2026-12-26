@@ -1,8 +1,9 @@
 import type { AccountSnapshot, OrderView } from "@/api/types";
-import { formatInr, formatQuantity } from "@/lib/format";
-import { exchangeOf, labelOf } from "@/lib/instrument";
+import { currencySign, formatInr, formatMoney, formatQuantity } from "@/lib/format";
+import { currencyOf, exchangeOf, labelOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
 import { isWaiting } from "@/lib/order-words";
+import { purseOf, rupeesFor, wholeEquity } from "@/lib/purse";
 import { isOnTick, tickSize } from "@/lib/tick";
 
 import { needsPrice, needsTrigger, type Draft, type OrderFields, toOrder } from "./draft";
@@ -27,7 +28,10 @@ const noPrice: PriceOf = () => null;
 
 const remaining = (order: OrderView): number => order.quantity - order.filled_quantity;
 
-/** Cash that waiting buy orders will need. It is still part of the account's cash. */
+/**
+ * Cash that waiting buy orders will need. It is still part of the account's cash. All of them have to
+ * be in one currency: see `purseOf`.
+ */
 export function heldCash(
   { orders }: Pick<AccountSnapshot, "orders">,
   priceOf: PriceOf = noPrice,
@@ -44,7 +48,7 @@ export function heldCash(
 export const freeCash = (account: AccountSnapshot, priceOf: PriceOf = noPrice): number =>
   Math.max(0, toNumber(account.cash) - heldCash(account, priceOf));
 
-/** The most shares cash and limits allow at `price`. */
+/** The most shares cash and limits allow at `price`, which is in the share's own currency. */
 export function maxBuyQuantity(
   account: AccountSnapshot,
   symbol: string,
@@ -52,14 +56,19 @@ export function maxBuyQuantity(
   priceOf: PriceOf = noPrice,
 ): number {
   const { limits } = account;
+  const currency = currencyOf(symbol);
+  const purse = purseOf(account, currency);
+  // The limits are in rupees. Without a rate the backend takes no order at all.
+  const rate = rupeesFor(account, currency);
+  if (rate === null) return 0;
   const held = account.positions.find((position) => position.symbol === symbol);
   const sameStock = account.orders.filter((order) => order.symbol === symbol);
   const waiting = heldCash({ orders: sameStock }, priceOf);
   const room =
-    (toNumber(account.equity) * limits.max_position_pct) / 100 -
+    (toNumber(wholeEquity(account)) * limits.max_position_pct) / 100 / rate -
     toNumber(held?.market_value ?? "0") -
     waiting;
-  const budget = Math.min(freeCash(account, priceOf), toNumber(limits.max_order_value), room);
+  const budget = Math.min(freeCash(purse, priceOf), toNumber(limits.max_order_value) / rate, room);
   return Math.max(0, Math.floor(budget / (price * HEADROOM)));
 }
 
@@ -79,12 +88,14 @@ export function validate(
   const least = toNumber(account.limits.tick_size);
   const step = tickSize(last ?? limit ?? trigger, exchangeOf(symbol), least);
 
+  const sign = currencySign(currencyOf(symbol));
+
   if (needsPrice(draft.type)) {
-    const problem = priceProblem(limit, "limit price", step);
+    const problem = priceProblem(limit, "limit price", step, sign);
     if (problem) errors.price = problem;
   }
   if (needsTrigger(draft.type)) {
-    const problem = priceProblem(trigger, "trigger price", step);
+    const problem = priceProblem(trigger, "trigger price", step, sign);
     if (problem) errors.trigger = problem;
   }
   if (order.order_type === "SL" && !errors.price && !errors.trigger) {
@@ -101,9 +112,14 @@ export function validate(
   return errors;
 }
 
-function priceProblem(price: number | null, name: string, step: number): string | null {
+function priceProblem(
+  price: number | null,
+  name: string,
+  step: number,
+  sign: string,
+): string | null {
   if (price === null) return `Enter a ${name}.`;
-  return isOnTick(price, step) ? null : `Prices move in steps of ₹${step.toFixed(2)}.`;
+  return isOnTick(price, step) ? null : `Prices move in steps of ${sign}${step.toFixed(2)}.`;
 }
 
 function quantityProblem(
@@ -121,12 +137,15 @@ function quantityProblem(
   if (price === null) return null;
   const value = price * order.quantity;
   const { max_order_value: most } = account.limits;
-  if (value > toNumber(most)) {
-    return `This order is worth ${formatInr(value)}. The limit for one order is ${formatInr(most)}.`;
+  const currency = currencyOf(order.symbol);
+  const rupees = value * (rupeesFor(account, currency) ?? 0);
+  if (rupees > toNumber(most)) {
+    const inRupees = currency === "INR" ? "" : `, about ${formatInr(rupees)}`;
+    return `This order is worth ${formatMoney(value, currency)}${inRupees}. The limit for one order is ${formatInr(most)}.`;
   }
-  const cash = freeCash(account, priceOf);
+  const cash = freeCash(purseOf(account, currency), priceOf);
   if (order.side === "BUY" && value > cash) {
-    return `This order needs ${formatInr(value)}. You have ${formatInr(cash)} free.`;
+    return `This order needs ${formatMoney(value, currency)}. You have ${formatMoney(cash, currency)} free.`;
   }
   return null;
 }

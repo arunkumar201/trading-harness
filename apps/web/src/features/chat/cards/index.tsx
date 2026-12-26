@@ -23,7 +23,7 @@ import { TimelineList } from "@/features/timeline/stock-timeline";
 import { useDisplay } from "@/lib/display";
 import { formatDate } from "@/lib/format";
 import { sessionsText } from "@/lib/forecast-words";
-import { labelOf, toKey } from "@/lib/instrument";
+import { currencyOf, labelOf, toKey } from "@/lib/instrument";
 import { useIntents } from "@/workspace/preferences";
 
 import type { ToolCallView } from "../store";
@@ -290,9 +290,10 @@ const withRunId = (result: NonNullable<ToolCallView["result"]>) => ({
 function drawPrices(tool: ToolCallView): Drawn | null {
   const data = read(tool, priceHistory);
   if (!data || data.bars.length < 2) return null;
+  const symbol = toKey(data.symbol);
   return {
-    title: `Prices of ${labelOf(toKey(data.symbol))}`,
-    body: <Chart kind="price" points={data.bars} />,
+    title: `Prices of ${labelOf(symbol)}`,
+    body: <Chart kind="price" currency={currencyOf(symbol)} points={data.bars} />,
   };
 }
 

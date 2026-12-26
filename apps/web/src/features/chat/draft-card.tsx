@@ -5,18 +5,20 @@ import { useApi } from "@/api/context";
 import { useAccount } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { AccountSnapshot, FillsIn, OrderDraft, OrderType } from "@/api/types";
+import { MoneyPair } from "@/components/money-pair";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import {
-  formatInr,
   formatInrWhole,
+  formatMoney,
   formatPercent,
   formatQuantity,
   formatDeadline,
 } from "@/lib/format";
-import { exchangeOf, tickerOf } from "@/lib/instrument";
+import { exchangeOf, isIndian, tickerOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
 import { orderName, outcomeText, SIDE_WORD, statusWord } from "@/lib/order-words";
+import { purseOf, rateOf, rupeesFor, wholeEquity } from "@/lib/purse";
 import { cn } from "@/lib/utils";
 import { useIntents } from "@/workspace/preferences";
 
@@ -140,7 +142,7 @@ function Details({
   atClose: boolean;
   open: boolean;
 }) {
-  const { ticket } = draft;
+  const { ticket, currency } = draft;
   const account = useAccount().data;
   const lines: [string, ReactNode][] = [
     ["Account", "Paper account"],
@@ -153,18 +155,32 @@ function Details({
     ["Order type", TYPE_WORD[ticket.order_type]],
   ];
   if (ticket.trigger_price !== null) {
-    lines.push(["Trigger price", formatInr(ticket.trigger_price)]);
+    lines.push(["Trigger price", formatMoney(ticket.trigger_price, currency)]);
   }
   lines.push(
-    ["Price", ticket.price === null ? "The market price" : `${formatInr(ticket.price)} or better`],
-    ["Value, about", formatInr(draft.estimated_value)],
-    ["Charges, about", formatInr(draft.estimated_charges)],
+    [
+      "Price",
+      ticket.price === null
+        ? "The market price"
+        : `${formatMoney(ticket.price, currency)} or better`,
+    ],
+    [
+      "Value, about",
+      <MoneyPair
+        key="value"
+        value={draft.estimated_value}
+        currency={currency}
+        rate={account && rateOf(account, currency)}
+      />,
+    ],
+    ["Charges, about", formatMoney(draft.estimated_charges, currency)],
     ["Price data", synthetic ? "Sample data, not a real market" : "From the market"],
   );
   // Once it is decided, the account moves on and these would be about another moment.
   if (open) lines.push(...effect(draft, account));
   // The backend never fills at the moment an order is placed. The sample market does.
-  if (atClose) lines.push(["Fills", FILLS[account?.fills_in ?? "CLOSE"]]);
+  if (atClose)
+    lines.push(["Fills", FILLS[(isIndian(ticket.symbol) && account?.fills_in) || "CLOSE"]]);
   // Not in the status line below, which a screen reader would read out each second.
   if (open) lines.push(["Time left", <TimeLeft key="time" until={draft.expires_at} />]);
   return (
@@ -184,29 +200,31 @@ const share = (part: number, of: number): string =>
 
 /** What the order would do to the account. Worked out here to read, and booked nowhere. */
 function effect(
-  { ticket, estimated_value, estimated_charges }: OrderDraft,
+  { ticket, currency, estimated_value, estimated_charges }: OrderDraft,
   account: AccountSnapshot | undefined,
 ): [string, ReactNode][] {
   if (!account || estimated_value === null || estimated_charges === null) {
     return [["Cash after, about", "–"]];
   }
-  const { cash, equity, limits, positions } = account;
+  const { cash, positions } = purseOf(account, currency);
+  const { limits } = account;
   const value = toNumber(estimated_value);
   const isBuy = ticket.side === "BUY";
   const cashAfter = toNumber(cash) + (isBuy ? -value : value) - toNumber(estimated_charges);
-  const lines: [string, ReactNode][] = [
-    ["Cash after, about", formatInr(cashAfter)],
-    [
-      "Order size limit",
-      `${share(value, toNumber(limits.max_order_value))} of ${formatInrWhole(limits.max_order_value)}`,
-    ],
-  ];
+  const lines: [string, ReactNode][] = [["Cash after, about", formatMoney(cashAfter, currency)]];
+  // The limits are in rupees, so without a rate nobody can say what this does to them.
+  const rate = rupeesFor(account, currency);
+  if (rate === null) return lines;
+  lines.push([
+    "Order size limit",
+    `${share(value * rate, toNumber(limits.max_order_value))} of ${formatInrWhole(limits.max_order_value)}`,
+  ]);
   if (isBuy) {
     const held = positions.find(({ symbol }) => symbol === ticket.symbol);
     const after = toNumber(held?.market_value ?? "0") + value;
     lines.push([
       "Of the account after",
-      `${share(after, toNumber(equity))}, limit ${limits.max_position_pct}%`,
+      `${share(after * rate, toNumber(wholeEquity(account)))}, limit ${limits.max_position_pct}%`,
     ]);
   }
   return lines;

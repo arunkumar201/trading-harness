@@ -1,6 +1,6 @@
 import { PanelRightOpenIcon } from "lucide-react";
 
-import { useAccountIsSample, useOverview } from "@/api/queries";
+import { useAccountIsSample, useMarkets, useOverview } from "@/api/queries";
 import type { MarketOverview, Mover } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
@@ -25,6 +25,7 @@ export function MoversPanel() {
   const [view, setView] = useMarketView();
   const { data, error, isRefetchError, refetch } = useOverview();
   const saidAbove = useAccountIsSample();
+  const hasOthers = useMarkets().length > 0;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 border-b px-1.5 py-0.5 text-xs">
@@ -66,6 +67,7 @@ export function MoversPanel() {
             {data.meta.as_of
               ? `Change at the close of ${formatSession(data.meta.as_of)}`
               : "No session yet"}
+            {hasOthers && ", Indian shares only"}
           </p>
         </>
       ) : error ? (

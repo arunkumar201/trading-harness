@@ -78,7 +78,9 @@ function Row({ account }: { account: AccountSnapshot }) {
   return (
     <dl className="flex min-w-0 items-center gap-x-3">
       {FIGURES.map((id) => {
-        const { name, value, note, missing, short } = figures[id];
+        const figure = figures[id];
+        if (!figure) return null;
+        const { name, value, note, missing, short } = figure;
         return (
           <div
             key={id}
@@ -116,12 +118,17 @@ export function AccountSummary({ account }: { account: AccountSnapshot }) {
       className="grid shrink-0 grid-cols-2 gap-px border-b bg-border sm:grid-cols-4"
     >
       {FIGURES.map((id) => {
-        const { name, value, note, missing } = figures[id];
+        const figure = figures[id];
+        if (!figure) return null;
+        const { name, value, note, missing } = figure;
         return (
           <div
             key={id}
             title={note}
-            className={cn("bg-card px-2.5 py-1.5", id === "equity" && "col-span-2")}
+            className={cn(
+              "bg-card px-2.5 py-1.5",
+              (id === "equity" || id === "whole") && "col-span-2",
+            )}
           >
             <dt className="text-2xs text-muted-foreground">{name}</dt>
             <dd className={cn("font-semibold", id === "equity" && "text-xl")}>{value}</dd>

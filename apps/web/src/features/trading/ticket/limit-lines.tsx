@@ -3,7 +3,8 @@ import { useCallback, useSyncExternalStore } from "react";
 import { useRisk } from "@/api/queries";
 import type { AccountSnapshot, OrderTicket } from "@/api/types";
 import { formatInr } from "@/lib/format";
-import { labelOf } from "@/lib/instrument";
+import { currencyOf, labelOf } from "@/lib/instrument";
+import { rupeesFor } from "@/lib/purse";
 import { cn } from "@/lib/utils";
 import { selectLast, useFeed, useQuoteValue } from "@/live/hooks";
 
@@ -37,6 +38,7 @@ export function LimitLines({ order, account }: { order: OrderTicket; account: Ac
       </p>
     );
   }
+  const noRate = rupeesFor(account, currencyOf(order.symbol)) === null;
   const effects = limitEffects(order, account, risk, price, priceOf);
   const loss = risk?.limits.find(({ name }) => name === "max_daily_loss");
   return (
@@ -83,6 +85,12 @@ export function LimitLines({ order, account }: { order: OrderTicket; account: Ac
           ))}
         </tbody>
       </table>
+      {noRate && (
+        <p className="text-xs text-muted-foreground">
+          The limits on money are in rupees, and there is no exchange rate yet to work them out
+          with.
+        </p>
+      )}
       {loss?.used && (
         <p className="text-xs text-muted-foreground">
           Loss this session: {formatInr(loss.used)} of {formatInr(loss.limit)}.

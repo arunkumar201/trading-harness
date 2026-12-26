@@ -8,6 +8,7 @@ import {
   type Offer,
   type PlatformPage,
   ROLES,
+  type UsShares,
 } from "../types";
 import { flag, list, nullable, number, object, oneOf, text } from "./decode";
 
@@ -52,6 +53,8 @@ export const companySettings = object<CompanySettings>({
     }),
   ),
 });
+
+export const usShares = object<UsShares>({ on: flag, available: flag, why_not: nullable(text) });
 
 export const invitationList = object({
   invitations: list(

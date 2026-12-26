@@ -1,16 +1,29 @@
 import type { ReactNode } from "react";
 
 import { useRisk } from "@/api/queries";
-import type { AccountSnapshot, LimitUse } from "@/api/types";
-import { formatInr, formatInrWhole, formatPercent, formatSignedInr, toneClass } from "@/lib/format";
+import type { AccountSnapshot, LimitUse, Money } from "@/api/types";
+import { MoneyPair, WholeAccount } from "@/components/money-pair";
+import { formatInr, formatMoney, formatPercent, toneClass } from "@/lib/format";
+import { currencyOf } from "@/lib/instrument";
+import { rateOf, usePurse } from "@/lib/purse";
 import { useWatchSymbols } from "@/live/hooks";
 import { cn } from "@/lib/utils";
+import { usePreferences } from "@/workspace/preferences";
 
 import { useDayStart } from "./day-start";
 import { percentOf, toPaise, toRupees } from "./paise";
 import { costOf, useLiveHoldings } from "./use-live-holdings";
 
-export const FIGURES = ["equity", "day", "open", "total", "cash", "exposure", "loss"] as const;
+export const FIGURES = [
+  "equity",
+  "whole",
+  "day",
+  "open",
+  "total",
+  "cash",
+  "exposure",
+  "loss",
+] as const;
 export type FigureId = (typeof FIGURES)[number];
 
 export interface Figure {
@@ -29,60 +42,86 @@ export const CLOSE_PCT = 80;
 /**
  * The account at live prices. Every figure is worked out from what the backend sent and the prices on
  * the screen, and one that can't be is `–` with the reason in its note.
+ *
+ * An account with several currencies shows what it has in that of the market on screen. The rest is
+ * about all of it, in rupees, as the backend added it up. Only such an account has `whole`.
  */
-export function useFigures(account: AccountSnapshot): Record<FigureId, Figure> {
-  const { positions } = account;
+export function useFigures(
+  account: AccountSnapshot,
+): Record<Exclude<FigureId, "whole">, Figure> & { whole?: Figure } {
+  const onScreen = usePreferences(({ symbol }) => currencyOf(symbol));
+  const { total, balances } = account;
+  const currency = total ? onScreen : "INR";
+  const purse = usePurse(account, currency);
+  const { positions } = purse;
   useWatchSymbols(positions.map(({ symbol }) => symbol));
   const holdings = useLiveHoldings(positions);
   const start = useDayStart(account);
   const risk = useRisk();
 
-  const cash = toPaise(account.cash);
+  const cash = toPaise(purse.cash);
   const cost = positions.reduce((sum, position) => sum + costOf(position), 0);
   // Cash held for waiting orders is still in `cash`, so nothing is missing or counted twice.
   const equity = cash + holdings;
-  const opened = toPaise(account.starting_cash);
+  const opened = toPaise(purse.starting_cash);
   const before = start.equity === null ? null : toPaise(start.equity);
   const loss = risk.data?.limits.find(({ name }) => name === "max_daily_loss");
+
+  const dayName = total ? "Day P&L, whole account" : "Day P&L";
+  const all = total ? toPaise(total.equity) : equity;
+  const money = (value: Parameters<typeof formatMoney>[0]) => formatMoney(value, currency);
+  const pair = (value: Money | number) => (
+    <MoneyPair value={value} currency={currency} rate={rateOf(account, currency)} whole />
+  );
 
   return {
     equity: {
       name: "Equity",
-      value: formatInrWhole(toRupees(equity)),
-      note: `${formatInr(toRupees(equity))}. Cash and shares at the prices on the screen.`,
+      value: pair(toRupees(equity)),
+      note: `${money(toRupees(equity))}. Cash and shares at the prices on the screen.`,
     },
+    ...(total && {
+      whole: {
+        name: "Whole account",
+        value: <WholeAccount balances={balances} total={total} />,
+        note: "All cash and shares together, in rupees.",
+      },
+    }),
     day:
       start.equity === null || before === null
         ? {
-            name: "Day P&L",
+            name: dayName,
             value: "–",
             note: start.reason ?? "",
             missing: true,
             ...(start.equity === null ? { short: start.short } : {}),
           }
         : {
-            name: "Day P&L",
-            value: <Change paise={equity - before} base={before} />,
+            name: dayName,
+            value: <Change paise={all - before} base={before} currency="INR" />,
             note: `Against ${formatInr(start.equity)} at the last close, after charges.`,
           },
     open: {
       name: "Open P&L",
-      value: <Change paise={holdings - cost} base={cost} />,
+      value: <Change paise={holdings - cost} base={cost} currency={currency} />,
       note: "On the shares held now, before charges.",
     },
     total: {
       name: "Total P&L",
-      value: <Change paise={equity - opened} base={opened} />,
-      note: `Since the account opened with ${formatInr(account.starting_cash)}, after charges.`,
+      value: <Change paise={equity - opened} base={opened} currency={currency} />,
+      note: `Since the account opened with ${money(purse.starting_cash)}, after charges.`,
     },
     cash: {
       name: "Cash",
-      value: formatInrWhole(account.cash),
-      note: `${formatInr(account.cash)}. Part of it can be held for waiting buys.`,
+      value: pair(purse.cash),
+      note: `${money(purse.cash)}. Part of it can be held for waiting buys.`,
     },
     exposure: {
       name: "Exposure",
-      value: formatPercent(percentOf(holdings, equity), { signed: false }),
+      value: formatPercent(
+        total ? percentOf(toPaise(total.holdings), all) : percentOf(holdings, equity),
+        { signed: false },
+      ),
       note: "The shares held, as a part of equity. Waiting buys are not in it.",
     },
     loss: lossFigure(loss, risk.data ? "there" : risk.isError ? "failed" : "loading"),
@@ -117,10 +156,18 @@ function lossFigure(limit: LimitUse | undefined, limits: "loading" | "failed" | 
  * An amount and its share of `base`. The sign says up or down, so colour is never alone. One text, so
  * that a price change touches one part of the page and not two.
  */
-export function Change({ paise, base }: { paise: number; base: number }) {
+export function Change({
+  paise,
+  base,
+  currency,
+}: {
+  paise: number;
+  base: number;
+  currency: string;
+}) {
   return (
     <span className={toneClass(paise)}>
-      {`${formatSignedInr(toRupees(paise))} ${formatPercent(percentOf(paise, base))}`}
+      {`${formatMoney(toRupees(paise), currency, { signed: true })} ${formatPercent(percentOf(paise, base))}`}
     </span>
   );
 }

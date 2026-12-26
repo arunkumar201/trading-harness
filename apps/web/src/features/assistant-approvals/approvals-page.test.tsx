@@ -36,6 +36,7 @@ it("confirms a waiting draft once, and keeps the answer on the page", async () =
   const draft = {
     id: "d1",
     ticket,
+    currency: "INR",
     estimated_value: "7000",
     estimated_charges: "8",
     draft_hash: "h1",
@@ -47,6 +48,7 @@ it("confirms a waiting draft once, and keeps the answer on the page", async () =
     return {
       id: "S-9",
       ...ticket,
+      currency: "INR",
       filled_quantity: 0,
       status: "OPEN",
       average_price: null,
@@ -69,6 +71,7 @@ it("dismisses through the same address as the chat card", async () => {
   const draft = {
     id: "d2",
     ticket,
+    currency: "INR",
     estimated_value: "7000",
     estimated_charges: "8",
     draft_hash: "h2",

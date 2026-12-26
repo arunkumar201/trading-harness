@@ -1,5 +1,5 @@
-import { usePerformance } from "@/api/queries";
-import type { Metric, PaperPerformance } from "@/api/types";
+import { useAccount, usePerformance } from "@/api/queries";
+import type { AccountSnapshot, Metric, PaperPerformance } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import {
   formatDate,
@@ -15,9 +15,12 @@ import { EquityChart } from "./equity-chart";
 const percent = ({ value }: Metric, signed = true) =>
   formatPercent(value === null ? null : value * 100, { signed });
 
+const selectHasDollars = (account: AccountSnapshot) => account.total !== null;
+
 /** How the paper account did since it opened, beside a benchmark. */
 export function PerformancePanel() {
   const { data, error, isRefetchError, refetch } = usePerformance();
+  const hasDollars = useAccount(selectHasDollars).data === true;
   if (!data) {
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
     return <LoadingState label="Loading performance" />;
@@ -63,6 +66,8 @@ export function PerformancePanel() {
           )}
         </div>
         <p className="px-3 py-2 text-xs text-muted-foreground">
+          {hasDollars &&
+            "The whole account in rupees, with its dollars at the exchange rate of each day. "}
           Returns are after charges. Benchmark: {data.benchmark.name}. {data.benchmark.note} Prices:{" "}
           {data.source}.
         </p>

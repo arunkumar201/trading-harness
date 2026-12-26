@@ -6,7 +6,7 @@ import { useRefusal } from "@/api/roles";
 import { type DepthOption, RESEARCH_DEPTHS, type ResearchDepth } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { labelOf } from "@/lib/instrument";
+import { isIndian, labelOf } from "@/lib/instrument";
 import { OpenIntegration, useIntegration } from "@/features/integrations";
 import { formatUsd } from "@/lib/usd";
 import { usePreferences } from "@/workspace/preferences";
@@ -26,7 +26,8 @@ export function StartForm({ onStarted }: { onStarted: (id: string) => void }) {
   const depth = optionOf(asked)?.open === false ? "standard" : asked;
   const chosen = optionOf(depth);
   const isOff = optionOf("standard")?.open === false;
-  const refusal = role ?? (isOff ? (chosen?.reason ?? null) : null);
+  const abroad = isIndian(symbol) ? null : "Research is for Indian shares only. Choose one first.";
+  const refusal = role ?? abroad ?? (isOff ? (chosen?.reason ?? null) : null);
   const [question, setQuestion] = useState("");
   const { mutate, isPending, error } = useStartResearch();
   return (

@@ -1,3 +1,4 @@
+import { EXCHANGES } from "@/lib/instrument";
 import type { Listing, ListingDirectory, ListingLookup, ListingSearch } from "../types";
 import { flag, list, nullable, number, object, oneOf, text } from "./decode";
 import { stockKey } from "./market-shapes";
@@ -5,7 +6,7 @@ import { stockKey } from "./market-shapes";
 const listing = object<Listing>({
   symbol: stockKey,
   name: text,
-  exchange: oneOf(["NSE", "BSE"]),
+  exchange: oneOf(EXCHANGES),
   isin: nullable(text),
   scrip_code: nullable(text),
   // A word this version doesn't know must not pass for a share that trades.

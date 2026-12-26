@@ -7,6 +7,7 @@ import {
   oneOf,
   isoInstant,
   text,
+  withDefault,
 } from "./http/decode";
 import { ORDER_TYPES, type OrderDraft } from "./types";
 
@@ -25,6 +26,7 @@ export const orderDraft = object<OrderDraft>({
     price: nullable(money),
     trigger_price: nullable(money),
   }),
+  currency: withDefault(text, "INR"),
   estimated_value: nullable(money),
   estimated_charges: nullable(money),
   draft_hash: text,

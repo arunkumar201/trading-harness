@@ -2,11 +2,11 @@ import { useId } from "react";
 
 import type { EventLink, LinkedEvent, WorldEvent } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
-import { formatDateTime, formatQuantity } from "@/lib/format";
+import { countryName, formatDateTime, formatQuantity } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
 
 import { EventImpacts } from "./event-impacts";
-import { CATEGORY_LABELS, countryName, SEVERITY_LABELS } from "./event-text";
+import { CATEGORY_LABELS, SEVERITY_LABELS } from "./event-text";
 import { AskButton, Row } from "./row";
 import { StockButton } from "./stock-button";
 

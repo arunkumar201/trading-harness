@@ -1,5 +1,5 @@
 import type { OrderStatus, OrderView, Side, TradingState } from "@/api/types";
-import { formatDate, formatInr, formatQuantity } from "@/lib/format";
+import { formatDate, formatMoney, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 
 export const SIDE_WORD: Record<Side, string> = { BUY: "Buy", SELL: "Sell" };
@@ -63,9 +63,9 @@ export function outcomeText(order: OrderView): string {
     case "REJECTED":
       return order.reason ?? "The order broke a trading rule.";
     case "COMPLETE":
-      return `Filled at ${formatInr(order.average_price)}. Charges ${formatInr(order.charges)}.`;
+      return `Filled at ${formatMoney(order.average_price, order.currency)}. Charges ${formatMoney(order.charges, order.currency)}.`;
     case "PARTIAL":
-      return `${formatQuantity(order.filled_quantity)} filled at ${formatInr(order.average_price)}. The rest is waiting.`;
+      return `${formatQuantity(order.filled_quantity)} filled at ${formatMoney(order.average_price, order.currency)}. The rest is waiting.`;
     case "CANCELLED":
       return order.reason ?? "The order was cancelled.";
     default:

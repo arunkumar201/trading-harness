@@ -1,7 +1,8 @@
 import type { AccountSnapshot, RiskData } from "@/api/types";
-import { formatInr, formatPercent, formatQuantity } from "@/lib/format";
-import { labelOf } from "@/lib/instrument";
+import { formatInr, formatMoney, formatPercent, formatQuantity } from "@/lib/format";
+import { currencyOf, labelOf } from "@/lib/instrument";
 import { isWaiting } from "@/lib/order-words";
+import { rupeesFor, wholeEquity } from "@/lib/purse";
 
 import { percentOf, toPaise, toRupees } from "../account/paise";
 import type { OrderFields } from "./draft";
@@ -17,13 +18,16 @@ export interface LimitEffect {
   over: boolean;
 }
 
-type Known = Pick<AccountSnapshot, "cash" | "positions" | "orders" | "limits">;
+type Known = Pick<AccountSnapshot, "cash" | "equity" | "total" | "positions" | "orders" | "limits">;
 
 const share = (part: number, whole: number) =>
   formatPercent(percentOf(part, whole), { signed: false });
 const percentLimit = (value: number) => `${formatQuantity(value)}%`;
 
-/** Rupees in each stock, in paise: what is held and what waiting buys will add, as the backend counts. */
+/**
+ * What is in each stock, in paise or cents of its own currency: what is held and what waiting buys will
+ * add, as the backend counts.
+ */
 function committed({ positions, orders }: Known, priceOf: PriceOf): Map<string, number> {
   const worth = new Map<string, number>();
   for (const { symbol, quantity, last_price } of positions) {
@@ -39,8 +43,9 @@ function committed({ positions, orders }: Known, priceOf: PriceOf): Map<string, 
 }
 
 /**
- * What the order would do to the limits that depend on its size, at `price` in rupees. This helps the
- * person decide and allows nothing: the backend checks every limit again, with charges.
+ * What the order would do to the limits that depend on its size, at `price` in the share's currency.
+ * This helps the person decide and allows nothing: the backend checks every limit again, with charges.
+ * The limits are in rupees. Only those without money in them are left while there is no rate.
  */
 export function limitEffects(
   order: Pick<OrderFields, "symbol" | "side" | "quantity">,
@@ -51,15 +56,25 @@ export function limitEffects(
 ): LimitEffect[] {
   const { symbol, side, quantity } = order;
   const { limits } = account;
-  const value = quantity * toPaise(price);
+  const currency = currencyOf(symbol);
+  const rate = rupeesFor(account, currency);
+  const cost = quantity * toPaise(price);
+  const value = Math.round(cost * (rate ?? 0));
   const before = committed(account, priceOf);
-  const equity = account.positions.reduce(
-    (sum, item) => sum + item.quantity * toPaise(priceOf(item.symbol) ?? item.last_price),
-    toPaise(account.cash),
-  );
-  const stock = before.get(symbol) ?? 0;
+  // With two currencies the backend's own total counts, because nothing here adds them up.
+  const equity = account.total
+    ? toPaise(wholeEquity(account))
+    : account.positions.reduce(
+        (sum, item) => sum + item.quantity * toPaise(priceOf(item.symbol) ?? item.last_price),
+        toPaise(account.cash),
+      );
+  const stock = Math.round((before.get(symbol) ?? 0) * (rate ?? 0));
   const stockAfter = side === "BUY" ? stock + value : Math.max(0, stock - value);
-  const all = [...before.values()].reduce((sum, item) => sum + item, 0);
+  // The account names only a few of its limits. The rest are in the risk view.
+  const gross = risk?.limits.find(({ name }) => name === "max_gross_exposure_pct");
+  const all = account.total
+    ? (Number(gross?.used ?? 0) * equity) / 100
+    : [...before.values()].reduce((sum, item) => sum + item, 0);
   const allAfter = all - stock + stockAfter;
   const count = before.size;
   const isNew = side === "BUY" && !before.has(symbol);
@@ -70,11 +85,15 @@ export function limitEffects(
   const tooMuch = (part: number, percent: number) =>
     side === "BUY" && part * 100 > equity * percent;
 
-  const effects: LimitEffect[] = [
+  const inRupees = formatInr(toRupees(value));
+  const ofMoney: LimitEffect[] = [
     {
       name: "Value of this order",
       before: null,
-      after: formatInr(toRupees(value)),
+      after:
+        currency === "INR"
+          ? inRupees
+          : `${formatMoney(toRupees(cost), currency)}, about ${inRupees}`,
       limit: formatInr(limits.max_order_value),
       over: value > toPaise(limits.max_order_value),
     },
@@ -86,10 +105,8 @@ export function limitEffects(
       over: tooMuch(stockAfter, limits.max_position_pct),
     },
   ];
-  // The account names only a few of its limits. The rest are in the risk view.
-  const gross = risk?.limits.find(({ name }) => name === "max_gross_exposure_pct");
   if (gross) {
-    effects.push({
+    ofMoney.push({
       name: "All stocks, of equity",
       before: share(all, equity),
       after: share(allAfter, equity),
@@ -97,12 +114,12 @@ export function limitEffects(
       over: tooMuch(allAfter, Number(gross.limit)),
     });
   }
-  effects.push({
+  const stocks: LimitEffect = {
     name: "Stocks held",
     before: formatQuantity(count),
     after: formatQuantity(countAfter),
     limit: formatQuantity(limits.max_open_positions),
     over: isNew && countAfter > limits.max_open_positions,
-  });
-  return effects;
+  };
+  return rate === null ? [stocks] : [...ofMoney, stocks];
 }

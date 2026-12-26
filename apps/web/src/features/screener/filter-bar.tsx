@@ -6,7 +6,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
-import { EXCHANGES } from "@/lib/instrument";
+import { INDIAN_EXCHANGES } from "@/lib/instrument";
 
 import { PRESETS, togglePreset, type Filters, type PresetId, type Sort } from "./screen";
 import { LONGEST_TEXT } from "./url-params";
@@ -53,7 +53,7 @@ export function FilterBar({ filters, sectors, hasDelivery, onChange }: Props) {
         <FilterSelect
           label="Exchange"
           all="All"
-          options={EXCHANGES}
+          options={INDIAN_EXCHANGES}
           value={filters.exchange}
           onChange={(exchange) => onChange({ ...filters, exchange })}
         />

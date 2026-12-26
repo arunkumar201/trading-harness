@@ -1,3 +1,4 @@
+import { isIndian } from "@/lib/instrument";
 import { ApiError, isAbort } from "../client";
 import type { Bar, DataMeta, Quote, QuoteBatch } from "../types";
 import { mapLimit, SYMBOL_CONCURRENCY } from "./async";
@@ -7,7 +8,7 @@ import type { Transport } from "./transport";
 
 /** Long enough to hold two trading days across any run of holidays. */
 const HISTORY_DAYS = 30;
-/** 15:30 in India is 10:00 UTC, all year. */
+/** 15:30 in India is 10:00 UTC, all year. For a share abroad only the day counts, which it keeps. */
 const CLOSE_AFTER_MIDNIGHT_MS = 10 * 60 * 60 * 1000;
 const FRESH_MS = 55_000;
 /** Answers that mean a dash on the watchlist, and nothing wrong. */
@@ -50,6 +51,11 @@ export class DailyQuotes {
     this.transport = transport;
   }
 
+  /** After a change of what the backend has. */
+  forgetUnknown(): void {
+    this.unknown.clear();
+  }
+
   /** Leaves out symbols that fail. Rejects only when none could be read. */
   async load(symbols: readonly string[], signal: AbortSignal): Promise<QuoteBatch> {
     let failure: ApiError | null = null;
@@ -86,6 +92,7 @@ export class DailyQuotes {
       ({ bars, meta }) => {
         const quote = quoteFromDaily(symbol, bars);
         if (quote && !meta.synthetic) quote.source = meta.source;
+        if (quote && meta.synthetic && !isIndian(symbol)) quote.quality = "simulated";
         return { quote, meta, fetchedAt: Date.now() };
       },
       (error: unknown) => {

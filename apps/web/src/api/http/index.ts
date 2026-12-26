@@ -1,3 +1,4 @@
+import { isIndian } from "@/lib/instrument";
 import type { HarnessApi } from "../client";
 import type { DownloadedFile, OrderTicket, RequestBody } from "../types";
 import {
@@ -63,6 +64,7 @@ import {
   marketRegime,
   servicesData,
   stockTimeline,
+  marketsNow,
 } from "./market-shapes";
 import {
   accountSnapshot,
@@ -76,6 +78,7 @@ import {
 import {
   companyLogin,
   companySettings,
+  usShares,
   customer,
   customerList,
   invitationList,
@@ -91,7 +94,7 @@ import {
   platformOverview,
 } from "./platform-shapes";
 import { guideData, statusData } from "./status-shapes";
-import { QuoteSubscription } from "./quote-stream";
+import { CloseSubscription, QuoteSubscription } from "./quote-stream";
 import {
   backtestJobs,
   backtestRules,
@@ -153,6 +156,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   const id = encodeURIComponent;
   const TARGETS = "/api/v1/alert-targets";
   const BROKERS = "/api/v1/brokers";
+  const US_SHARES = "/api/v1/company-settings/us-shares";
   const SKILLS = "/api/v1/assistant/skills";
   const MEMORY = "/api/v1/assistant/memory";
   const MCP_KEYS = "/api/v1/mcp-keys";
@@ -210,6 +214,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       const asked = new URLSearchParams({ symbols: symbols.join(",") });
       return http.json(`/api/v1/market/listings?${asked}`, listingLookup, { signal });
     },
+    getMarkets: async ({ signal } = {}) =>
+      (await http.json("/api/v1/market/markets", marketsNow, { signal })).markets,
     getOverview: ({ signal } = {}) =>
       http.json("/api/v1/market/overview", marketOverview, { signal }),
     getRegime: ({ signal } = {}) => http.json("/api/v1/market/regime", marketRegime, { signal }),
@@ -224,9 +230,15 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     },
     streamQuotes: (symbols, handlers) => {
       if (!symbols.length) return () => {};
-      const subscription = new QuoteSubscription(http, daily, symbols, handlers);
-      void subscription.start();
-      return subscription.stop;
+      const abroad = symbols.filter((symbol) => !isIndian(symbol));
+      const subscription = new QuoteSubscription(http, daily, symbols.filter(isIndian), handlers);
+      const closes = new CloseSubscription(daily, abroad, handlers);
+      if (symbols.length > abroad.length) void subscription.start();
+      if (abroad.length) void closes.start(symbols.length === abroad.length);
+      return () => {
+        subscription.stop();
+        closes.stop();
+      };
     },
 
     getEvents: (limit, { signal, symbols, sector, category, severity, country } = {}) => {
@@ -337,10 +349,14 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: { state, reason } satisfies RequestBody<"TradingStateRequest">,
       }),
-    resetAccount: (startingCash, reason) =>
+    resetAccount: (startingCash, reason, startingDollars) =>
       http.json("/api/v1/paper/reset", accountSnapshot, {
         method: "POST",
-        body: { starting_cash: startingCash, reason } satisfies RequestBody<"ResetAccountRequest">,
+        body: {
+          starting_cash: startingCash,
+          reason,
+          ...(startingDollars !== undefined && { starting_dollars: startingDollars }),
+        } satisfies RequestBody<"ResetAccountRequest">,
       }),
 
     listLayouts: async ({ signal } = {}) =>
@@ -598,6 +614,15 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: settings satisfies RequestBody<"CompanySettingsRequest">,
       }),
+    getUsShares: ({ signal } = {}) => http.json(US_SHARES, usShares, { signal }),
+    setUsShares: async (on) => {
+      const saved = await http.json(US_SHARES, usShares, {
+        method: "POST",
+        body: { on } satisfies RequestBody<"UsSharesRequest">,
+      });
+      daily.forgetUnknown();
+      return saved;
+    },
     removeCompanyLogin: () => http.send("/api/v1/company-sign-in", { method: "DELETE" }),
     listOrganisations: ({ signal } = {}) =>
       http.json("/api/v1/platform/organisations", customerList, { signal }),

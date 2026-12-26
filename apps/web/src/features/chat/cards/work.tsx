@@ -12,9 +12,11 @@ import {
 import { useCreateGoal } from "@/api/goal-queries";
 import { useRefusal } from "@/api/roles";
 import type {
+  AccountBalance,
   AccountSnapshot,
   BacktestMetrics,
   BacktestReport,
+  ExchangeRate,
   ResearchPlan,
   ResearchReport,
   ResearchRun,
@@ -22,18 +24,21 @@ import type {
   ResearchStatus,
   ServerAlert,
 } from "@/api/types";
+import { MoneyPair, WholeAccount } from "@/components/money-pair";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { scheduleText } from "@/features/goals/words";
 import { triggerText } from "@/lib/alert-trigger";
 import {
+  currencyName,
   formatDateTime,
   formatInr,
+  formatMoney,
   formatPercent,
   formatPrice,
+  formatPriceIn,
   formatQuantity,
-  formatSignedInr,
   toneClass,
   withPlainDates,
 } from "@/lib/format";
@@ -41,6 +46,7 @@ import { indiaDay } from "@/lib/india-day";
 import { labelOf, toKey } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
 import { isWaiting, orderName, statusWord } from "@/lib/order-words";
+import { rateOf } from "@/lib/purse";
 import { cn } from "@/lib/utils";
 
 import { answerProposal, useProposals } from "../proposal";
@@ -90,35 +96,83 @@ const POSITIONS: readonly Column<AccountSnapshot["positions"][number]>[] = [
     cell: ({ symbol }) => <SymbolName symbol={symbol} className="font-medium" />,
   },
   { head: "Shares", cell: ({ quantity }) => formatQuantity(quantity), isNumber: true },
-  { head: "Average", cell: (row) => formatPrice(row.average_price), isNumber: true },
-  { head: "Value", cell: (row) => formatInr(row.market_value), isNumber: true },
+  {
+    head: "Average",
+    cell: (row) => formatPriceIn(row.currency, row.average_price),
+    isNumber: true,
+  },
+  { head: "Value", cell: (row) => formatMoney(row.market_value, row.currency), isNumber: true },
   {
     head: "Profit or loss",
-    cell: ({ unrealised_pnl }) => (
-      <span className={toneClass(toNumber(unrealised_pnl))}>{formatSignedInr(unrealised_pnl)}</span>
+    cell: ({ unrealised_pnl, currency }) => (
+      <span className={toneClass(toNumber(unrealised_pnl))}>
+        {formatMoney(unrealised_pnl, currency, { signed: true })}
+      </span>
     ),
     isNumber: true,
   },
 ];
 
+/** What there is in one currency. */
+function BalanceStats({
+  balance,
+  currency,
+  rate,
+}: {
+  balance: Omit<AccountBalance, "currency">;
+  currency: string;
+  rate: ExchangeRate | undefined;
+}) {
+  const profit = toNumber(balance.equity) - toNumber(balance.starting_cash);
+  return (
+    <Stats
+      items={[
+        [
+          "Worth now",
+          <MoneyPair key="equity" value={balance.equity} currency={currency} rate={rate} />,
+        ],
+        [
+          "Since the start",
+          <span key="profit" className={toneClass(profit)}>
+            {formatMoney(profit, currency, { signed: true })}
+          </span>,
+        ],
+        ["Cash", formatMoney(balance.cash, currency)],
+        ["Charges paid", formatMoney(balance.charges_paid, currency)],
+      ]}
+    />
+  );
+}
+
 export function AccountView({ data }: { data: AccountSnapshot }) {
   const waiting = data.orders.filter(({ status }) => isWaiting(status));
-  const profit = toNumber(data.equity) - toNumber(data.starting_cash);
+  const { total, balances } = data;
   return (
     <>
-      <Stats
-        items={[
-          ["Worth now", formatInr(data.equity)],
-          [
-            "Since the start",
-            <span key="profit" className={toneClass(profit)}>
-              {formatSignedInr(profit)}
-            </span>,
-          ],
-          ["Cash", formatInr(data.cash)],
-          ["Charges paid", formatInr(data.charges_paid)],
-        ]}
-      />
+      {total ? (
+        <>
+          <Stats
+            items={[
+              ["Whole account", <WholeAccount key="whole" balances={balances} total={total} />],
+            ]}
+          />
+          {balances.map((balance) => (
+            <section
+              key={balance.currency}
+              aria-label={currencyName(balance.currency)}
+              className="border-t"
+            >
+              <BalanceStats
+                balance={balance}
+                currency={balance.currency}
+                rate={rateOf(data, balance.currency)}
+              />
+            </section>
+          ))}
+        </>
+      ) : (
+        <BalanceStats balance={data} currency="INR" rate={undefined} />
+      )}
       {data.positions.length > 0 && (
         <div className="border-t">
           <Table

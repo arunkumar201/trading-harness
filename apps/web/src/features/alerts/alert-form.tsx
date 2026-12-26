@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { labelOf } from "@/lib/instrument";
+import { isIndian, labelOf } from "@/lib/instrument";
 import { useFeed, useQuoteValue } from "@/live/hooks";
 
 export interface AlertChoice<Id extends string> {
@@ -75,8 +75,19 @@ interface Props<Id extends string> {
 
 const selectHasPrice = (quote: Quote | undefined) => (quote ? 1 : 0);
 
-/** Starts from the price when it opens, or from the first one to come. Later ticks don't change what is typed. */
+/** A US share has no live price to watch, only the last close. */
 export function AlertForm<Id extends string>(props: Props<Id>) {
+  if (isIndian(props.symbol)) return <Form {...props} />;
+  return (
+    <p role="note" className="border-b px-2.5 py-2 text-xs text-muted-foreground">
+      There are no alerts on {labelOf(props.symbol)}, because US shares have no live prices here.
+      Choose an Indian share to add one.
+    </p>
+  );
+}
+
+/** Starts from the price when it opens, or from the first one to come. Later ticks don't change what is typed. */
+function Form<Id extends string>(props: Props<Id>) {
   const { symbol, choices, startLevel, onAdd, seed = null, adding = false, failure = null } = props;
   const { refusal = null } = props;
   const { quotes } = useFeed();

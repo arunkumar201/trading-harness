@@ -3,7 +3,8 @@
 Prices end on a fixed day, so the run is the same on any date. A test writes a command to stdin:
 ``next-session`` closes one more trading day, ``expire`` ages every login past its end, and ``idle``
 leaves each 45 seconds until it ends for lack of use. ``STOCKS`` in the environment is how many
-stocks there are, for a test that needs more than the sample companies.
+stocks there are, for a test that needs more than the sample companies. ``NOW``, such as
+``2026-11-26T11:00`` in India, starts it at another moment, with prices up to the session before.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
-from harness.calendar import IST
+from harness.calendar import IST, sample_calendar
 from harness.domain import Instrument
 from harness.market import SyntheticProvider
 from harness_api.app import create_app
@@ -30,8 +31,6 @@ from harness_api.settings import Settings
 from harness_api.worker.jobs import backtest_jobs
 from harness_api.worker.queue import JobQueue
 from harness_api.worker.runner import JobRunner
-
-FIRST_SESSION = date(2026, 12, 18)
 
 
 class Demo(SyntheticProvider):
@@ -47,13 +46,16 @@ class Demo(SyntheticProvider):
 
 
 class Clock:
-    """Starts after the close of the prices' last day and runs on from there."""
+    """Starts at a moment and runs on from there."""
 
-    def __init__(self) -> None:
-        self.set(FIRST_SESSION)
+    def __init__(self, now: datetime) -> None:
+        self._start(now)
 
     def set(self, day: date) -> None:
-        self._offset = datetime(day.year, day.month, day.day, 16, tzinfo=IST) - datetime.now(IST)
+        self._start(datetime(day.year, day.month, day.day, 16, tzinfo=IST))
+
+    def _start(self, now: datetime) -> None:
+        self._offset = now - datetime.now(IST)
 
     def __call__(self) -> datetime:
         return datetime.now(IST) + self._offset
@@ -102,13 +104,15 @@ def with_backtest_worker(app: FastAPI) -> None:
 
 def main() -> None:
     port, database = int(sys.argv[1]), Path(sys.argv[2])
-    provider = Demo(FIRST_SESSION, stocks=int(os.environ.get("STOCKS", "0")))
-    clock = Clock()
+    now = datetime.fromisoformat(os.environ.get("NOW", "2026-12-18T16:00")).replace(tzinfo=IST)
+    last = sample_calendar().last_completed_session(now)
+    provider = Demo(last, stocks=int(os.environ.get("STOCKS", "0")))
+    clock = Clock(now)
     app = create_app(
         Settings(database_url=f"sqlite:///{database}"),
         Overrides(
             provider=provider,
-            provider_factory=partial(SyntheticProvider, end=FIRST_SESSION),
+            provider_factory=partial(SyntheticProvider, end=last),
             clock=clock,
         ),
     )

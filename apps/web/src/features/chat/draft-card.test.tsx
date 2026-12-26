@@ -6,6 +6,7 @@ import { createSampleApi } from "@/api/sample";
 import { useAccount } from "@/api/queries";
 import type { ChatEvent, OrderDraft, OrderView, ToolResult } from "@/api/types";
 import { makeAccount, renderPanel } from "@/test/render";
+import { makeDollarAccount, US } from "@/test/two-markets";
 import { useIntents } from "@/workspace/preferences";
 
 import { ChatPanel, resetChat } from ".";
@@ -27,6 +28,7 @@ const draftOf = (changes: Partial<OrderDraft> = {}): OrderDraft => ({
     price: "3500",
     trigger_price: null,
   },
+  currency: "INR",
   estimated_value: "35000",
   estimated_charges: "41.65",
   draft_hash: "h1",
@@ -37,6 +39,7 @@ const draftOf = (changes: Partial<OrderDraft> = {}): OrderDraft => ({
 const orderOf = (changes: Partial<OrderView> = {}): OrderView => ({
   id: "S-4",
   symbol: "TCS",
+  currency: "INR",
   side: "BUY",
   quantity: 10,
   filled_quantity: 10,
@@ -376,4 +379,25 @@ it("drafts and then trades on the sample account", async () => {
   await user.click(button(/^Confirm/));
   await waitFor(() => expect(status()).toHaveTextContent(/^Filled/));
   expect((await api.getAccount()).orders).toHaveLength(before + 1);
+});
+
+it("writes an order for a US share in dollars, with rupees beside its value", async () => {
+  const ticket = { ...draftOf().ticket, symbol: US, price: "49.50" };
+  const draft = draftOf({
+    ticket,
+    currency: "USD",
+    estimated_value: "495.00",
+    estimated_charges: "0.35",
+  });
+  await ask({ kind: "api", getAccount: async () => makeDollarAccount() }, draft);
+  const found = screen.getByRole("group", { name: "Paper order: Buy 10 HARBYLUX NYSE" });
+  const line = (name: string) => within(found).getByText(name).nextSibling;
+  await waitFor(() => expect(line("Value, about")).toHaveTextContent("$495.00 ≈ ₹42,075"));
+  expect(line("Price")).toHaveTextContent("$49.50 or better");
+  expect(line("Charges, about")).toHaveTextContent("$0.35");
+  expect(line("Cash after, about")).toHaveTextContent("$9,004.65");
+  // ₹42,075 of the limit of ₹2,00,000, and $995 of an account worth ₹18,50,000.
+  expect(line("Order size limit")).toHaveTextContent("21.04% of ₹2,00,000");
+  expect(line("Of the account after")).toHaveTextContent("4.57%, limit 25%");
+  expect(line("Fills")).toHaveTextContent("At the next session's close or later");
 });

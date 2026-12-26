@@ -114,6 +114,10 @@ export type CompanyLoginChange = Api["CompanyLoginRequest"];
 /** Where the company is and what it trades: the defaults of everyone there. */
 export type CompanySettings = Required<Api["CompanySettingsView"]>;
 export type CompanySettingsChange = Api["CompanySettingsRequest"];
+/** Whether the company has made-up US shares beside the Indian ones. */
+export type UsShares = From<"UsSharesView", "on" | "available" | "why_not">;
+/** A market that the company has, and whether it is open. Times are UTC. */
+export type MarketNow = From<"MarketNow", keyof Api["MarketNow"]>;
 /** What the provider added to the address of the page that the browser came back to. */
 export interface CompanyAnswer {
   organisation: string;
@@ -1093,6 +1097,7 @@ export interface OrderView extends From<
   "OrderView",
   | "id"
   | "symbol"
+  | "currency"
   | "side"
   | "quantity"
   | "filled_quantity"
@@ -1125,6 +1130,8 @@ export type OrderPage = From<"OrderList", "next_cursor", { orders: OrderView[] }
 export interface OrderDraft {
   id: string;
   ticket: Omit<OrderTicket, "client_order_id">;
+  /** Of the prices and the estimates. */
+  currency: string;
   estimated_value: Money | null;
   estimated_charges: Money | null;
   /** Names the order as shown. Confirm sends it back, so a changed draft is never placed. */
@@ -1145,10 +1152,14 @@ export interface OrderChange {
   trigger_price?: Money;
 }
 
-/** Shares bought today can't be sold until the next session (T+1): see `sellable_quantity`. */
+/**
+ * An Indian share bought today can't be sold until the next session (T+1): see `sellable_quantity`.
+ * Every amount is in `currency`.
+ */
 export type Position = From<
   "PositionView",
   | "symbol"
+  | "currency"
   | "quantity"
   | "average_price"
   | "last_price"
@@ -1166,7 +1177,25 @@ export type RiskLimits = From<
 /** Every limit, as an admin edits and sends back the whole set. `version` is the one it came from. */
 export type LimitSet = From<"RiskLimits-Output", keyof Api["RiskLimits-Output"]>;
 
-/** `realised_pnl` and `unrealised_pnl` are before charges. The newest order comes first. */
+/** Rupees for one unit of `currency`, and where that is from. */
+export type ExchangeRate = From<"RateView", "currency" | "rate" | "as_of" | "source" | "synthetic">;
+
+/** What an account has in one currency. */
+export type AccountBalance = From<
+  "BalanceView",
+  | "currency"
+  | "cash"
+  | "equity"
+  | "starting_cash"
+  | "realised_pnl"
+  | "unrealised_pnl"
+  | "charges_paid"
+>;
+
+/**
+ * `realised_pnl` and `unrealised_pnl` are before charges. The newest order comes first. The amounts
+ * of the account itself are its rupees alone.
+ */
 export type AccountSnapshot = From<
   "AccountSnapshot",
   | "cash"
@@ -1184,6 +1213,14 @@ export type AccountSnapshot = From<
     fills_in?: FillsIn;
     /** When the account last started again. Null when it never did. */
     reset_at?: string | null;
+    /** One for each currency, rupees first. */
+    balances: AccountBalance[];
+    /** Everything together. Null with rupees alone. Only the backend adds currencies up. */
+    total: From<
+      "TotalView",
+      "currency" | "equity" | "cash" | "holdings",
+      { rates: ExchangeRate[] }
+    > | null;
     positions: Position[];
     orders: OrderView[];
     limits: RiskLimits;

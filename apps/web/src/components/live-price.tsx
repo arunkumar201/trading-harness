@@ -3,11 +3,13 @@ import { useEffect, useRef } from "react";
 import type { Quote } from "@/api/types";
 import {
   formatSession,
+  formatMoney,
   formatPercent,
-  formatPrice,
+  formatPriceIn,
   formatSignedPrice,
   toneOfText,
 } from "@/lib/format";
+import { currencyOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import {
   selectChange,
@@ -51,7 +53,7 @@ export function LivePrice({ symbol, className }: LiveProps) {
 
   return (
     <span ref={element} className={cn("-mx-0.5 rounded-xs px-0.5", className)}>
-      {formatPrice(last)}
+      {formatPriceIn(currencyOf(symbol), last)}
     </span>
   );
 }
@@ -62,7 +64,12 @@ export function LiveChangePct({ symbol, className }: LiveProps) {
 }
 
 export function LiveChange({ symbol, className }: LiveProps) {
-  const text = formatSignedPrice(useQuoteValue(symbol, selectChange));
+  const change = useQuoteValue(symbol, selectChange);
+  const currency = currencyOf(symbol);
+  const text =
+    currency === "INR"
+      ? formatSignedPrice(change)
+      : formatMoney(change, currency, { signed: true });
   return <span className={cn(toneOfText(text), className)}>{text}</span>;
 }
 

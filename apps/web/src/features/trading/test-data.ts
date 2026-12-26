@@ -3,6 +3,7 @@ import type { OrderTicket, OrderView, Position } from "@/api/types";
 export function makePosition(extra: Partial<Position> = {}): Position {
   const position = {
     symbol: "RELIANCE",
+    currency: "INR",
     quantity: 10,
     average_price: "100",
     last_price: "100",
@@ -22,6 +23,7 @@ export function makeOrder(extra: Partial<OrderView> = {}): OrderView {
   return {
     id: "order-1",
     symbol: "RELIANCE",
+    currency: "INR",
     side: "BUY",
     quantity: 10,
     filled_quantity: 0,

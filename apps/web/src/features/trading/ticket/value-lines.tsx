@@ -1,6 +1,9 @@
 import type { AccountSnapshot } from "@/api/types";
-import { formatInr } from "@/lib/format";
+import { MoneyPair } from "@/components/money-pair";
+import { formatMoney } from "@/lib/format";
+import { currencyOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
+import { rateOf, usePurse } from "@/lib/purse";
 import { cn } from "@/lib/utils";
 import { selectLast, useQuoteValue } from "@/live/hooks";
 
@@ -22,8 +25,10 @@ export function ValueLines({
   const last = useQuoteValue(order.symbol, selectLast);
   const price = referencePrice(order, last);
   const value = price !== null && order.quantity > 0 ? price * order.quantity : null;
-  const held = useHeldCash(account);
-  const free = Math.max(0, toNumber(account.cash) - held);
+  const currency = currencyOf(order.symbol);
+  const purse = usePurse(account, currency);
+  const held = useHeldCash(purse);
+  const free = Math.max(0, toNumber(purse.cash) - held);
   const after = value === null ? null : free + (order.side === "BUY" ? -value : value);
 
   return (
@@ -32,16 +37,18 @@ export function ValueLines({
         <dt className="text-muted-foreground">
           {order.order_type === "MARKET" ? "Order value, about" : "Order value"}
         </dt>
-        <dd className="text-right text-base font-semibold">{formatInr(value)}</dd>
+        <dd className="text-right text-base font-semibold">
+          <MoneyPair value={value} currency={currency} rate={rateOf(account, currency)} />
+        </dd>
         <dt className="text-muted-foreground">Free cash after</dt>
         <dd className={cn("text-right", after !== null && after < 0 && "text-destructive")}>
-          {formatInr(after)}
+          {formatMoney(after, currency)}
         </dd>
       </dl>
       {!(brief && held === 0) && (
         <p className="text-2xs text-muted-foreground">
           {!brief && "Charges are added when the order fills. "}
-          {held > 0 && `${formatInr(held)} is held for waiting orders.`}
+          {held > 0 && `${formatMoney(held, currency)} is held for waiting orders.`}
         </p>
       )}
     </div>

@@ -3,8 +3,14 @@ import type { ForecastModel, ForecastRankings, RankedForecast } from "@/api/type
 import { NotAdvice } from "@/components/not-advice";
 import { SymbolName } from "@/components/symbol-name";
 import { formatChance, formatReturn, sessionsText, shortRecord } from "@/lib/forecast-words";
-import { formatSession, formatInr, formatPrice, formatQuantity } from "@/lib/format";
-import { toKey } from "@/lib/instrument";
+import {
+  formatSession,
+  formatMoney,
+  formatPrice,
+  formatPriceIn,
+  formatQuantity,
+} from "@/lib/format";
+import { currencyOf, toKey } from "@/lib/instrument";
 import { plainReading } from "@/lib/reading-words";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -26,12 +32,16 @@ const trendText = (trend: Trend): string =>
 const levels = (prices: readonly number[]): string => prices.map(formatPrice).join(", ") || "None";
 
 export function QuoteView({ data }: { data: ReturnType<typeof quoteView> }) {
+  const currency = currencyOf(toKey(data.symbol));
   return (
     <Stats
       items={[
-        ["Price", formatInr(data.price)],
+        ["Price", formatMoney(data.price, currency)],
         ["Since the last close", <Change key="change" value={data.change_pct} />],
-        ["Low to high today", `${formatPrice(data.low)} to ${formatPrice(data.high)}`],
+        [
+          "Low to high today",
+          `${formatPriceIn(currency, data.low)} to ${formatPriceIn(currency, data.high)}`,
+        ],
         ["Volume", formatQuantity(data.volume_traded)],
       ]}
     />

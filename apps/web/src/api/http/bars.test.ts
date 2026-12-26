@@ -119,6 +119,14 @@ describe("intraday bars", () => {
     });
   });
 
+  it("are refused for a US share without asking, because it has daily prices only", async () => {
+    const { fetch, paths } = fakeBackend(() => json({}));
+    await expect(createHttpApi({ fetch }).getBars("NYSE:HARBYLUX", "5m")).rejects.toMatchObject({
+      code: "unsupported_timeframe",
+    });
+    expect(paths()).toEqual([]);
+  });
+
   it("are refused for a different interval or a time with no offset", async () => {
     const other = setup(() => intraday("2026-12-21T09:15:00Z", "1d"));
     await expect(other.api.getBars("TCS", "5m")).rejects.toMatchObject({

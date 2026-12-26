@@ -19,7 +19,7 @@ import { isWaiting } from "@/lib/order-words";
 import { ORDER_FILTERS, ORDERS_PARAM, type OrderFilter } from "../url-params";
 import { allOrders } from "./all-orders";
 import { ChangeOrder } from "./change-order";
-import { ORDER_COLUMNS } from "./order-csv";
+import { MIXED_ORDER_COLUMNS, ORDER_COLUMNS } from "./order-csv";
 import { OrderRow } from "./order-row";
 
 const ROW_HEIGHT = 48;
@@ -44,12 +44,14 @@ const FILTERS: Record<
 };
 
 const selectOrders = (account: AccountSnapshot) => account.orders;
+const selectMixed = (account: AccountSnapshot) => account.total !== null;
 const selectReset = (account: AccountSnapshot) => account.reset_at ?? null;
 
 export function OrdersPanel() {
   const api = useApi();
   const { data: live, isError, isRefetchError, error, refetch } = useAccount(selectOrders);
   const { data: resetAt } = useAccount(selectReset);
+  const { data: isMixed } = useAccount(selectMixed);
   const history = useOrderHistory();
   const [filter, setFilter] = useQueryState("orders", ORDERS_PARAM);
   const refusal = useRefusal("trader", "Cancelling orders");
@@ -102,7 +104,7 @@ export function OrdersPanel() {
           <ExportButton
             what={filter === "all" ? "orders" : `${filter} orders`}
             fileName={filter === "all" ? "orders" : `orders-${filter}`}
-            columns={ORDER_COLUMNS}
+            columns={isMixed ? MIXED_ORDER_COLUMNS : ORDER_COLUMNS}
             load={loadAll}
             disabled={!shown.length && !hasMore(filter)}
           />
