@@ -901,3 +901,21 @@ it("sends the dollars of a reset only when there are some, and reads rupees from
     reason: "x",
   });
 });
+
+it("reads a US share from the list of shares", async () => {
+  const listing = {
+    symbol: "NYSE:HARBYLUX",
+    name: "Harbylux Foods",
+    exchange: "NYSE",
+    isin: null,
+    scrip_code: null,
+    status: "listed",
+    has_prices: true,
+    last_price_date: "2026-12-18",
+  };
+  const directory = { source: null, as_of: null, count: 1, synthetic: true };
+  const found = { results: [listing], directory };
+  expect(await apiFor(found).api.searchListings("harbylux")).toEqual(found);
+  const looked = { listings: [listing], invented: [], directory };
+  expect(await apiFor(looked).api.getListings(["NYSE:HARBYLUX"])).toEqual(looked);
+});
