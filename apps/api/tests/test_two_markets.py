@@ -12,6 +12,7 @@ from harness.calendar import IST
 from harness.charges import NoRates
 from harness.intraday import OpenSession, Trade
 from harness.money import money
+from harness.orders import OrderTicket
 from harness.paper import (
     CURRENCIES_VERSION,
     MARKETS_VERSION,
@@ -462,6 +463,18 @@ def test_a_market_that_closes_again_holds_up_nothing(
     assert statuses(account)[0] == (IN, "COMPLETE")
     assert account.set_kill_switch(True, "Lunch").trading_state == "HALTED"
     assert account.reconcile() == []
+
+
+def test_an_indian_order_can_be_checked_while_a_us_one_waits_in_a_market_that_closed() -> None:
+    """The chat drafts an order without a use of the account that would cancel the US one first."""
+    week = Week()
+    account = week.account()
+    order(account, US, 5)
+    state = json.loads(json.dumps(account.to_state()))
+    account = PaperAccount.from_state(state, week.india, **(week.options() | {"abroad": {}}))
+    checked = account.preview(OrderTicket(symbol=IN, side="BUY", quantity=1))
+    assert (checked.allowed, checked.currency) == (True, "INR")
+    assert account.to_state() == state
 
 
 def test_a_stop_needs_neither_us_prices_nor_a_rate() -> None:

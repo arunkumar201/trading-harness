@@ -276,6 +276,13 @@ async def test_switched_off_again_the_us_share_stays_and_waits(desk: Client) -> 
     assert done["balances"][1]["starting_cash"] == "10000.00"  # no second gift
 
 
+async def test_the_chat_drafts_an_indian_order_after_the_switch_goes_off(desk: Client) -> None:
+    await buy(desk, US)
+    assert (await desk.post(SWITCH, json={"on": False})).json()["on"] is False
+    (drafted,) = [e[1] for e in await desk.ask(f"buy 10 {INDIAN}") if e[0] == "tool_end"]
+    assert drafted["ok"] is True, drafted
+
+
 async def test_a_reset_starts_with_dollars_again(desk: Client) -> None:
     await buy(desk, US)
     await desk.next_session()

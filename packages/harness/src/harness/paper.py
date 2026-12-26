@@ -638,7 +638,8 @@ class PaperAccount:
         """Run every check on an order and estimate its cost, without changing anything."""
         account, symbol = self, self._ordered(ticket)
         behind = self._provider.last_session() > self._book.session or self._due(symbol)
-        if behind or self._behind_abroad():
+        left = any(self._is_closed(o.symbol) for o in self._working())  # refresh cancels those
+        if behind or left or self._behind_abroad():
             account = type(self).from_state(
                 self.to_state(),
                 self._provider,
