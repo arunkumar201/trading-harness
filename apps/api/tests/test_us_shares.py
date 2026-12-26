@@ -107,6 +107,9 @@ async def test_the_server_alone_opens_nothing(connect: Connect) -> None:
         assert reply.status_code != 200 or reply.json()["status"] == "REJECTED"
         said = str(await client.ask(f"buy 10 {US}"))
         assert "'ok': True" not in said and "$" not in said
+        # What an AI model is told that it can do.
+        for tool in (await client.get("/api/v1/tools")).json()["tools"]:
+            assert not [word for word in (*US_EXCHANGES, "USD") if word in str(tool)], tool["name"]
 
 
 async def test_one_companys_switch_shows_nothing_to_another(connect: Connect) -> None:
@@ -237,6 +240,15 @@ async def test_one_account_buys_in_both_and_each_share_has_its_currency(desk: Cl
     assert abs(curve["total_return"]["value"] or 0) < 0.01  # the dollars are no profit
 
 
+@pytest.mark.parametrize("symbol", ["NYSE:BRK.B", "NYSE:", "NASDAQ:A B"])
+async def test_a_name_that_no_us_share_can_have_is_an_unknown_one(
+    desk: Client, symbol: str
+) -> None:
+    for more in ({}, {"order_type": "LIMIT", "price": "50"}):
+        ticket = {"symbol": symbol, "side": "BUY", "quantity": 1} | more
+        assert code(await desk.post(ORDERS, json=ticket)) == (404, "unknown_symbol")
+
+
 async def test_the_stop_button_stops_both(desk: Client) -> None:
     for symbol in (INDIAN, US):
         assert (await buy(desk, symbol))["status"] == "OPEN"
@@ -274,6 +286,13 @@ async def test_switched_off_again_the_us_share_stays_and_waits(desk: Client) -> 
     done = await desk.next_session()
     assert {p["symbol"] for p in done["positions"]} == {INDIAN}
     assert done["balances"][1]["starting_cash"] == "10000.00"  # no second gift
+
+
+async def test_the_chat_drafts_an_indian_order_after_the_switch_goes_off(desk: Client) -> None:
+    await buy(desk, US)
+    assert (await desk.post(SWITCH, json={"on": False})).json()["on"] is False
+    (drafted,) = [e[1] for e in await desk.ask(f"buy 10 {INDIAN}") if e[0] == "tool_end"]
+    assert drafted["ok"] is True, drafted
 
 
 async def test_a_reset_starts_with_dollars_again(desk: Client) -> None:

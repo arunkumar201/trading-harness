@@ -83,9 +83,7 @@ class AmericanMarket:
         last = self.last_session()
         until, prices = last if end is None else min(end, last), self._prices(last)
         if symbol not in {each.symbol for each in prices.instruments()}:
-            raise UnknownSymbol(
-                f"There are no prices for {symbol}. These are made-up companies in the US."
-            )
+            raise _unknown(symbol)
         found = prices.daily([InstrumentId(symbol)], start or FIRST_DAY, until)
         if not found:
             raise ToolError(f"There are no prices for {symbol} in that date range.")
@@ -110,11 +108,24 @@ class AmericanMarket:
         }
         if not found:
             return found
-        ids = [InstrumentId(symbol) for symbol in symbols]
+        ids = [_named(symbol) for symbol in symbols]
         for bar in self._prices(max(found)).daily(ids, min(found), max(found)):
             day = bar.start.astimezone(self.rules.calendar.time_zone).date()
             found[day][bar.instrument_id.key] = money(Decimal(bar.close))
         return found
+
+
+def _named(symbol: str) -> InstrumentId:
+    try:
+        return InstrumentId(symbol)
+    except ValueError as error:  # such as NYSE:BRK.B, which no share here is called
+        raise _unknown(symbol) from error
+
+
+def _unknown(symbol: str) -> UnknownSymbol:
+    return UnknownSymbol(
+        f"There are no prices for {symbol}. These are made-up companies in the US."
+    )
 
 
 def american_markets(clock: Clock) -> dict[str, AmericanMarket]:
