@@ -329,15 +329,21 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "gain_share","gain_low","gain_high"}]}
 
 // OrderTicket {"symbol","side":"BUY|SELL","quantity":1,"order_type":"MARKET|LIMIT|SL|SL-M","price":null,"trigger_price":null}
-// OrderView {"id","symbol","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
+// OrderView {"id","symbol","currency":"INR","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
 //   "state":OrderState,"average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at","filled_at":null,"synthetic":true}
 //   `filled_at` is the session close it last filled at, not when the app noticed. Null when nothing filled, and on orders
-//   that filled before it was kept.
+//   that filled before it was kept. `currency` is that of its prices and charges.
 // AccountSnapshot {"cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid",
-//   "positions":[{"symbol","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
+//   "balances":[{"currency":"INR","cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid"}],
+//   "positions":[{"symbol","currency":"INR","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
 //   "orders":[OrderView],"limits":RiskLimits,"trading_state":"ACTIVE|REDUCING|HALTED","trading_state_reason":null,
 //   "kill_switch":{"engaged":false,"reason":null},"synthetic":true,"as_of":"date"}
 // kill_switch.engaged is true exactly when trading_state is HALTED.
+// `balances` has one entry for each currency the account has, rupees first, with every amount in that currency. The six
+//   amounts beside it are those of the rupees again. No field adds two currencies up, and a client must not either. Every
+//   account here has rupees only for now. An order in another currency is paid from the cash in that currency alone: with too little
+//   of it the order is refused with `INSUFFICIENT_CASH`, and without an exchange rate with `NO_EXCHANGE_RATE`, because the limits
+//   are in rupees and count the whole account.
 // RiskLimits {"version","max_order_value","max_quantity","max_position_pct","max_sector_pct","max_gross_exposure_pct",
 //   "max_open_positions","max_daily_loss","max_drawdown_pct","price_collar_pct","circuit_band_pct","tick_size",
 //   "max_orders_per_second","max_auto_fills_per_strategy","max_price_age_sessions","instrument_rules"}
@@ -351,7 +357,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "benchmark":{"name","note","total_return":Metric},"excess_return":Metric,"source","synthetic"}
 // Metric {"value":0.05|null,"reason":str|null}. `value` is a fraction, and `reason` says why it is null: a return and a fall
 //   need 2 sessions, `volatility` and `sharpe` 21. `equity` is what the account recorded at that close, after charges, and is
-//   never worked out again from later prices. `max_drawdown` is 0 or below. `volatility` and `sharpe` are for 252 sessions,
+//   never worked out again from later prices. It is the whole account in rupees. `max_drawdown` is 0 or below. `volatility` and `sharpe` are for 252 sessions,
 //   with a risk-free rate of 0. The benchmark holds every stock listed today in equal weight, rebalanced daily, without charges,
 //   from 100. `excess_return` is `total_return` less the benchmark's.
 // Only the entries of your own organisation. The numbers run through all of them, so they have gaps where another organisation has some.
@@ -1151,6 +1157,9 @@ be reached, every command gets 503 `unavailable`.
 The account, the order's events, fills, ledger entries, positions and outgoing events are one
 transaction. With `REDIS_URL`, `core` then publishes the events on the topic `orders`
 (`docs/events/README.md`). While Redis is away they wait in the table `outbox`.
+
+Each fill, ledger entry and position has its `currency`, `INR` for all from before there was one. An entry is in one
+currency, so the ledger sums to zero for each currency alone. So far every account has rupees only.
 
 Every start checks the account first: cash and holdings are worked out again from the fills and
 compared with what is stored, and every held stock needs a price within 30 seconds. If that passes,

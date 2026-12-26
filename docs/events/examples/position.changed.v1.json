@@ -11,6 +11,7 @@
     "instrument_id": "NSE:RELIANCE",
     "quantity": 100,
     "sellable_quantity": 0,
+    "currency": "INR",
     "cost": "149980.00"
   }
 }

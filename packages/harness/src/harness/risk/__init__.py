@@ -18,8 +18,8 @@ from typing import Any, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from harness.domain import company_of
-from harness.money import PAISE, Rupees, WholePaise, exact, inr, money
+from harness.domain import RUPEES, company_of
+from harness.money import PAISE, Rupees, WholePaise, amount_text, exact, inr, money
 from harness.orders import Side
 from harness.risk.state import TradingState, allows
 
@@ -59,6 +59,7 @@ class ReasonCode(StrEnum):
     CORPORATE_ACTION = "CORPORATE_ACTION"
     NOT_SENT = "NOT_SENT"
     NO_SESSION = "NO_SESSION"
+    NO_EXCHANGE_RATE = "NO_EXCHANGE_RATE"
     ACCOUNT_RESET = "ACCOUNT_RESET"
 
 
@@ -85,7 +86,10 @@ class InstrumentRule(BaseModel):
 
 
 class RiskLimits(BaseModel):
-    """Checked before every order. The defaults suit an account of 10 lakh rupees."""
+    """Checked before every order. The defaults suit an account of 10 lakh rupees.
+
+    Amounts are in rupees, and count what an account has in other currencies too.
+    """
 
     # Defaults are validated so that a number has one spelling, 5.0, before and after a save.
     model_config = ConfigDict(
@@ -212,7 +216,11 @@ class CompanyTotals:
 
 @dataclass(frozen=True, slots=True)
 class RiskContext:
-    """Everything the checks look at. ``value`` and exposures are the most the order could use."""
+    """Everything the checks look at. ``value`` and exposures are the most the order could use.
+
+    Prices, ``value``, ``charges`` and ``free_cash`` are in ``currency``. Everything else is in
+    rupees, as the limits are.
+    """
 
     limits: RiskLimits
     trading_state: TradingState
@@ -252,6 +260,18 @@ class RiskContext:
     """Set when the exchange takes no order: it is shut that day, or doesn't list the stock."""
     company: CompanyTotals | None = None
     """Set where the company has several accounts."""
+    currency: str = RUPEES
+    rate: Decimal | None = None
+    """Rupees for one unit of ``currency``, or None if that isn't known. Not used for rupees."""
+
+    @property
+    def rupees(self) -> Decimal:
+        """``value`` as the limits count it."""
+        if self.currency == RUPEES:
+            return self.value
+        if self.rate is None:
+            raise ValueError(f"no exchange rate for {self.currency}")
+        return money(self.value * self.rate)
 
 
 Check = Callable[[RiskContext], Denial | None]
@@ -269,6 +289,8 @@ def _inputs(c: RiskContext) -> Denial | None:
     ok["symbol"] = isinstance(c.symbol, str) and bool(c.symbol)
     ok["session"] = isinstance(c.session, date)
     ok["names"] = isinstance(c.names, frozenset)
+    ok["currency"] = isinstance(c.currency, str) and bool(c.currency)
+    ok["rate"] = c.rate is None or (number(c.rate) and c.rate > 0)
     for name in ("listed", "simulated_ok", "fresh"):
         ok[name] = type(getattr(c, name)) is bool
     for name in ("equity", "free_cash"):
@@ -317,6 +339,21 @@ def _exchange(c: RiskContext) -> Denial | None:
     return c.exchange_denial
 
 
+def _exchange_rate(c: RiskContext) -> Denial | None:
+    if c.currency == RUPEES or c.rate is not None:
+        return None
+    return Denial(
+        ReasonCode.NO_EXCHANGE_RATE,
+        f"There is no exchange rate for {c.currency} now, and without one an order for {c.symbol} "
+        "can't be checked against the limits, which are in rupees.",
+    )
+
+
+def _buy_exchange_rate(c: RiskContext) -> Denial | None:
+    """A waiting sell is checked against nothing in rupees."""
+    return None if c.side == "SELL" else _exchange_rate(c)
+
+
 def _tradable(c: RiskContext) -> Denial | None:
     if c.limits.rule(c.symbol).tradable:
         return None
@@ -354,12 +391,13 @@ def _price_steps(c: RiskContext) -> Denial | None:
             ReasonCode.LOT_SIZE, f"{c.symbol} trades in lots of {lot} shares.", lot, c.quantity
         )
     tick, band, last = c.limits.tick(c.symbol), c.limits.band(c.symbol), c.last or Decimal(0)
+    tick_text = amount_text(tick, c.currency)
     for name, price in (("price", c.price), ("trigger price", c.trigger_price)):
         if price is None:
             continue
         if price % tick:
             return Denial(
-                ReasonCode.TICK_SIZE, f"The {name} must be a multiple of ₹{tick}.", tick, price
+                ReasonCode.TICK_SIZE, f"The {name} must be a multiple of {tick_text}.", tick, price
             )
         if abs(price - last) > last * band:
             return Denial(
@@ -390,13 +428,13 @@ def _size(c: RiskContext) -> Denial | None:
             limits.max_quantity,
             c.quantity,
         )
-    if c.value > limits.max_order_value:
+    if c.rupees > limits.max_order_value:
         return Denial(
             ReasonCode.MAX_ORDER_VALUE,
-            f"The order is worth about {inr(c.value)}, over the {inr(limits.max_order_value)} "
+            f"The order is worth about {inr(c.rupees)}, over the {inr(limits.max_order_value)} "
             "limit for one order.",
             exact(limits.max_order_value),
-            c.value,
+            c.rupees,
         )
     return None
 
@@ -503,7 +541,8 @@ def buy_denial(c: RiskContext) -> Denial | None:
     if needed > c.free_cash:
         return Denial(
             ReasonCode.INSUFFICIENT_CASH,
-            f"This needs {inr(needed)} with charges, and {inr(c.free_cash)} is available.",
+            f"This needs {amount_text(needed, c.currency)} with charges, and "
+            f"{amount_text(c.free_cash, c.currency)} is available.",
             c.free_cash,
             needed,
         )
@@ -532,7 +571,7 @@ def buy_denial(c: RiskContext) -> Denial | None:
             "everything together",
         ),
     ):
-        total = before + c.value
+        total = before + c.rupees
         if total * 100 > c.equity * exact(limit):
             share = f"{total / c.equity * 100:.1f}%" if c.equity > 0 else "all"
             return Denial(
@@ -551,7 +590,7 @@ def _company(c: RiskContext) -> Denial | None:
     """
     if c.side == "SELL" or (others := c.company) is None:
         return None
-    if others.at_stake + c.gross_exposure + c.value > others.max_at_stake:
+    if others.at_stake + c.gross_exposure + c.rupees > others.max_at_stake:
         return Denial(
             ReasonCode.COMPANY_EXPOSURE,
             "This would take the accounts of your company together over the "
@@ -571,6 +610,7 @@ def _company(c: RiskContext) -> Denial | None:
 CHECKS: tuple[Check, ...] = (
     _state,
     _exchange,
+    _exchange_rate,
     _instrument,
     _price_steps,
     _size,
@@ -586,6 +626,7 @@ CHECKS: tuple[Check, ...] = (
 
 FILL_CHECKS: tuple[Check, ...] = (
     _exchange,
+    _buy_exchange_rate,
     _tradable,
     _buy_size,
     strategy_denial,

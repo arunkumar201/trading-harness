@@ -20,6 +20,10 @@ the code or the image of *this* version:
 3. Start the version before.
 
 The command changes no order, balance or version number, and may be run again.
+
+An account that has, or ever had, another currency than rupees can't go back to a version that knows
+only rupees, with or without this command: the older one refuses it and its trading stays stopped,
+rather than taking dollars for rupees.
 """
 
 from __future__ import annotations
@@ -31,7 +35,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from harness.orders import TRANSITIONS
-from harness.paper import STATE_VERSION
+from harness.paper import CURRENCIES_VERSION, STATE_VERSION
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,8 +50,9 @@ from harness_api.db import (
 )
 from harness_api.settings import Settings
 
-VERSION = 3
-"""Of the split document. ``PaperAccount`` knows only the versions before it."""
+_SPLIT = {STATE_VERSION: 3, CURRENCIES_VERSION: 5}
+"""The version of the split document by that of the whole one. ``PaperAccount`` refuses these."""
+_WHOLE = {split: whole for whole, split in _SPLIT.items()}
 _ENDS = frozenset(state.value for state, after in TRANSITIONS.items() if not after)
 State = dict[str, Any]
 
@@ -70,7 +75,7 @@ def split(state: State) -> State:
     """What to save for ``state``, whose finished orders must have their rows by the commit."""
     return {
         **state,
-        "version": VERSION,
+        "version": _SPLIT[state["version"]],
         "orders": [order for order in state["orders"] if order.get("state") not in _ENDS],
         "order_ids": [order["id"] for order in state["orders"]],
     }
@@ -87,7 +92,7 @@ async def whole(
     ``known`` are finished orders by id that were read or saved before, so that only the others are
     read. Raises ``LostOrders``.
     """
-    if document.get("version") != VERSION:
+    if (version := _WHOLE.get(document.get("version", 0))) is None:
         return document
     working = {order["id"]: order for order in document["orders"]}
     ended = {i: known[i] for i in document["order_ids"] if i in known} if known else {}
@@ -104,7 +109,7 @@ async def whole(
         raise LostOrders(f"{account_id} doesn't name its orders {', '.join(extra)}")
     state = {
         **document,
-        "version": STATE_VERSION,
+        "version": version,
         "orders": [working.get(i) or ended[i] for i in document["order_ids"]],
     }
     del state["order_ids"]

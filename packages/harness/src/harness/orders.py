@@ -12,7 +12,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from harness.calendar import close_of
+from harness.domain import RUPEES
 from harness.events import DomainEvent
+from harness.markets import currency_of
 from harness.money import ZERO, Rupees, exact
 from harness.tools import ToolInput
 
@@ -163,6 +165,7 @@ FillsIn = Literal["CLOSE", "DAY", "PRACTICE"]
 class OrderView(BaseModel):
     id: str
     symbol: str
+    currency: str = Field(default=RUPEES, description="Of the prices and the charges.")
     side: Side
     quantity: int
     filled_quantity: int
@@ -435,6 +438,7 @@ class Order:
         return OrderView(
             id=self.id,
             symbol=self.symbol,
+            currency=currency_of(self.symbol),
             side=self.side,
             quantity=self.quantity,
             filled_quantity=self.filled_quantity,

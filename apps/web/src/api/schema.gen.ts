@@ -2790,6 +2790,9 @@ export interface components {
         /**
          * AccountSnapshot
          * @description The whole account. ``realised_pnl`` and ``unrealised_pnl`` are before charges.
+         *
+         *     The amounts of the account itself are what it has in rupees, the first of ``balances``. There is
+         *     no sum of several currencies here.
          */
         AccountSnapshot: {
             /** Cash */
@@ -2804,6 +2807,12 @@ export interface components {
             unrealised_pnl: string;
             /** Charges Paid */
             charges_paid: string;
+            /**
+             * Balances
+             * @description One for each currency. Empty from a server before there were any.
+             * @default []
+             */
+            balances: components["schemas"]["BalanceView"][];
             /** Positions */
             positions: components["schemas"]["PositionView"][];
             /** Orders */
@@ -3597,6 +3606,28 @@ export interface components {
              * @description Newest first, at most 30
              */
             runs: components["schemas"]["BackupRun"][];
+        };
+        /**
+         * BalanceView
+         * @description What an account has in one currency, with every amount in it.
+         *
+         *     ``realised_pnl`` and ``unrealised_pnl`` are before charges.
+         */
+        BalanceView: {
+            /** Currency */
+            currency: string;
+            /** Cash */
+            cash: string;
+            /** Equity */
+            equity: string;
+            /** Starting Cash */
+            starting_cash: string;
+            /** Realised Pnl */
+            realised_pnl: string;
+            /** Unrealised Pnl */
+            unrealised_pnl: string;
+            /** Charges Paid */
+            charges_paid: string;
         };
         /**
          * Bar
@@ -6846,6 +6877,12 @@ export interface components {
             /** Symbol */
             symbol: string;
             /**
+             * Currency
+             * @description Of the prices and the charges.
+             * @default INR
+             */
+            currency: string;
+            /**
              * Side
              * @enum {string}
              */
@@ -7246,10 +7283,18 @@ export interface components {
              */
             as_of: string;
         };
-        /** PositionView */
+        /**
+         * PositionView
+         * @description Every amount is in ``currency``.
+         */
         PositionView: {
             /** Symbol */
             symbol: string;
+            /**
+             * Currency
+             * @default INR
+             */
+            currency: string;
             /** Quantity */
             quantity: number;
             /** Average Price */
@@ -7395,6 +7440,8 @@ export interface components {
         /**
          * RiskLimits
          * @description Checked before every order. The defaults suit an account of 10 lakh rupees.
+         *
+         *     Amounts are in rupees, and count what an account has in other currencies too.
          */
         "RiskLimits-Input": {
             /**
@@ -7498,6 +7545,8 @@ export interface components {
         /**
          * RiskLimits
          * @description Checked before every order. The defaults suit an account of 10 lakh rupees.
+         *
+         *     Amounts are in rupees, and count what an account has in other currencies too.
          */
         "RiskLimits-Output": {
             /**

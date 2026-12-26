@@ -1,4 +1,4 @@
-"""Rupee amounts. Money is ``Decimal``; floats appear only at the edges."""
+"""Amounts of money. They are ``Decimal``; floats appear only at the edges."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated
 
 from pydantic import AfterValidator, Field, PlainSerializer
+
+from harness.domain import RUPEES
 
 
 def _plain(value: Decimal) -> str:
@@ -16,7 +18,9 @@ Rupees = Annotated[Decimal, PlainSerializer(_plain, return_type=str, when_used="
 """A model field for an amount or a price. It is text in JSON, so no reader rounds it."""
 
 PAISE = Decimal("0.01")
+"""The smallest amount, which is a cent in dollars."""
 ZERO = Decimal("0.00")
+_SIGNS = {RUPEES: "₹", "USD": "$"}
 
 
 def exact(value: float | Decimal) -> Decimal:
@@ -38,4 +42,9 @@ def to_tick(price: Decimal, tick: Decimal, rounding: str) -> Decimal:
 
 
 def inr(value: float | Decimal) -> str:
-    return f"₹{value:,.2f}"
+    return amount_text(value, RUPEES)
+
+
+def amount_text(value: float | Decimal, currency: str) -> str:
+    """The amount as a person reads it, such as ₹1,500.00 or $64.25."""
+    return f"{_SIGNS.get(currency, f'{currency} ')}{value:,.2f}"

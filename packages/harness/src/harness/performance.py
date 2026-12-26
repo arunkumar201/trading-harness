@@ -4,6 +4,9 @@ Equity is never worked out again from today's prices. When a session starts, the
 what it was worth at the end of the one before, in a ``SessionStarted`` event. Those events are the
 curve, so a later price, split or correction can't change a day that has passed.
 
+It is the whole account in rupees: what it has in another currency counts at the rate of each
+session, so a change of the rate is part of the return.
+
 Rupees are ``Decimal``. Returns and risk are ratios of them, as fractions: 0.05 is 5%.
 """
 
@@ -75,7 +78,8 @@ def paper_performance(
 ) -> PaperPerformance:
     """``started`` holds the payloads of the account's ``SessionStarted`` events, oldest first.
 
-    ``equity`` is what the account is worth in its newest session, ``as_of``.
+    ``equity`` is what the account is worth in its newest session, ``as_of``: its
+    ``equity()``, and not the rupees alone that its snapshot shows.
     """
     closes: dict[date, Decimal] = {}
     previous: date | None = None

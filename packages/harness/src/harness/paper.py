@@ -21,6 +21,14 @@ How it behaves:
 * Every fill is a balanced entry in :mod:`harness.ledger`. :meth:`PaperAccount.reconcile` works the
   books out again from those entries and compares.
 
+Currencies:
+
+* A share is paid in the currency of its market, from the cash the account has in that currency.
+  Nothing here turns one into another. Each has a purse of its own, and a ledger entry is in one.
+* The risk limits are in rupees and count the whole account. For that alone the account needs a
+  rate, which ``rates`` gives. Without a rate, an order in another currency is refused.
+* An account that never had anything but rupees is saved as it was before there were purses.
+
 Trading states:
 
 * ``ACTIVE`` takes orders.
@@ -52,11 +60,21 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import Any, Literal, NamedTuple
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from harness.calendar import CLOSE_PRICE_FROM, CLOSE_PRICE_WINDOW, IST, SessionCalendar
-from harness.charges import BROKERAGE, broker_charges
-from harness.domain import ChargeableTrade, Price, Quantity, company_of
+from harness.charges import BROKERAGE, broker_charges, charges_on
+from harness.domain import (
+    RUPEES,
+    ChargeableTrade,
+    CurrencyMismatch,
+    InstrumentId,
+    Money,
+    Price,
+    Quantity,
+    company_of,
+    us_market_open,
+)
 from harness.events import DomainEvent, EventType, stable_id
 from harness.exchange import ExchangeRules, with_rule
 from harness.execution import (
@@ -71,7 +89,7 @@ from harness.intraday import OpenSession, Trade
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.limit_use import RiskView, limit_uses
 from harness.market import MarketDataProvider, NoPrices, ShareAction, listings
-from harness.markets import US_MARKETS
+from harness.markets import CURRENCIES, US_MARKETS, currency_of
 from harness.money import PAISE, ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
@@ -104,10 +122,17 @@ SHOW_ORDERS = 100
 _NO_SESSION = date(1990, 1, 1)
 """The session of an account made while no price is stored. It is in no event and no record of
 performance: the first stored price replaces it."""
-STATE_VERSION = 2  # 3 is the API's document without finished orders: harness_api.core.document
+STATE_VERSION = 2
+CURRENCIES_VERSION = 4
+"""Of an account that has, or once had, more than rupees. An app that knows only rupees refuses it.
+
+3 and 5 are the same two in the API's document, without finished orders: harness_api.core.document.
+"""
 SYSTEM = Actor(ActorKind.SYSTEM, "system")
 
 Clock = Callable[[], datetime]
+Rates = Callable[[str, date], Decimal | None]
+"""Rupees for one unit of a currency, as known on a day. None when there is no rate to go by."""
 
 
 def utc_now() -> datetime:
@@ -147,7 +172,10 @@ class FinishedOrders:
 
 
 class PositionView(BaseModel):
+    """Every amount is in ``currency``."""
+
     symbol: str
+    currency: str = RUPEES
     quantity: int
     average_price: Rupees
     last_price: Rupees
@@ -202,8 +230,27 @@ class CompanyRules:
         return self.state, self.state_reason
 
 
+class BalanceView(BaseModel):
+    """What an account has in one currency, with every amount in it.
+
+    ``realised_pnl`` and ``unrealised_pnl`` are before charges.
+    """
+
+    currency: str
+    cash: Rupees
+    equity: Rupees
+    starting_cash: Rupees
+    realised_pnl: Rupees
+    unrealised_pnl: Rupees
+    charges_paid: Rupees
+
+
 class AccountSnapshot(BaseModel):
-    """The whole account. ``realised_pnl`` and ``unrealised_pnl`` are before charges."""
+    """The whole account. ``realised_pnl`` and ``unrealised_pnl`` are before charges.
+
+    The amounts of the account itself are what it has in rupees, the first of ``balances``. There is
+    no sum of several currencies here.
+    """
 
     cash: Rupees
     equity: Rupees
@@ -211,6 +258,9 @@ class AccountSnapshot(BaseModel):
     realised_pnl: Rupees
     unrealised_pnl: Rupees
     charges_paid: Rupees
+    balances: list[BalanceView] = Field(
+        default=[], description="One for each currency. Empty from a server before there were any."
+    )
     positions: list[PositionView]
     orders: list[OrderView]
     limits: RiskLimits
@@ -229,6 +279,8 @@ class OrderPreview(BaseModel):
     """What would happen to an order placed now. Nothing was changed to find out."""
 
     ticket: OrderTicket
+    currency: str = RUPEES
+    """Of the estimates."""
     allowed: bool
     reason_code: str | None
     reason: str | None
@@ -276,15 +328,37 @@ class OrderIdReused(ToolError):
 
 @dataclass(slots=True)
 class _Position:
+    cost: Money
+    """In the currency of the stock, which is the one of ``last_price`` too."""
     quantity: int = 0
-    cost: Decimal = ZERO
     last_price: Decimal = ZERO
     bought_this_session: int = 0
     sector: str = ""
 
     @property
-    def value(self) -> Decimal:
-        return self.last_price * self.quantity
+    def currency(self) -> str:
+        return self.cost.currency
+
+    @property
+    def value(self) -> Money:
+        return Money(self.last_price * self.quantity, self.currency)
+
+
+@dataclass(slots=True)
+class _Purse:
+    """What the account has in one currency. The amounts name it, so none in another can get in."""
+
+    starting: Money
+    cash: Money
+    realised: Money
+    charges: Money
+    rate: Decimal = Decimal(1)
+    """Rupees for one unit, the newest that was known."""
+
+    @classmethod
+    def of(cls, starting: Money, rate: Decimal = Decimal(1)) -> _Purse:
+        nothing = Money(0, starting.currency)
+        return cls(starting, starting, nothing, nothing, rate)
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,12 +370,12 @@ class _Ex:
 
 @dataclass(slots=True)
 class _Book:
-    cash: Decimal
+    purses: dict[str, _Purse]
+    """By currency, rupees first. One that was opened is never taken away."""
     session: date
     day_start_equity: Decimal
+    """In rupees with everything counted, as ``peak_equity`` is."""
     peak_equity: Decimal
-    realised: Decimal = ZERO
-    charges: Decimal = ZERO
     positions: dict[str, _Position] = field(default_factory=dict)
     orders: dict[str, Order] = field(default_factory=dict)
     auto_fills: dict[str, int] = field(default_factory=dict)
@@ -310,6 +384,19 @@ class _Book:
     opened: date | None = None
     """The day after ``session`` whose trades have filled an order, before its close is known.
     ``day_start_equity`` is then that day's."""
+
+    @property
+    def cash(self) -> Money:
+        """In rupees, as are ``realised`` and ``charges``."""
+        return self.purses[RUPEES].cash
+
+    @property
+    def realised(self) -> Money:
+        return self.purses[RUPEES].realised
+
+    @property
+    def charges(self) -> Money:
+        return self.purses[RUPEES].charges
 
 
 def _order_id(account_id: str, number: int) -> str:
@@ -327,7 +414,8 @@ class PaperAccount:
     ``account_id`` seeds every order and event id, so it must be unique among accounts whose events
     are stored together. ``rules`` gives what the exchange has set for each day, and is not saved.
     ``clock`` returns the current time with a zone. ``session`` is the one the account starts in, by
-    default the provider's newest.
+    default the provider's newest. ``other_cash`` is what it starts with beside rupees, by currency,
+    and needs ``rates``.
     """
 
     def __init__(
@@ -344,6 +432,8 @@ class PaperAccount:
         session: date | None = None,
         rules: ExchangeRules | None = None,
         finished: FinishedOrders | None = None,
+        other_cash: Mapping[str, Decimal] | None = None,
+        rates: Rates | None = None,
     ) -> None:
         if not math.isfinite(starting_cash) or money(starting_cash) <= 0:
             raise ValueError("starting_cash must be above 0")
@@ -360,18 +450,22 @@ class PaperAccount:
         # Counting every weekday can only make prices look older than they are, never newer.
         self._calendar = calendar or SessionCalendar(assume_weekdays=True)
         self.account_id = account_id
-        self.starting_cash = money(starting_cash)
         self._state: TradingState = "ACTIVE"
         self._state_reason: str | None = None
         self._reset_at: datetime | None = None
         self._changes: list[datetime] = []  # accepted order changes of the last second
-        self._ledger = Ledger.start(self.starting_cash)
+        self._rates = rates
+        cash = Money(money(starting_cash))
         self._book = _Book(
-            cash=self.starting_cash,
+            purses={RUPEES: _Purse.of(cash)},
             session=session or _newest_session(provider),
-            day_start_equity=self.starting_cash,
-            peak_equity=self.starting_cash,
+            day_start_equity=cash,
+            peak_equity=cash,
         )
+        self._ledger = Ledger.start(cash, other_cash)
+        if other_cash:
+            self._book.purses |= self._purses(other_cash)
+            self._book.day_start_equity = self._book.peak_equity = self._equity()
         self._rules = rules
         self._finished = finished or FinishedOrders()
         self._day = self._book.session
@@ -399,6 +493,11 @@ class PaperAccount:
     @property
     def provider(self) -> MarketDataProvider:
         return self._provider
+
+    @property
+    def starting_cash(self) -> Decimal:
+        """In rupees."""
+        return self._book.purses[RUPEES].starting
 
     @property
     def limits(self) -> RiskLimits:
@@ -433,10 +532,10 @@ class PaperAccount:
             if not first.is_for(ticket):
                 raise OrderIdReused
             return self._view(first)
-        now = self._now()
-        self._go_ex(_symbol(ticket))
+        now, symbol = self._now(), self._ordered(ticket)
+        self._go_ex(symbol)
         self._use_day_of(now)
-        last = self._quote(_symbol(ticket))
+        last = self._quote(symbol)
         self._mark()
         order = self._build(ticket, last, strategy_id, now)
         context = self._context(order, last, now)
@@ -462,7 +561,7 @@ class PaperAccount:
 
     def preview(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderPreview:
         """Run every check on an order and estimate its cost, without changing anything."""
-        account, symbol = self, _symbol(ticket)
+        account, symbol = self, self._ordered(ticket)
         if self._provider.last_session() > self._book.session or self._due(symbol):
             account = type(self).from_state(
                 self.to_state(),
@@ -470,6 +569,7 @@ class PaperAccount:
                 clock=self._clock,
                 calendar=self._calendar,
                 rules=self._rules,
+                rates=self._rates,
             )
             account._traded, account._traded_on = self._traded, self._traded_on
             account._open, account._company = self._open, self._company
@@ -483,6 +583,7 @@ class PaperAccount:
         denial = decide(context)
         return OrderPreview(
             ticket=ticket,
+            currency=context.currency,
             allowed=denial is None,
             reason_code=denial.code.value if denial else None,
             reason=denial.reason if denial else None,
@@ -605,6 +706,7 @@ class PaperAccount:
             return
         if day > self._book.session and self._book.opened != day:
             self._book.opened, self._book.day_start_equity = day, self._equity()
+            self._mark_rates()
         self._day, self._shut = day, None
         for symbol, position in self._book.positions.items():
             if symbol in trades:
@@ -854,19 +956,26 @@ class PaperAccount:
         )
 
     def reset(
-        self, starting_cash: Decimal, *, operator: str | None, reason: str | None
+        self,
+        starting_cash: Decimal,
+        *,
+        operator: str | None,
+        reason: str | None,
+        other_cash: Mapping[str, Decimal] | None = None,
     ) -> AccountSnapshot:
-        """Start again with ``starting_cash`` and no shares.
+        """Start again with ``starting_cash``, ``other_cash`` in other currencies, and no shares.
 
         Nothing is deleted: waiting orders are cancelled, and new ledger entries take the shares,
-        profits and charges out. Limits stay, and so do today's loss and the trading state: a
-        stopped account stays stopped until a person starts it. Books that don't match are refused.
+        profits and charges out, one entry for each currency. Limits stay, and so do today's loss
+        and the trading state: a stopped account stays stopped until a person starts it. Books that
+        don't match are refused.
         """
         who, why = _signed(operator, reason)
         if not starting_cash.is_finite() or starting_cash <= 0 or starting_cash % PAISE:
             raise ValueError("starting cash must be above 0, in whole paise")
-        cash = money(starting_cash)
+        cash = Money(money(starting_cash))
         self.refresh()
+        others = self._purses(other_cash or {})
         if self.unproven:
             raise ToolError("An order's outcome isn't confirmed yet. Try again in a moment.")
         if differences := self.reconcile():
@@ -882,7 +991,9 @@ class PaperAccount:
             "Cancelled because the practice account was reset.",
         )
 
-        def close(postings: Postings, symbol: str | None = None, shares: int = 0) -> Entry:
+        def close(
+            postings: Postings, currency: str, symbol: str | None = None, shares: int = 0
+        ) -> Entry:
             entry = Entry(
                 sequence=ledger.next_sequence,
                 at=self._now(),
@@ -893,22 +1004,36 @@ class PaperAccount:
                 reason=why,
                 symbol=symbol,
                 shares=shares,
+                currency=currency,
             )
             ledger.post(entry)
             return entry
 
         for symbol, held in sorted(book.positions.items()):
-            postings = {POSITION + symbol: -held.cost, "capital": held.cost}
-            entry = close(postings, symbol, -held.quantity)
+            cost = Decimal(held.cost)
+            postings = {POSITION + symbol: -cost, "capital": cost}
+            entry = close(postings, held.currency, symbol, -held.quantity)
             self._emit("LedgerCorrected", {"entry": entry.to_state()})
         now_in, _ = ledger.replay()
-        wanted = {"cash": cash, "charges": ZERO, "realised": ZERO, "capital": -cash}
-        moves = {name: amount - now_in.get(name) for name, amount in wanted.items()}
-        entry = close({name: amount for name, amount in moves.items() if amount})
-        self.starting_cash = book.cash = book.peak_equity = cash
-        book.day_start_equity = cash + lost
-        book.realised = book.charges = ZERO
+
+        def start(purse: _Purse) -> Postings:
+            wanted = {"cash": purse.cash, "charges": ZERO, "realised": ZERO, "capital": -purse.cash}
+            currency = purse.cash.currency
+            moves = {name: Decimal(v) - now_in.get(name, currency) for name, v in wanted.items()}
+            return {name: amount for name, amount in moves.items() if amount}
+
+        for currency in sorted(book.purses.keys() - {RUPEES} - others.keys()):  # none of it now
+            others[currency] = _Purse.of(Money(0, currency), book.purses[currency].rate)
+        for currency, purse in sorted(others.items()):
+            if postings := start(purse):
+                entry = close(postings, currency)
+                self._emit("LedgerCorrected", {"entry": entry.to_state()})
+        own = _Purse.of(cash)
+        entry = close(start(own), RUPEES)
+        book.purses = {RUPEES: own, **others}
         book.positions, book.auto_fills = {}, {}
+        book.peak_equity = self._equity()
+        book.day_start_equity = book.peak_equity + lost
         self._reset_at = entry.at
         self._emit(
             "AccountReset",
@@ -921,6 +1046,20 @@ class PaperAccount:
             },
         )
         return self._snapshot()
+
+    def _purses(self, cash: Mapping[str, Decimal]) -> dict[str, _Purse]:
+        """New purses beside the rupees, each with its rate."""
+        purses = {}
+        for currency, amount in cash.items():
+            if currency not in CURRENCIES or currency == RUPEES:
+                raise ValueError(f"an account can't have {currency!r} beside rupees")
+            if not amount.is_finite() or amount < 0 or amount % PAISE:
+                raise ValueError(f"starting cash in {currency} must be 0 or more, in whole cents")
+            rate = self._rate(currency)
+            if rate is None:
+                raise ToolError(f"There is no exchange rate for {currency}, so none can be held.")
+            purses[currency] = _Purse.of(Money(amount, currency), rate)
+        return purses
 
     # --- reading --------------------------------------------------------------------------------
 
@@ -965,15 +1104,24 @@ class PaperAccount:
         """
         book = self._book
         waiting = (
-            (o.price or (not o.triggered and o.trigger_price) or o.last_price) * o.remaining
+            self._in_rupees(
+                (o.price or (not o.triggered and o.trigger_price) or o.last_price) * o.remaining,
+                currency_of(o.symbol),
+            )
             for o in self._working()
             if o.side == "BUY"
         )
+        held = (self._in_rupees(p.value, p.currency) for p in book.positions.values())
         return AccountUse(
             day=book.opened or book.session,
-            at_stake=sum((p.value for p in book.positions.values()), sum(waiting, ZERO)),
+            at_stake=sum(held, sum(waiting, ZERO)),
             loss=book.day_start_equity - self._equity(),
         )
+
+    def equity(self) -> Decimal:
+        """Everything the account has, in rupees by the newest rates. The limits go by it."""
+        self.refresh()
+        return self._equity()
 
     def snapshot(self) -> AccountSnapshot:
         self.refresh()
@@ -986,6 +1134,7 @@ class PaperAccount:
         positions = [
             PositionView(
                 symbol=symbol,
+                currency=p.currency,
                 quantity=p.quantity,
                 average_price=money(p.cost / p.quantity) if p.quantity else ZERO,
                 last_price=p.last_price,
@@ -999,13 +1148,25 @@ class PaperAccount:
         newest = [o for o in book.orders.values() if began is None or o.placed_at >= began][::-1]
         shown = [o for i, o in enumerate(newest) if i < SHOW_ORDERS or o.working]
         halted = self._state == "HALTED"
+        worth = self._worth()
+        balances = [
+            BalanceView(
+                currency=currency,
+                cash=purse.cash,
+                equity=worth[currency],
+                starting_cash=purse.starting,
+                realised_pnl=purse.realised,
+                unrealised_pnl=sum(
+                    (p.value - p.cost for p in book.positions.values() if p.currency == currency),
+                    ZERO,
+                ),
+                charges_paid=purse.charges,
+            )
+            for currency, purse in book.purses.items()
+        ]
         return AccountSnapshot(
-            cash=book.cash,
-            equity=self._equity(),
-            starting_cash=self.starting_cash,
-            realised_pnl=book.realised,
-            unrealised_pnl=sum((p.value - p.cost for p in book.positions.values()), ZERO),
-            charges_paid=book.charges,
+            **balances[0].model_dump(exclude={"currency"}),
+            balances=balances,
             positions=positions,
             orders=[self._view(o) for o in shown],
             limits=self._limits,
@@ -1041,6 +1202,7 @@ class PaperAccount:
         """
         self._catch_up()
         self._go_ex()
+        self._mark_rates()
 
     def _catch_up(self) -> None:
         book = self._book
@@ -1095,6 +1257,7 @@ class PaperAccount:
         prices = {symbol: self._in_new_shares(symbol, price) for symbol, price in prices.items()}
         for symbol, position in book.positions.items():
             position.last_price = prices.get(symbol, position.last_price)
+        self._mark_rates()
         self._ledger.fold(day)
         equity = self._equity()
         book.peak_equity = max(book.peak_equity, equity)
@@ -1218,9 +1381,10 @@ class PaperAccount:
             kind="SPLIT",
             symbol=symbol,
             shares=quantity - position.quantity,
+            currency=position.currency,
         )
         self._ledger.post(entry)
-        self._apply(entry.postings)
+        self._apply(entry)
         position.quantity, position.last_price = quantity, price
         if quantity == 0:
             del book.positions[symbol]
@@ -1321,24 +1485,28 @@ class PaperAccount:
         return band_block(order.side, last, *band_limits(previous, band, tick))
 
     def _cost(self, order: Order, quantity: int, price: Decimal) -> Decimal:
-        """The charges on a fill of ``order``: the exchange's rates of the day, when there are."""
-        if self._rules is None:
+        """The charges on a fill of ``order``, in the currency of its stock: the exchange's rates of
+        the day, when there are."""
+        currency = currency_of(order.symbol)
+        if self._rules is None and currency == RUPEES:
             dp = order.side == "BUY" or not self._sold_on_day(order.symbol)
             value = money(price) * quantity
             return broker_charges(self._day, order.side, value, self._cost_name, dp=dp).total
         price = money(price)
         if price <= 0:  # no price yet, and the checks refuse the order for that
             return ZERO
-        charges = self._rules.charges.charges(
-            ChargeableTrade(
-                day=self._day,
-                instrument_id=self._rules.instrument(order.symbol),
-                side=order.side,
-                quantity=Quantity(quantity),
-                price=Price(price),
-            )
+        rules = self._rules
+        trade = ChargeableTrade(
+            day=self._day,
+            instrument_id=rules.instrument(order.symbol) if rules else InstrumentId(order.symbol),
+            side=order.side,
+            quantity=Quantity(quantity),
+            price=Price(price, currency),
         )
-        total = charges.total
+        charges = rules.charges.charges(trade) if rules else charges_on(trade)
+        if not charges.items:
+            return ZERO
+        total = Money(charges.total, currency)  # refuses the charges of another market
         if order.side == "SELL" and self._sold_on_day(order.symbol):
             total -= charges.dp  # once for each stock and day
         return Decimal(total)
@@ -1374,8 +1542,13 @@ class PaperAccount:
     ) -> None:
         book, now = self._book, self._now()
         this_fill = fill_id(order.id, order.filled_quantity)
-        fill = Fill(order.id, order.symbol, order.side, quantity, price, charges, this_fill)
-        position = book.positions.get(order.symbol) or _Position(sector=order.sector)
+        currency = currency_of(order.symbol)
+        fill = Fill(
+            order.id, order.symbol, order.side, quantity, price, charges, this_fill, currency
+        )
+        position = book.positions.get(order.symbol) or _Position(
+            Money(0, currency), sector=order.sector
+        )
         entry = Entry(
             sequence=self._ledger.next_sequence,
             at=now,
@@ -1383,6 +1556,7 @@ class PaperAccount:
             postings=fill.postings(position.quantity, position.cost),
             kind="FILL",
             fill=fill,
+            currency=currency,
         )
         order.fill(quantity, price, fill.charges, entry.sequence, entry.session)
         if order.fills_in in ("DAY", "PRACTICE"):
@@ -1393,21 +1567,23 @@ class PaperAccount:
             position.bought_this_session += quantity
         position.last_price = last
         book.positions[order.symbol] = position
-        self._apply(entry.postings)
+        self._apply(entry)
         if position.quantity == 0:
             del book.positions[order.symbol]
         self._emit("OrderFilled", {"order": order.to_state(), "entry": entry.to_state()})
         self._count_auto_fill(order.strategy_id)
 
-    def _apply(self, postings: Postings) -> None:
+    def _apply(self, entry: Entry) -> None:
         book = self._book
-        for account, amount in postings.items():
+        purse = book.purses[entry.currency]
+        for account, posted in entry.postings.items():
+            amount = Money(posted, entry.currency)
             if account == "cash":
-                book.cash += amount
+                purse.cash += amount
             elif account == "charges":
-                book.charges += amount
+                purse.charges += amount
             elif account == "realised":
-                book.realised -= amount  # a profit is a credit
+                purse.realised -= amount  # a profit is a credit
             else:
                 book.positions[account.removeprefix(POSITION)].cost += amount
 
@@ -1430,10 +1606,37 @@ class PaperAccount:
 
     # --- the facts behind the checks ------------------------------------------------------------
 
+    def _ordered(self, ticket: OrderTicket) -> str:
+        symbol = ticket.symbol.strip().upper()
+        market = US_MARKETS.get(symbol.partition(":")[0])
+        if market is None or market.takes_orders or (self._rates is not None and us_market_open()):
+            return symbol
+        raise ToolError(f"{market.name} takes no orders here. Nothing was placed.")
+
+    def _rate(self, currency: str) -> Decimal | None:
+        """Rupees for one unit on the account's day. None if that isn't known."""
+        book = self._book
+        rate = None if self._rates is None else self._rates(currency, book.opened or book.session)
+        return rate if rate is not None and rate.is_finite() and rate > 0 else None
+
+    def _mark_rates(self) -> None:
+        """Where no newer rate is known the last one stays, so that a stop never needs one."""
+        for currency, purse in self._book.purses.items():
+            if currency != RUPEES:
+                purse.rate = self._rate(currency) or purse.rate
+
+    def _in_rupees(self, amount: Decimal, currency: str) -> Decimal:
+        """For the limits only. No cash is ever changed from one currency into another."""
+        if currency == RUPEES:
+            return Decimal(amount)
+        if (purse := self._book.purses.get(currency)) is None:
+            raise CurrencyMismatch(f"There is no rate to count {currency} in rupees.")
+        return money(amount * purse.rate)
+
     def _build(
         self, ticket: OrderTicket, last: Decimal | None, strategy_id: str | None, now: datetime
     ) -> Order:
-        symbol = _symbol(ticket)
+        symbol = self._ordered(ticket)
         return Order(
             id="",
             symbol=symbol,
@@ -1459,7 +1662,8 @@ class PaperAccount:
         price = price or self._expected_price(order)
         value = price * order.remaining
         exposure, sectors, reserved = self._committed(order)
-        held = book.positions.get(symbol)
+        held, currency = book.positions.get(symbol), currency_of(symbol)
+        purse = book.purses.get(currency) or _Purse.of(Money(0, currency))
         second = now - timedelta(seconds=1)
         company, today = self._company, book.opened or book.session
         if company is not None and company.day is not None and company.day < today:
@@ -1485,7 +1689,7 @@ class PaperAccount:
             equity=self._equity(),
             day_start_equity=book.day_start_equity,
             peak_equity=book.peak_equity,
-            free_cash=book.cash - reserved,
+            free_cash=Decimal(purse.cash) - reserved.get(currency, ZERO),
             held=held.quantity if held else 0,
             sellable=self._sellable(symbol, settled_on, order) if held else 0,
             bought_this_session=self._unsettled(symbol, settled_on) if held else 0,
@@ -1511,23 +1715,29 @@ class PaperAccount:
             strategy_fills=book.auto_fills.get(order.strategy_id or "", 0),
             names=frozenset(exposure),
             company=company,
+            currency=currency,
+            rate=None if currency == RUPEES else self._rate(currency),
         )
 
     def _committed(
         self, leaving_out: Order | None = None
-    ) -> tuple[dict[str, Decimal], dict[str, str], Decimal]:
-        """Holdings plus waiting buys by stock, their sectors, and the cash those buys hold."""
+    ) -> tuple[dict[str, Decimal], dict[str, str], dict[str, Decimal]]:
+        """Holdings plus waiting buys in rupees by stock, their sectors, and the cash those buys
+        hold in each currency."""
         exposure: dict[str, Decimal] = {}
         sectors: dict[str, str] = {}
-        reserved = ZERO
+        reserved: dict[str, Decimal] = {}
         for name, p in self._book.positions.items():
-            exposure[name], sectors[name] = p.value, p.sector
+            exposure[name], sectors[name] = self._in_rupees(p.value, p.currency), p.sector
         for other in self._working():
             if other.side == "BUY" and other is not leaving_out:
                 at_most = self._expected_price(other)
-                worth = at_most * other.remaining
-                reserved += worth + self._cost(other, other.remaining, at_most)
-                exposure[other.symbol] = exposure.get(other.symbol, ZERO) + worth
+                worth, currency = at_most * other.remaining, currency_of(other.symbol)
+                needed = worth + self._cost(other, other.remaining, at_most)
+                reserved[currency] = reserved.get(currency, ZERO) + needed
+                exposure[other.symbol] = exposure.get(other.symbol, ZERO) + self._in_rupees(
+                    worth, currency
+                )
                 sectors.setdefault(other.symbol, other.sector)
         return exposure, sectors, reserved
 
@@ -1555,8 +1765,16 @@ class PaperAccount:
         )
         return position.quantity - self._unsettled(symbol, day) - promised
 
+    def _worth(self) -> dict[str, Money]:
+        """Cash and holdings in each currency."""
+        worth = {currency: purse.cash for currency, purse in self._book.purses.items()}
+        for position in self._book.positions.values():
+            worth[position.currency] += position.value
+        return worth
+
     def _equity(self) -> Decimal:
-        return self._book.cash + sum((p.value for p in self._book.positions.values()), ZERO)
+        """All of it in rupees."""
+        return sum((self._in_rupees(v, currency) for currency, v in self._worth().items()), ZERO)
 
     # --- trading state --------------------------------------------------------------------------
 
@@ -1617,17 +1835,22 @@ class PaperAccount:
             if expected != actual:
                 found.append(Difference(field=name, expected=str(expected), actual=str(actual)))
 
-        compare("starting_cash", -balances.get("capital"), self.starting_cash)
-        compare("cash", balances.get("cash"), book.cash)
-        compare("charges", balances.get("charges"), book.charges)
-        compare("realised", -balances.get("realised"), book.realised)
-        if book.cash < 0:
-            compare("cash", "0 or more", book.cash)
+        for currency in dict.fromkeys((*book.purses, *balances.currencies)):
+            purse = book.purses.get(currency) or _Purse.of(Money(0, currency))
+            name = "" if currency == RUPEES else f"{currency} "
+            compare(f"{name}starting_cash", -balances.get("capital", currency), purse.starting)
+            compare(f"{name}cash", balances.get("cash", currency), purse.cash)
+            compare(f"{name}charges", balances.get("charges", currency), purse.charges)
+            compare(f"{name}realised", -balances.get("realised", currency), purse.realised)
+            if purse.cash < 0:
+                compare(f"{name}cash", "0 or more", purse.cash)
         bought = self._ledger.bought_in(book.session)
         for symbol in sorted(set(balances.shares) | set(book.positions)):
-            p = book.positions.get(symbol) or _Position()
+            currency = currency_of(symbol)
+            p = book.positions.get(symbol) or _Position(Money(0, currency))
+            compare(f"{symbol} currency", currency, p.currency)
             compare(f"{symbol} quantity", balances.shares.get(symbol, 0), p.quantity)
-            compare(f"{symbol} cost", balances.get(POSITION + symbol), p.cost)
+            compare(f"{symbol} cost", balances.get(POSITION + symbol, currency), p.cost)
             compare(f"{symbol} bought this session", bought.get(symbol, 0), p.bought_this_session)
         self._compare_orders(compare)
         return found
@@ -1652,22 +1875,30 @@ class PaperAccount:
                 compare(f"order {order.id} remaining", 0, order.remaining)
 
     def correct(
-        self, postings: Mapping[str, Decimal], *, operator: str | None, reason: str | None
+        self,
+        postings: Mapping[str, Decimal],
+        *,
+        operator: str | None,
+        reason: str | None,
+        currency: str = RUPEES,
     ) -> Entry:
         """Put a mistake right with a new, balanced ledger entry. Nothing already posted changes.
 
         Accounts are ``cash``, ``charges``, ``realised`` and ``position:<SYMBOL>`` for a stock that
-        is held. Debits are positive.
+        is held. Debits are positive. All of them are in ``currency``.
         """
         who, why = _signed(operator, reason)
-        allowed = {"cash", "charges", "realised", *(POSITION + s for s in self._book.positions)}
+        if (purse := self._book.purses.get(currency)) is None:
+            raise ValueError(f"the account has nothing in {currency}")
+        held = {s: p for s, p in self._book.positions.items() if p.currency == currency}
+        allowed = {"cash", "charges", "realised", *(POSITION + s for s in held)}
         unknown = sorted(set(postings) - allowed)
         if unknown or not postings:
             raise ValueError(f"can't correct {', '.join(unknown) or 'nothing'}")
-        if self._book.cash + postings.get("cash", ZERO) < 0:
+        if Decimal(purse.cash) + postings.get("cash", ZERO) < 0:
             raise ValueError("a correction can't leave cash below 0")
-        for symbol, p in self._book.positions.items():
-            if p.cost + postings.get(POSITION + symbol, ZERO) < 0:
+        for symbol, p in held.items():
+            if Decimal(p.cost) + postings.get(POSITION + symbol, ZERO) < 0:
                 raise ValueError(f"a correction can't leave the cost of {symbol} below 0")
         entry = Entry(
             sequence=self._ledger.next_sequence,
@@ -1677,9 +1908,10 @@ class PaperAccount:
             kind="CORRECTION",
             operator=who,
             reason=why,
+            currency=currency,
         )
         self._ledger.post(entry)
-        self._apply(entry.postings)
+        self._apply(entry)
         self._emit("LedgerCorrected", {"entry": entry.to_state()})
         return entry
 
@@ -1699,17 +1931,25 @@ class PaperAccount:
         self._halt(why, Actor(ActorKind.PERSON, who))
         book = self._book
         bought = self._ledger.bought_in(book.session)
-        self.starting_cash = -balances.get("capital")
-        book.cash, book.charges = balances.get("cash"), balances.get("charges")
-        book.realised = -balances.get("realised")
+        for currency in dict.fromkeys((*book.purses, *balances.currencies)):
+            if currency not in book.purses:
+                book.purses |= self._purses({currency: ZERO})
+            book.purses[currency] = _Purse(
+                starting=Money(-balances.get("capital", currency), currency),
+                cash=Money(balances.get("cash", currency), currency),
+                realised=Money(-balances.get("realised", currency), currency),
+                charges=Money(balances.get("charges", currency), currency),
+                rate=book.purses[currency].rate,
+            )
         kept, book.positions = book.positions, {}
         for symbol, quantity in balances.shares.items():
-            cost = balances.get(POSITION + symbol)
+            currency = currency_of(symbol)
+            cost = Money(balances.get(POSITION + symbol, currency), currency)
             old = kept.get(symbol) or _Position(
-                last_price=money(cost / quantity), sector=self._sector_of().get(symbol, "")
+                cost, last_price=money(cost / quantity), sector=self._sector_of().get(symbol, "")
             )
             book.positions[symbol] = _Position(
-                quantity, cost, old.last_price, bought.get(symbol, 0), old.sector
+                cost, quantity, old.last_price, bought.get(symbol, 0), old.sector
             )
         self._emit(
             "BooksRebuilt",
@@ -1777,9 +2017,22 @@ class PaperAccount:
             extra["went_ex"] = [
                 [ex.symbol, ex.ex_date.isoformat(), str(ex.ratio)] for ex in book.went_ex
             ]
+        others = {
+            currency: {
+                "starting_cash": str(purse.starting),
+                "cash": str(purse.cash),
+                "realised": str(purse.realised),
+                "charges": str(purse.charges),
+                "rate": str(purse.rate),
+            }
+            for currency, purse in book.purses.items()
+            if currency != RUPEES
+        }
+        if others:
+            extra["purses"] = others
         return {
             **extra,
-            "version": STATE_VERSION,
+            "version": CURRENCIES_VERSION if others else STATE_VERSION,
             "account_id": self.account_id,
             "synthetic": self._synthetic,
             "starting_cash": str(self.starting_cash),
@@ -1800,6 +2053,7 @@ class PaperAccount:
                     "last_price": str(p.last_price),
                     "bought_this_session": p.bought_this_session,
                     "sector": p.sector,
+                    **({} if p.currency == RUPEES else {"currency": p.currency}),
                 }
                 for symbol, p in book.positions.items()
             },
@@ -1822,14 +2076,15 @@ class PaperAccount:
         calendar: SessionCalendar | None = None,
         rules: ExchangeRules | None = None,
         finished: FinishedOrders | None = None,
+        rates: Rates | None = None,
     ) -> PaperAccount:
-        """Rebuild an account saved with :meth:`to_state`, in this or the earlier version.
+        """Rebuild an account saved with :meth:`to_state`, in this or an earlier version.
 
         It starts HALTED and returns to its saved trading state only if the books agree.
         """
         if state.get("version") == 1:
             state = _from_version_1(state, provider, account_id or "paper")
-        if state.get("version") != STATE_VERSION:
+        if state.get("version") not in (STATE_VERSION, CURRENCIES_VERSION):
             raise ValueError(f"can't read paper account state version {state.get('version')!r}")
         if state["synthetic"] != provider.synthetic:
             raise ValueError("the saved account used a different kind of price data")
@@ -1845,6 +2100,7 @@ class PaperAccount:
             calendar=calendar,
             rules=rules,
             finished=finished,
+            rates=rates,
             # So that loading reads no prices, and the kill switch works when they are down.
             session=date.fromisoformat(state["session"]),
         )
@@ -1863,13 +2119,21 @@ class PaperAccount:
 
         To load a stored account use :meth:`from_state`, which also checks the books.
         """
+        purses = {
+            currency: _Purse(
+                starting=Money(p["starting_cash"], currency),
+                cash=Money(p["cash"], currency),
+                realised=Money(p["realised"], currency),
+                charges=Money(p["charges"], currency),
+                rate=Decimal(p.get("rate", 1)),
+            )
+            for currency, p in {RUPEES: state, **state.get("purses", {})}.items()
+        }
         book = _Book(
-            cash=Decimal(state["cash"]),
+            purses=purses,
             session=date.fromisoformat(state["session"]),
             day_start_equity=Decimal(state["day_start_equity"]),
             peak_equity=Decimal(state["peak_equity"]),
-            realised=Decimal(state["realised"]),
-            charges=Decimal(state["charges"]),
             auto_fills=dict(state["auto_fills"]),
             went_ex=[
                 _Ex(symbol, date.fromisoformat(day), Fraction(ratio))
@@ -1879,8 +2143,8 @@ class PaperAccount:
         )
         for symbol, p in state["positions"].items():
             book.positions[symbol] = _Position(
+                cost=Money(p["cost"], p.get("currency", RUPEES)),
                 quantity=p["quantity"],
-                cost=Decimal(p["cost"]),
                 last_price=Decimal(p["last_price"]),
                 bought_this_session=p["bought_this_session"],
                 sector=p["sector"],
@@ -1892,7 +2156,6 @@ class PaperAccount:
             book.orders[order.id] = order
         self._ledger = Ledger.from_state(state["ledger"])
         self._limits = RiskLimits.model_validate(state["limits"])
-        self.starting_cash = Decimal(state["starting_cash"])
         self._book = book
         self._old_client_ids = dict.fromkeys(state.get("old_client_ids", ()))
         self._day, self._shut = book.session, None
@@ -1990,14 +2253,6 @@ def _newest_session(provider: MarketDataProvider) -> date:
         return _NO_SESSION
 
 
-def _symbol(ticket: OrderTicket) -> str:
-    symbol = ticket.symbol.strip().upper()
-    market = US_MARKETS.get(symbol.partition(":")[0])
-    if market is not None and not market.takes_orders:
-        raise ToolError(f"{market.name} takes no orders here. Nothing was placed.")
-    return symbol
-
-
 def _ratio(action: ShareAction) -> Fraction:
     return Fraction(action.ratio).limit_denominator(1000)  # 1.3333333 means 4 for 3
 
@@ -2023,10 +2278,13 @@ def _signed(operator: str | None, reason: str | None) -> tuple[str, str]:
 
 
 __all__ = [
+    "CURRENCIES_VERSION",
+    "STATE_VERSION",
     "AccountSnapshot",
     "AccountUse",
     "Actor",
     "ActorKind",
+    "BalanceView",
     "Clock",
     "CompanyRules",
     "DayResult",
@@ -2043,6 +2301,7 @@ __all__ = [
     "OrderView",
     "PaperAccount",
     "PositionView",
+    "Rates",
     "ReasonCode",
     "RiskLimits",
     "TradingState",

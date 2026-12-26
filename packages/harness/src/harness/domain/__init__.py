@@ -15,16 +15,18 @@ from harness.domain.market import (
     Quality,
     Quote,
 )
-from harness.domain.money import Money, Price, Quantity
+from harness.domain.money import RUPEES, CurrencyMismatch, Money, Price, Quantity
 
 __all__ = [
     "EXCHANGES",
+    "RUPEES",
     "US_EXCHANGES",
     "Bar",
     "ChargeBreakdown",
     "ChargeableTrade",
     "Clock",
     "Coverage",
+    "CurrencyMismatch",
     "DataMeta",
     "IndexMembers",
     "Instrument",

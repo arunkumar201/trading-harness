@@ -14,7 +14,7 @@ from decimal import Decimal
 from types import MappingProxyType
 from zoneinfo import ZoneInfo
 
-from harness.domain import InstrumentId, us_market_open
+from harness.domain import RUPEES, InstrumentId, us_market_open
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,4 +112,26 @@ def market_of(instrument_id: str) -> Market:
     return get_market(InstrumentId(instrument_id).exchange)
 
 
-__all__ = ["MARKETS", "US_MARKETS", "Market", "get_market", "market_of", "open_markets"]
+def currency_of(symbol: str) -> str:
+    """What a share is paid in, by the symbol that prices and accounts go by.
+
+    The same while its market is closed, so that an account can always tell what it holds.
+    """
+    market = US_MARKETS.get(symbol.partition(":")[0])
+    return RUPEES if market is None else market.currency
+
+
+CURRENCIES = tuple(dict.fromkeys(m.currency for m in (*MARKETS.values(), *US_MARKETS.values())))
+"""What a practice account can hold. Rupees are first."""
+
+
+__all__ = [
+    "CURRENCIES",
+    "MARKETS",
+    "US_MARKETS",
+    "Market",
+    "currency_of",
+    "get_market",
+    "market_of",
+    "open_markets",
+]

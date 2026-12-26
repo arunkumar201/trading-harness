@@ -116,4 +116,4 @@ def _on(rows: tuple[Fee, ...], day: date) -> Fee:
 
 
 def _cents_up(amount: Decimal) -> Money:
-    return Money(amount.quantize(_CENT, rounding=ROUND_CEILING))
+    return Money(amount.quantize(_CENT, rounding=ROUND_CEILING), "USD")

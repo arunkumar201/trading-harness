@@ -9,10 +9,11 @@ from collections.abc import Callable, Mapping
 from typing import Any
 from uuid import UUID
 
-from harness.domain import InstrumentId
+from harness.domain import RUPEES, InstrumentId
 from harness.events import DomainEvent, EventEnvelope, Payload, envelope_type
 from harness.events import catalogue as c
 from harness.ledger import POSITION
+from harness.markets import currency_of
 from harness.orders import OrderState
 
 from harness_api.context import FIRST_ORGANISATION
@@ -47,6 +48,7 @@ def _initialized(p: Facts) -> Payload:
             **{name: order[name] for name in _TICKET},
             "order_id": order["id"],
             "instrument_id": InstrumentId.of(order["symbol"]),
+            "currency": currency_of(order["symbol"]),
         }
     )
 
@@ -81,7 +83,11 @@ def _modified(p: Facts) -> Payload:
     order = p["order"]
     names = ("quantity", "price", "trigger_price", "limits_version")
     return c.OrderModified.model_validate(
-        {"order_id": order["id"], **{name: order[name] for name in names}}
+        {
+            "order_id": order["id"],
+            "currency": currency_of(order["symbol"]),
+            **{name: order[name] for name in names},
+        }
     )
 
 
@@ -94,6 +100,7 @@ def _filled(p: Facts) -> Payload:
         "instrument_id": InstrumentId.of(fill["symbol"]),
         **{name: fill[name] for name in ("side", "quantity", "price", "charges")},
         "filled_quantity": order["filled_quantity"],
+        "currency": fill.get("currency", RUPEES),
     }
     if order["state"] == OrderState.PARTIALLY_FILLED:
         left = order["quantity"] - order["filled_quantity"]
@@ -133,7 +140,11 @@ def _text(value: Any) -> str | None:
 
 def _corrected(p: Facts) -> Payload:
     entry = p["entry"]
-    lines = [{"account": _account(a), "amount": v} for a, v in entry["postings"].items()]
+    currency = entry.get("currency", RUPEES)
+    lines = [
+        {"account": _account(a), "currency": currency, "amount": v}
+        for a, v in entry["postings"].items()
+    ]
     return c.LedgerPosted.model_validate(
         {
             "entry_id": p["event_id"],

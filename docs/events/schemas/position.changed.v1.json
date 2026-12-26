@@ -18,6 +18,11 @@
           "title": "Sellable Quantity",
           "type": "integer"
         },
+        "currency": {
+          "default": "INR",
+          "title": "Currency",
+          "type": "string"
+        },
         "cost": {
           "title": "Cost",
           "type": "string"

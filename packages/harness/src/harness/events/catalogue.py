@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import from_json
 
 from harness.domain import (
+    RUPEES,
     Bar,
     InstrumentId,
     Money,
@@ -54,6 +55,8 @@ class _Fill(_OrderEvent):
     side: Side
     quantity: Quantity
     """Shares in this fill."""
+    currency: str = RUPEES
+    """Of ``price`` and ``charges``."""
     price: Price
     charges: Money
     filled_quantity: Quantity
@@ -67,6 +70,7 @@ class OrderInitialized(_OrderEvent):
     side: Side
     quantity: Quantity
     order_type: OrderType
+    currency: str = RUPEES
     price: Price | None = None
     trigger_price: Price | None = None
     client_order_id: str | None = None
@@ -101,6 +105,7 @@ class OrderModified(_OrderEvent):
 
     quantity: Quantity
     """Shares in all, with those already filled."""
+    currency: str = RUPEES
     price: Price | None = None
     trigger_price: Price | None = None
     limits_version: int = Field(ge=1)
@@ -154,6 +159,8 @@ class LedgerLine(BaseModel):
 
     account: str = Field(min_length=1)
     """``cash``, ``charges`` or ``securities:NSE:RELIANCE``, for example."""
+    currency: str = RUPEES
+    """The same in every line of an entry."""
     amount: Money
     """A debit is positive and a credit negative."""
 
@@ -183,6 +190,7 @@ class PositionChanged(Payload):
     quantity: Quantity
     sellable_quantity: Quantity
     """Without the shares bought today, which can't be sold until the next session."""
+    currency: str = RUPEES
     cost: Money
     """What the shares held cost in all, without charges."""
 

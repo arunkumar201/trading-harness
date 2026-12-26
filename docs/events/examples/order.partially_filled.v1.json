@@ -13,6 +13,7 @@
     "instrument_id": "NSE:RELIANCE",
     "side": "BUY",
     "quantity": 40,
+    "currency": "INR",
     "price": "1499.5000",
     "charges": "71.23",
     "filled_quantity": 40,
