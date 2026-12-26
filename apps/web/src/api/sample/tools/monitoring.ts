@@ -175,7 +175,7 @@ export class SampleMonitoring {
       id: newId("sample-notification"),
       kind: "alert",
       title: `[SAMPLE] ${tickerOf(alert.instrument_id)} ${whatHappened(trigger, quote)}`,
-      body: `Price time: ${formatDateTime(quote.time)} IST. Source: sample market.\nAlert: ${alert.name}`,
+      body: `Price time: ${formatDateTime(quote.time, { zoneName: true })}. Source: sample market.\nAlert: ${alert.name}`,
       severity: "info",
       instrument_id: alert.instrument_id,
       ref_id: alert.id,

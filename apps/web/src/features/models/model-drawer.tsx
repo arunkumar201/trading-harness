@@ -96,7 +96,8 @@ function StageForm({ model }: { model: TrainedModel }) {
   return (
     <section aria-label="What it is used for" className="grid gap-2">
       <p className="text-muted-foreground">
-        {model.stage_reason}. By {model.stage_by}, {formatDateTime(model.stage_at)} IST.
+        {model.stage_reason}. By {model.stage_by},{" "}
+        {formatDateTime(model.stage_at, { zoneName: true })}.
       </p>
       {model.moving_to && <p role="status">The worker is making the change.</p>}
       {model.stage !== "retired" && !model.moving_to && (

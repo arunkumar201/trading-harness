@@ -6,6 +6,7 @@ import {
   type IChartApi,
   type ISeriesApi,
 } from "lightweight-charts";
+import { useDisplay } from "@/lib/display";
 import { useEffect, useRef, useState } from "react";
 
 import { resolveCssColor } from "@/features/chart/colors";
@@ -37,7 +38,12 @@ interface LinesChartProps<Key extends string> {
 }
 
 /** Daily values as lines, with a legend that reads out the day under the pointer. */
-export function LinesChart<Key extends string>({
+export function LinesChart<Key extends string>(props: LinesChartProps<Key>) {
+  // The canvas keeps the texts that it drew, so another number style needs a new one.
+  return <Drawn key={useDisplay((state) => state.numbers)} {...props} />;
+}
+
+function Drawn<Key extends string>({
   label,
   lines,
   points,

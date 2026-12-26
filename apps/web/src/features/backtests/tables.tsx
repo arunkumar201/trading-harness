@@ -1,5 +1,5 @@
 import type { CostBreakdown, Fold } from "@/api/types";
-import { formatDate, formatInrWhole, formatPercent, formatPrice, toneClass } from "@/lib/format";
+import { formatSession, formatInrWhole, formatPercent, formatPrice, toneClass } from "@/lib/format";
 
 import { toPercent } from "./comparison";
 
@@ -49,7 +49,7 @@ export function FoldsTable({ folds }: { folds: readonly Fold[] }) {
             return (
               <tr key={fold.fold}>
                 <td>
-                  {formatDate(fold.test_start)} to {formatDate(fold.test_end)}
+                  {formatSession(fold.test_start)} to {formatSession(fold.test_end)}
                 </td>
                 <td className={`num ${toneClass(net_return)}`}>
                   {formatPercent(toPercent(net_return))}

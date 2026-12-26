@@ -240,7 +240,10 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "columns":{"screener":["last","sector"]},                                    // a table that isn't named shows what fits
  "watchlists":[{"name":"Banks","symbols":["HDFCBANK"]}],                      // 20 at most, with 100 stocks each
  "screens":[{"name":"Dips","exchange":"NSE"|"BSE"|null,"text":"","sector":"Banks"|null,"presets":["oversold"],"sort":"rsi_14",
-             "descending":false}]}                                            // 30 at most
+             "descending":false}],                                            // 30 at most
+ "display":null|{"time_zone":"Asia/Kolkata"|null,"numbers":"indian"|"western"|null,"first_market":"NSE"|"BSE"|null}}
+// "display" is how this person reads times and numbers, and the market that opens first. A null in it, or none, takes the
+// company's value from /company-settings. It changes no time, amount or day in an answer of the API.
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},

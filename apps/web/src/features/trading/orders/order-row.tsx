@@ -10,6 +10,7 @@ import type { OrderView } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useDisplay, zoneTitle } from "@/lib/display";
 import { formatDate, formatDateTime, formatInr, formatPrice, formatQuantity } from "@/lib/format";
 import { canCancel, orderName, sessionText, SIDE_WORD, statusWord } from "@/lib/order-words";
 import { openDrawer } from "@/workspace/drawer-store";
@@ -27,6 +28,7 @@ export const OrderRow = memo(function OrderRow({
   /** Asks for the form that changes it. */
   onChange: (order: OrderView) => void;
 }) {
+  useDisplay(); // drawn again when the person chooses another zone or number style
   // The sample in the browser tries it at every price, and names no session.
   const triedAtClose = useApi().kind === "api";
   const note =
@@ -44,7 +46,7 @@ export const OrderRow = memo(function OrderRow({
   return (
     <tr ref={rowRef} data-index={index} aria-rowindex={index + 2}>
       <td className="hidden text-muted-foreground @md:table-cell">
-        <time dateTime={order.placed_at} title={`${formatDate(order.placed_at)} IST`}>
+        <time dateTime={order.placed_at} title={`${formatDate(order.placed_at)} ${zoneTitle()}`}>
           {formatDateTime(order.placed_at)}
         </time>
       </td>

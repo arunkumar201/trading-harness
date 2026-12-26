@@ -174,7 +174,7 @@ function Status({ scan }: { scan: Scan }) {
       </span>
       <span className="text-muted-foreground">
         {live && price_time
-          ? `Prices of ${formatTime(price_time)} IST`
+          ? `Prices of ${formatTime(price_time, { zoneName: true })}`
           : session && `Close of ${formatDate(session)}`}
         {read < stocks &&
           `. ${formatQuantity(stocks - read)} ${loading ? "still loading" : "have too little history"}`}

@@ -2,6 +2,7 @@ import { BellIcon, BellRingIcon, RotateCcwIcon, Trash2Icon } from "lucide-react"
 import { memo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useDisplay } from "@/lib/display";
 import { formatDateTime, formatInr } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { useFeed, useWatchSymbols } from "@/live/hooks";
@@ -22,6 +23,7 @@ export function AlertList({ alerts }: { alerts: readonly Alert[] }) {
 }
 
 const AlertRow = memo(function AlertRow({ alert }: { alert: Alert }) {
+  useDisplay(); // drawn again when the person chooses another zone or number style
   const { quotes } = useFeed();
   const rearm = useAlerts((state) => state.rearm);
   const remove = useAlerts((state) => state.remove);

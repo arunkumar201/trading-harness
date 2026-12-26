@@ -20,6 +20,8 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { OffMark } from "@/features/integrations";
+import { IST, zoneTitle, type NumberStyle } from "@/lib/display";
+import { EXCHANGES } from "@/lib/instrument";
 
 import { closeDialog, useDialogs } from "./dialogs";
 import { returnFocus } from "./focus-return";
@@ -42,6 +44,7 @@ import {
   type Column,
   type SectionId,
 } from "./sections";
+import { useCompanyDisplay } from "./use-display-sync";
 import { useMediaQuery } from "./use-media-query";
 
 const COLUMN_NAME: Record<Column, string> = { left: "Left", centre: "Centre", right: "Right" };
@@ -81,6 +84,7 @@ export function CustomizeDialog() {
         )}
         <Navigation />
         <Look />
+        <TimesAndNumbers />
         <div className="sticky -bottom-6 -mx-6 -mb-6 flex flex-wrap justify-end gap-2 border-t bg-background px-6 py-3">
           <Button
             variant="outline"
@@ -432,5 +436,104 @@ function Look() {
         </div>
       </div>
     </Group>
+  );
+}
+
+const NUMBERS: Record<NumberStyle, string> = {
+  indian: "1,00,000 and 12.4 L",
+  western: "100,000 and 1.2 M",
+};
+const STYLES = ["indian", "western"] as const satisfies readonly NumberStyle[];
+
+/** Some browsers list India under its old name. */
+const zones = (): string[] =>
+  [...new Set([IST, "UTC", ...Intl.supportedValuesOf("timeZone")])]
+    .filter((zone) => zone !== "Asia/Calcutta")
+    .sort();
+
+/** The first choice of each is the company's value, for someone who has no wish of their own. */
+function TimesAndNumbers() {
+  const { time_zone, numbers, first_market } = usePreferences((state) => state.display);
+  const setDisplay = usePreferences((state) => state.setDisplay);
+  const company = useCompanyDisplay();
+  // One from another browser may be missing in this one's list.
+  const listed = zones();
+  if (time_zone && !listed.includes(time_zone)) listed.unshift(time_zone);
+  return (
+    <Group title="Times, numbers and market">
+      <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        <Choice
+          label="Time zone"
+          usual={company.zone}
+          value={time_zone}
+          choices={listed}
+          onChange={(value) => setDisplay({ time_zone: value })}
+        />
+        <Choice
+          label="Numbers"
+          usual={NUMBERS[company.numbers]}
+          value={numbers}
+          choices={STYLES}
+          words={(style) => NUMBERS[style]}
+          onChange={(value) => setDisplay({ numbers: value })}
+        />
+        <Choice
+          label="First market"
+          usual={company.market}
+          value={first_market}
+          choices={EXCHANGES}
+          onChange={(value) => setDisplay({ first_market: value })}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        The chart, trading days and the deadlines of orders keep the exchange&apos;s own time,{" "}
+        {zoneTitle(IST)}. The screener and the search start with the first market.
+      </p>
+    </Group>
+  );
+}
+
+/** The value of the choice to have none. A select takes no empty text. */
+const COMPANY = "company";
+
+function Choice<Value extends string>({
+  label,
+  usual,
+  value,
+  choices,
+  words = String,
+  onChange,
+}: {
+  label: string;
+  /** The company's value, in words. */
+  usual: string;
+  value: Value | null;
+  choices: readonly Value[];
+  words?: (value: Value) => string;
+  onChange: (value: Value | null) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <Label htmlFor={id} className="shrink-0">
+        {label}
+      </Label>
+      <Select
+        value={value ?? COMPANY}
+        onValueChange={(next) => onChange(choices.find((choice) => choice === next) ?? null)}
+      >
+        <SelectTrigger id={id} size="sm" className="h-7 w-52 min-w-0">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper" className="max-h-80">
+          <SelectItem value={COMPANY}>Company: {usual}</SelectItem>
+          {choices.map((choice) => (
+            <SelectItem key={choice} value={choice}>
+              {words(choice)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }

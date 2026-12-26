@@ -1,5 +1,5 @@
 import type { BacktestReport } from "@/api/types";
-import { formatDate, formatInrWhole } from "@/lib/format";
+import { formatDate, formatSession, formatInrWhole } from "@/lib/format";
 
 import { COSTS_INFO, STRATEGY_INFO } from "./strategies";
 
@@ -26,7 +26,7 @@ function stocks({ spec }: BacktestReport): string {
 }
 
 function prices({ meta }: BacktestReport): string {
-  const until = meta.as_of ? `, up to ${formatDate(meta.as_of)}` : "";
+  const until = meta.as_of ? `, up to ${formatSession(meta.as_of)}` : "";
   const adjusted = meta.adjusted ? "adjusted" : "not adjusted";
   return `${meta.source}${until}, ${adjusted} for splits and bonuses${meta.synthetic ? ", sample data" : ""}`;
 }

@@ -10,7 +10,7 @@ import {
   sessionsText,
   shortRecord,
 } from "@/lib/forecast-words";
-import { formatDate, formatDateTime, formatInr, toneClass } from "@/lib/format";
+import { formatSession, formatDateTime, formatInr, toneClass } from "@/lib/format";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { useQuoteValue } from "@/live/hooks";
@@ -76,7 +76,7 @@ export function ForecastSection({ symbol, horizon, query, sample }: Props) {
             <p key={model_id}>
               The model gave no forecast because of this: {reason}.{" "}
               <span className="text-xs text-muted-foreground">
-                Model {model_id}, prices up to {formatDate(as_of)}.
+                Model {model_id}, prices up to {formatSession(as_of)}.
               </span>
             </p>
           ))}
@@ -137,9 +137,9 @@ function Forecast({ forecast, model }: { forecast: ForecastView; model: Forecast
       <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
         <StageBadge stage={model.stage} />
         <span className="wrap-anywhere">
-          {model.stage === "active" && "Model in use. "}Prices up to {formatDate(forecast.as_of)}.
-          Made {formatDateTime(forecast.made_at)} IST. Costs of {formatShare(round_trip_cost)} are
-          taken off. Model {model.id}.
+          {model.stage === "active" && "Model in use. "}Prices up to {formatSession(forecast.as_of)}
+          . Made {formatDateTime(forecast.made_at, { zoneName: true })}. Costs of{" "}
+          {formatShare(round_trip_cost)} are taken off. Model {model.id}.
         </span>
       </p>
       {forecast.late && <p className="text-xs">Made after the next open, so it is not live.</p>}

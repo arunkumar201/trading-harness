@@ -1,10 +1,11 @@
 import type { ConversationSummary } from "@/api/types";
+import { csvTime } from "@/lib/csv";
 
 const DAY_MS = 86_400_000;
-const IST_OFFSET_MS = 5.5 * 3_600_000;
 
-/** Counts days as they are in India, whatever the clock of this device says. */
-const dayOf = (ms: number): number => Math.floor((ms + IST_OFFSET_MS) / DAY_MS);
+/** Counts days as they are in the person's zone, whatever the clock of this device says. */
+const dayOf = (ms: number): number =>
+  Date.parse(csvTime(new Date(ms).toISOString()).slice(0, 10)) / DAY_MS;
 
 const nameOf = (age: number): string => {
   if (age <= 0) return "Today";

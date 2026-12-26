@@ -6,6 +6,7 @@ import type { PlatformBackups, PlatformEvents, PlatformOverview } from "@/api/ty
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { zoneTitle } from "@/lib/display";
 import { formatDateTime, formatQuantity } from "@/lib/format";
 
 import { JobsTab } from "./jobs-tab";
@@ -139,15 +140,15 @@ function OverviewTab() {
                   </td>
                   <td className="whitespace-normal!">
                     {level === "ok" ? `${instances} running. ` : ""}Last heard{" "}
-                    {formatDateTime(heard_at)} IST.
+                    {formatDateTime(heard_at, { zoneName: true })}.
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
           <p className="px-3 py-2 text-xs text-muted-foreground">
-            As of {formatDateTime(at)} IST. The market and order processes don&apos;t report here
-            yet.
+            As of {formatDateTime(at, { zoneName: true })}. The market and order processes
+            don&apos;t report here yet.
           </p>
         </>
       )}
@@ -188,8 +189,8 @@ function Events({ relay, detail, lag_seconds, events }: PlatformEvents) {
           <thead>
             <tr>
               <th scope="col">Event</th>
-              <th scope="col">Saved, IST</th>
-              <th scope="col">Sent, IST</th>
+              <th scope="col">Saved, {zoneTitle()}</th>
+              <th scope="col">Sent, {zoneTitle()}</th>
             </tr>
           </thead>
           <tbody>
@@ -244,11 +245,13 @@ function Backups({
         <dt className="text-muted-foreground">Changes between backups</dt>
         <dd>{archiving ? "Copied within a minute" : "Not copied"}</dd>
         <dt className="text-muted-foreground">Last copied</dt>
-        <dd>{last_archived_at ? `${formatDateTime(last_archived_at)} IST` : "Never"}</dd>
+        <dd>
+          {last_archived_at ? `${formatDateTime(last_archived_at, { zoneName: true })}` : "Never"}
+        </dd>
         <dt className="text-muted-foreground">Failed copies since the start</dt>
         <dd>
           {formatQuantity(failed_count)}
-          {last_failed_at && `, last on ${formatDateTime(last_failed_at)} IST`}
+          {last_failed_at && `, last on ${formatDateTime(last_failed_at, { zoneName: true })}`}
         </dd>
       </dl>
       {runs.length > 0 && (
@@ -257,7 +260,7 @@ function Backups({
           <thead>
             <tr>
               <th scope="col">Backup</th>
-              <th scope="col">Finished, IST</th>
+              <th scope="col">Finished, {zoneTitle()}</th>
               <th scope="col" className="num">
                 Size
               </th>

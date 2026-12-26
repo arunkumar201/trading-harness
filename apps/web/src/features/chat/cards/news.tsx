@@ -1,6 +1,6 @@
 import type { AnnouncementsData, ImpactsData } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatSession, formatDateTime } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { safeUrl } from "@/lib/safe-url";
 
@@ -62,7 +62,7 @@ export function AnnouncementsView({ data }: { data: AnnouncementsData["announcem
           <li key={`${item.date} ${item.subject}`} className="px-3 py-2">
             {item.subject}
             <p className="text-xs text-muted-foreground">
-              {item.category}, {formatDate(item.date)}
+              {item.category}, {formatSession(item.date)}
             </p>
           </li>
         ))}

@@ -16,7 +16,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDate, formatDateTime, formatTime, withPlainDates } from "@/lib/format";
+import { formatDateTime, formatSession, formatTime, withPlainDates } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Look = readonly [LucideIcon, string, string];
@@ -79,7 +79,8 @@ export function StatusPage() {
               {words}
             </p>
             <p className="text-xs text-muted-foreground tabular-nums">
-              Checked at {formatTime(data.checked_at)} IST. It looks again every half minute.
+              Checked at {formatTime(data.checked_at, { zoneName: true })}. It looks again every
+              half minute.
             </p>
             {error && (
               <p role="alert" className="text-xs text-destructive">
@@ -159,9 +160,11 @@ function Fresh({ item: { title, state, as_of, at, detail } }: { item: DataFreshn
         )}
       </div>
       <div className="space-y-0.5 text-sm tabular-nums">
-        {as_of && <p className="font-medium text-foreground">Up to {formatDate(as_of)}</p>}
+        {as_of && <p className="font-medium text-foreground">Up to {formatSession(as_of)}</p>}
         {at && !as_of && (
-          <p className="font-medium text-foreground">Newest at {formatDateTime(at)} IST</p>
+          <p className="font-medium text-foreground">
+            Newest at {formatDateTime(at, { zoneName: true })}
+          </p>
         )}
         <p className="text-muted-foreground">{detail}</p>
       </div>

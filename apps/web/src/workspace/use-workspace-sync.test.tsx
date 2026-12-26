@@ -15,6 +15,7 @@ const THEIRS: SavedWorkspace = {
   columns: { screener: ["sector"] },
   watchlists: [{ name: "Banks", symbols: ["SBIN"] }],
   screens: [],
+  display: { time_zone: "America/New_York", numbers: "western", first_market: null },
 };
 
 function Sync() {
@@ -47,6 +48,7 @@ it("brings the lists, columns and sections of the account to a new computer", as
   await waitFor(() => expect(now().watchlists).toEqual(THEIRS.watchlists));
   expect(now()).toMatchObject({
     columns: { screener: ["sector"] },
+    display: THEIRS.display,
     sections: MOVED,
     dockPinned: ["orders", "positions"],
   });
@@ -81,4 +83,18 @@ it("lets a link with hidden sections win over the account", async () => {
   expect(now().sections.left).toEqual(["markets", "movers"]);
   expect(now().sections.right).toEqual(["trade"]);
   expect(save).not.toHaveBeenCalled();
+});
+
+it("saves how someone reads times, and nothing for someone who chose nothing", async () => {
+  // As an account from before people could choose these has it.
+  const { account, save } = open({ ...THEIRS, display: null });
+  await waitFor(() => expect(now().watchlists).toHaveLength(1));
+  expect(save).not.toHaveBeenCalled();
+  act(() => now().setDisplay({ time_zone: "Europe/London" }));
+  await waitFor(() => expect(account().version).toBe(2), { timeout: 5_000 });
+  expect(account().workspace?.display).toEqual({
+    time_zone: "Europe/London",
+    numbers: null,
+    first_market: null,
+  });
 });
