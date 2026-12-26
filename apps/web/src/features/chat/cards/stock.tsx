@@ -3,7 +3,7 @@ import type { ForecastModel, ForecastRankings, RankedForecast } from "@/api/type
 import { NotAdvice } from "@/components/not-advice";
 import { SymbolName } from "@/components/symbol-name";
 import { formatChance, formatReturn, sessionsText, shortRecord } from "@/lib/forecast-words";
-import { formatDate, formatInr, formatPrice, formatQuantity } from "@/lib/format";
+import { formatSession, formatInr, formatPrice, formatQuantity } from "@/lib/format";
 import { toKey } from "@/lib/instrument";
 import { plainReading } from "@/lib/reading-words";
 import { usePreferences } from "@/workspace/preferences";
@@ -192,7 +192,7 @@ export function ForecastView({ data }: { data: ReturnType<typeof chatForecasts> 
             <p className="text-xs text-muted-foreground">
               {STAGE[forecast.model_stage]} {forecast.track_record} Expected return after costs{" "}
               {formatReturn(forecast.net_expected_return)}. Made for{" "}
-              {formatDate(forecast.target_day)}.
+              {formatSession(forecast.target_day)}.
             </p>
           </li>
         ))}

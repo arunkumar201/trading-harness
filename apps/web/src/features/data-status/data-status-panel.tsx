@@ -6,7 +6,7 @@ import { useBars, useEvents, useOverview, useServices } from "@/api/queries";
 import type { DataMeta, Health } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
+import { formatDate, formatSession, formatDateTime, withPlainDates } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { FEED_WORD, HEALTH_WORD } from "@/lib/status-words";
 import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
@@ -239,7 +239,7 @@ const formatAsOf = (value: string): string =>
   value.includes("T") ? formatDateTime(value) : formatDate(value);
 
 const metaProps = (meta: DataMeta | undefined) => ({
-  state: meta && (meta.as_of ? `Up to ${formatDate(meta.as_of)}` : "No date given"),
+  state: meta && (meta.as_of ? `Up to ${formatSession(meta.as_of)}` : "No date given"),
   sample: meta?.synthetic,
 });
 

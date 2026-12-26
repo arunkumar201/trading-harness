@@ -8607,6 +8607,7 @@ export interface components {
             watchlists: components["schemas"]["NamedWatchlist"][];
             /** Screens */
             screens: components["schemas"]["SavedScreen"][];
+            display?: components["schemas"]["WorkspaceDisplay"] | null;
         };
         /**
          * WorkspaceArrangement
@@ -8623,6 +8624,27 @@ export interface components {
                     [key: string]: number;
                 };
             };
+        };
+        /**
+         * WorkspaceDisplay
+         * @description How a person reads times and numbers. Null takes the value of their company.
+         */
+        WorkspaceDisplay: {
+            /**
+             * Time Zone
+             * @description Such as Asia/Kolkata.
+             */
+            time_zone?: string | null;
+            /**
+             * Numbers
+             * @description 1,00,000 and 12.4 L, or 100,000 and 1.2 M.
+             */
+            numbers?: ("indian" | "western") | null;
+            /**
+             * First Market
+             * @description The market that opens first.
+             */
+            first_market?: ("NSE" | "BSE") | null;
         };
         /** WorkspaceRequest */
         WorkspaceRequest: {

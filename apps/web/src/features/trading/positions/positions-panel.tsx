@@ -20,10 +20,11 @@ const PerformancePanel = lazy(async () => ({
   default: (await import("@/features/performance")).PerformancePanel,
 }));
 
-const VIEWS: Record<PortfolioView, { label: string; content: ReactNode }> = {
-  holdings: { label: "Holdings", content: <Holdings /> },
-  performance: { label: "Performance", content: <PerformancePanel /> },
-  limits: { label: "Limits", content: <RiskPanel actions={<OnlySells />} /> },
+/** Functions, because a kept element would not follow a change of zone or number style. */
+const VIEWS: Record<PortfolioView, { label: string; draw: () => ReactNode }> = {
+  holdings: { label: "Holdings", draw: () => <Holdings /> },
+  performance: { label: "Performance", draw: () => <PerformancePanel /> },
+  limits: { label: "Limits", draw: () => <RiskPanel actions={<OnlySells />} /> },
 };
 
 /** The paper portfolio: what is held, how it did, and how much of each limit it uses. */
@@ -62,7 +63,7 @@ export function PositionsPanel() {
       </div>
       <div className="min-h-0 flex-1">
         <Suspense fallback={<LoadingState label={`Loading ${VIEWS[open].label.toLowerCase()}`} />}>
-          {VIEWS[open].content}
+          {VIEWS[open].draw()}
         </Suspense>
       </div>
     </div>

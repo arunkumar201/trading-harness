@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from "react";
 
 import type { AccountSnapshot, Money, Position } from "@/api/types";
+import { useDisplay } from "@/lib/display";
 import {
   formatInr,
   formatInrWhole,
@@ -58,6 +59,7 @@ export function TotalsBar({ account }: { account: AccountSnapshot }) {
 
 /** These change with a fill and not with a price. */
 const Booked = memo(function Booked({ realised, charges }: { realised: Money; charges: Money }) {
+  useDisplay(); // drawn again when the person chooses another zone or number style
   return (
     <>
       <Total name="Realised P&L" title="On shares that were sold, before charges">
