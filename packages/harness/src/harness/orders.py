@@ -113,16 +113,16 @@ class OrderTicket(ToolInput):
         gt=0,
         le=10_000_000,
         max_digits=24,
-        description="Limit price in INR, or in USD for a share on NYSE or NASDAQ. Needed for LIMIT "
-        "and SL, left out otherwise.",
+        description="Limit price in the currency of the share, INR for an Indian one. Needed for "
+        "LIMIT and SL, left out otherwise.",
     )
     trigger_price: Rupees | None = Field(
         default=None,
         gt=0,
         le=10_000_000,
         max_digits=24,
-        description="Trigger price in INR, or in USD for a share on NYSE or NASDAQ. Needed for SL "
-        "and SL-M, left out otherwise.",
+        description="Trigger price in the currency of the share, INR for an Indian one. Needed for "
+        "SL and SL-M, left out otherwise.",
     )
     client_order_id: str | None = Field(
         default=None,

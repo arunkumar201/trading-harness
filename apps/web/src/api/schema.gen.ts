@@ -6968,12 +6968,12 @@ export interface components {
             order_type: "MARKET" | "LIMIT" | "SL" | "SL-M";
             /**
              * Price
-             * @description Limit price in INR, or in USD for a share on NYSE or NASDAQ. Needed for LIMIT and SL, left out otherwise.
+             * @description Limit price in the currency of the share, INR for an Indian one. Needed for LIMIT and SL, left out otherwise.
              */
             price?: string | null;
             /**
              * Trigger Price
-             * @description Trigger price in INR, or in USD for a share on NYSE or NASDAQ. Needed for SL and SL-M, left out otherwise.
+             * @description Trigger price in the currency of the share, INR for an Indian one. Needed for SL and SL-M, left out otherwise.
              */
             trigger_price?: string | null;
             /**
@@ -7294,12 +7294,12 @@ export interface components {
             order_type: "MARKET" | "LIMIT" | "SL" | "SL-M";
             /**
              * Price
-             * @description Limit price in INR, or in USD for a share on NYSE or NASDAQ. Needed for LIMIT and SL, left out otherwise.
+             * @description Limit price in the currency of the share, INR for an Indian one. Needed for LIMIT and SL, left out otherwise.
              */
             price?: number | string | null;
             /**
              * Trigger Price
-             * @description Trigger price in INR, or in USD for a share on NYSE or NASDAQ. Needed for SL and SL-M, left out otherwise.
+             * @description Trigger price in the currency of the share, INR for an Indian one. Needed for SL and SL-M, left out otherwise.
              */
             trigger_price?: number | string | null;
             /**

@@ -128,8 +128,8 @@ class MarketConnector:
             ),
             Tool(
                 name="get_price_history",
-                description="Daily open, high, low, close and volume for one stock, in INR. A "
-                "share on NYSE or NASDAQ is in USD, where there are any.",
+                description="Daily open, high, low, close and volume for one stock, in "
+                "the currency of the share: INR for an Indian one.",
                 input_model=PriceHistoryInput,
                 handler=self._price_history,
             ),

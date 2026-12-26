@@ -107,6 +107,9 @@ async def test_the_server_alone_opens_nothing(connect: Connect) -> None:
         assert reply.status_code != 200 or reply.json()["status"] == "REJECTED"
         said = str(await client.ask(f"buy 10 {US}"))
         assert "'ok': True" not in said and "$" not in said
+        # What an AI model is told that it can do.
+        for tool in (await client.get("/api/v1/tools")).json()["tools"]:
+            assert not [word for word in (*US_EXCHANGES, "USD") if word in str(tool)], tool["name"]
 
 
 async def test_one_companys_switch_shows_nothing_to_another(connect: Connect) -> None:
